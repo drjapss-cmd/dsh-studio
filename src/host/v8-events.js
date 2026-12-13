@@ -14,7 +14,7 @@ import {
 } from './v8-contract.js'
 import {
   breakerAction, cardSha256, defaultJobId, mayStartRun, pickReviewerProfile, preflight, resolveJob,
-  sanitizeAcceptanceCriteria, sanitizeBoundaries, sanitizeV8Card, syncLegacyFields,
+  routeLane, sanitizeAcceptanceCriteria, sanitizeBoundaries, sanitizeV8Card, syncLegacyFields,
 } from './v8-card.js'
 
 export class GatewayError extends Error {
@@ -255,17 +255,21 @@ const handlers = {
       const failing = result.checks.filter(check => !check.ok).map(check => `${check.id}: ${check.detail}`)
       throw new GatewayError('preflight_failed', `Pre-flight failed — ${failing.join('; ')}`, 422)
     }
-    // config.design.enabled is the ONE Design Gate toggle (off by default); a high-risk card is gated regardless.
-    const gateRequired = config.design?.enabled === true || result.risk === 'high'
+    // Lane routing: decided here, deterministically, unless the card already carries an explicit lane.
+    const v8 = v8Of(task)
+    const routed = routeLane({ ...task, v8: { ...v8, risk: result.risk } }, { hasChildren: state.tasks.some(entry => entry.id !== task.id && (entry.parent === task.id || entry.v8?.parent_card_id === task.id)) })
+    if (v8.execution_lane === '') v8.execution_lane = routed.lane
+    // config.design.enabled is the ONE Design Gate toggle (off by default). A high-risk card is always gated; a Fast Lane
+    // (small, low-risk) card is never gated.
+    const gateRequired = result.risk === 'high' || (config.design?.enabled === true && v8.execution_lane !== 'Fast Lane')
     if (gateRequired && task.design?.status !== 'approved') {
       throw new GatewayError('design_gate', `Design Gate: ${result.risk === 'high' ? 'this card is high risk' : 'the Design Gate is on'} and the design is not approved yet`, 409)
     }
-    const v8 = v8Of(task)
     v8.card_sha256 = result.sha256
     v8.risk = result.risk
     v8.retry_count = Math.max(0, v8.retry_count)
     v8.current_job_id = ''
-    moveTo(task, 'dev_ready', now, by, `preflight.passed (risk ${result.risk}, lock ${result.sha256.slice(0, 12)})`)
+    moveTo(task, 'dev_ready', now, by, `preflight.passed (risk ${result.risk}, ${v8.execution_lane}: ${routed.reason}, lock ${result.sha256.slice(0, 12)})`)
     return { effects: [] }
   },
 
@@ -305,7 +309,7 @@ const handlers = {
     if (task.status === 'dev_ready') moveTo(task, 'dev', now, by, `card.claim ${payload.run_id} by ${agent.id}`)
     else note(task, now, by, `card.claim ${payload.run_id} (${job.id}, ${agent.id})`)
     v8.current_job_id = job.id
-    v8.execution_lane = job.lane
+    v8.execution_lane = v8.execution_lane || job.lane
     v8.run_id = String(payload.run_id)
     v8.run_state = 'Running'
     v8.claimed_at = now

@@ -1,6 +1,7 @@
 // 设计评审（一期）：卡上的设计状态 + 「进开发前必须评审过」的闸门。纯函数，方便单测。
 
 import { STATUS_IDS } from './domain.js'
+import { exemptFromDesignGate } from './v8-card.js'
 
 export const DESIGN_STATUS = ['pending', 'approved', 'changes_requested']
 
@@ -151,7 +152,8 @@ export function applySpecItem(checklist, spec) {
 export function designGate(config, task, nextStatus) {
   const design = config?.design ?? {}
   const columns = Array.isArray(design.columns) && design.columns.length > 0 ? design.columns : ['dev']
-  const needed = design.enabled !== false && columns.includes(String(nextStatus ?? ''))
+  // v8: a Fast Lane, low-risk card is exempt from the gate (small work flows straight to build).
+  const needed = design.enabled !== false && columns.includes(String(nextStatus ?? '')) && !exemptFromDesignGate(task)
   if (needed !== true) return { needed: false, ready: true, blockers: [] }
   const state = String(task?.design?.status ?? '')
   if (state === 'approved') {

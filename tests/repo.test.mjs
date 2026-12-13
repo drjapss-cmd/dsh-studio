@@ -1311,3 +1311,9 @@ test('governance 面板：评审闸门必须渲染在「列的负责人」里，
     `data-review-gate 应该落在 ColumnsPanel 里（${columns} < ${review} < ${storage}），`
     + '误插到 StoragePanel 时视野里根本看不到它，而 reviewEnabled 在那里还不存在')
 })
+
+test('npm test: every tests/*.test.mjs file is registered in package.json (an unregistered file silently never runs)', () => {
+  const script = JSON.parse(read('package.json')).scripts.test
+  const missing = readdirSync(path('tests')).filter(name => name.endsWith('.test.mjs')).filter(name => !script.includes(`tests/${name}`))
+  assert.deepEqual(missing, [], `register these in package.json "test": ${missing.join(', ')}`)
+})

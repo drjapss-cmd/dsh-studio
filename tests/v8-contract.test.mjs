@@ -166,3 +166,69 @@ test('acceptance criteria and boundaries parse from plain text', () => {
   assert.deepEqual(sanitizeAcceptanceCriteria('1) a\n2) b').map(item => item.text), ['a', 'b'])
   assert.deepEqual(sanitizeBoundaries('Always: a. Ask: b. Never: c.'), { always: 'a', ask: 'b', never: 'c' })
 })
+
+// ── Fast Lane vs Slow Lane routing ────────────────────────────────────────────
+import { FAST_LANE_CONTEXT_PCT, exemptFromDesignGate, laneContextPct, routeLane, workTypeOf } from '../src/host/v8-card.js'
+import { designGate } from '../src/host/design.js'
+import { jobBlock } from '../src/host/v8-prompt.js'
+
+const laneCard = (title, v8 = {}, extra = {}) => ({ id: 't-1', title, status: 'design', domain: 'Software', type: 'dev', tags: [], v8: sanitizeV8Card({ card_goal: 'g', acceptance_criteria: ['a'], boundaries: { never: 'x' }, ...v8 }), ...extra })
+
+test('lane routing: small low-risk work is Fast Lane; risk, features, big briefs, long estimates and parents are Slow Lane', () => {
+  assert.deepEqual(routeLane(laneCard('Fix typo in export header', { work_type: 'Task' })), { lane: 'Fast Lane', reason: 'small, low-risk work' })
+  assert.equal(routeLane(laneCard('Fix null currency crash', {}, { type: 'bug' })).lane, 'Fast Lane')
+  assert.match(routeLane(laneCard('Change the billing schema', { work_type: 'Task' })).reason, /high risk/)
+  assert.equal(routeLane(laneCard('Change the billing schema', { work_type: 'Task' })).lane, 'Slow Lane')
+  assert.equal(routeLane(laneCard('Date filter', { work_type: 'Feature' })).lane, 'Slow Lane')
+  assert.equal(routeLane(laneCard('x', { work_type: 'Task', acceptance_criteria: Array.from({ length: 7 }, (_, i) => `c${i}`) })).lane, 'Slow Lane')
+  assert.equal(routeLane(laneCard('x', { work_type: 'Task', est_duration_min: 30 })).lane, 'Slow Lane')
+  assert.equal(routeLane(laneCard('x', { work_type: 'Task' }), { hasChildren: true }).lane, 'Slow Lane')
+  assert.deepEqual(routeLane(laneCard('x', { work_type: 'Task', execution_lane: 'Slow Lane' })), { lane: 'Slow Lane', reason: 'set on the card' }, 'an explicit lane always wins')
+  assert.equal(workTypeOf(laneCard('x', {}, { domain: 'Marketing', type: 'ops' })), 'Task')
+})
+
+test('lane routing: pre-flight stores the lane; the Design Gate (when on) only holds Slow Lane or high-risk cards', async () => {
+  const { defaultConfig } = await import('../src/host/domain.js')
+  const { applyEvent } = await import('../src/host/v8-events.js')
+  const make = (title, v8 = {}) => ({ config: (() => { const c = defaultConfig(); c.design.enabled = true; return c })(), tasks: [laneCard(title, { work_type: 'Task', ...v8 }, { code: 'D-1', comments: [], history: [], dependsOn: [], blocked: null })] })
+  const small = make('Fix typo in header')
+  applyEvent(small, { name: 'preflight.passed', payload: { card_id: 't-1' }, source: 'control-plane' })
+  assert.equal(small.tasks[0].status, 'dev_ready', 'Fast Lane card skips the Design Gate even though it is on')
+  assert.equal(small.tasks[0].v8.execution_lane, 'Fast Lane')
+  assert.match(small.tasks[0].history.at(-1).note, /Fast Lane: small, low-risk work/)
+  const big = make('Build the export feature', { work_type: 'Feature' })
+  assert.throws(() => applyEvent(big, { name: 'preflight.passed', payload: { card_id: 't-1' }, source: 'control-plane' }), /Design Gate/)
+  big.tasks[0].design = { status: 'approved' }
+  applyEvent(big, { name: 'preflight.passed', payload: { card_id: 't-1' }, source: 'control-plane' })
+  assert.equal(big.tasks[0].v8.execution_lane, 'Slow Lane')
+  const forcedFast = make('Change the billing schema', { execution_lane: 'Fast Lane' })
+  assert.throws(() => applyEvent(forcedFast, { name: 'preflight.passed', payload: { card_id: 't-1' }, source: 'control-plane' }), /high risk/, 'high risk is gated even with an explicit Fast Lane')
+})
+
+test('lane routing: the legacy move path honours the same exemption, and a Fast Lane run gets a smaller context budget', () => {
+  const gateOn = { design: { enabled: true, columns: ['dev'] } }
+  const fast = laneCard('Fix typo', { execution_lane: 'Fast Lane' })
+  const slow = laneCard('Fix typo', { execution_lane: 'Slow Lane' })
+  assert.equal(exemptFromDesignGate(fast), true)
+  assert.equal(designGate(gateOn, fast, 'dev').needed, false)
+  assert.equal(designGate(gateOn, slow, 'dev').needed, true)
+  assert.equal(designGate(gateOn, laneCard('Change the billing schema', { execution_lane: 'Fast Lane' }), 'dev').needed, true)
+  const job = cfg.jobs.find(entry => entry.id === 'JOB-CODE-API')
+  assert.equal(laneContextPct(job, 'Slow Lane'), 0.5)
+  assert.equal(laneContextPct(job, 'Fast Lane'), FAST_LANE_CONTEXT_PCT)
+  assert.match(jobBlock(job, cfg.agents[0], laneCard('x', { execution_lane: 'Fast Lane' })), /use at most 25% of your context window; Fast Lane/)
+  assert.match(jobBlock(job, cfg.agents[0], laneCard('x', { execution_lane: 'Slow Lane' })), /use at most 50% of your context window\)/)
+})
+
+test('public view exposes what the Table view needs: work type, resolved agent and model (primary / fallback / current)', () => {
+  const task = laneCard('x', { retry_count: 0 }, { status: 'dev', domain: 'Software' })
+  const view = publicV8(task, cfg)
+  assert.equal(view.work_type, 'Task')
+  assert.equal(view.agent_id, 'AGT-CODEX-BUILDER')
+  assert.deepEqual([view.model.gateway, view.model.current, view.model.primary, view.model.fallback, view.model.usedFallback], ['openrouter', 'openai/codex', 'openai/codex', 'anthropic/claude-sonnet-5.5', false])
+  const retried = publicV8({ ...task, v8: { ...task.v8, retry_count: 1 } }, cfg)
+  assert.equal(retried.model.current, 'anthropic/claude-sonnet-5.5')
+  assert.equal(retried.model.usedFallback, true)
+  const review = publicV8({ ...task, status: 'review', v8: { ...task.v8, builder_agent: 'AGT-CODEX-BUILDER' } }, cfg)
+  assert.notEqual(review.agent_id, 'AGT-CODEX-BUILDER', 'a review card shows the cross-family reviewer')
+})

@@ -11,6 +11,7 @@ import { ISSUE_LABEL, matchesIssue } from './issue-filter.js'
 import { artifactsWithoutBody, buildRoster, filterRoster, ownerLabel } from './roster.js'
 import { Button } from '../boardui/index'
 import { ImportSpecDialog } from './dialogs/import-spec.js'
+import { createBoardTable } from './board-table.js'
 import { EmptyState } from '../boardui/empty-state'
 
 /** 每列先渲染这么多张；上千张卡时 DOM 会先炸，而不是服务端。 */
@@ -60,11 +61,21 @@ const ROLE_ACCENT = {
 }
 
 export function createBoard({ h, React, Card, TextField, SearchField, SelectField, CheckField, toast }) {
+const BoardTable = createBoardTable({ h, React })
+/* Kanban | Table: the same filtered cards, either as swimlane columns or as one row per card (v8 board columns). Remembered locally. */
+const VIEW_KEY = 'studio.boardView'
 function Board({ state, onOpen, onMove, onWip, onCreate, onChanged, initialProject = '', initialIssue = '' }) {
   const config = state.config ?? {}
   const experts = config.experts ?? []
   const [query, setQuery] = React.useState('')
   const [importing, setImporting] = React.useState(false)
+  const [view, setViewState] = React.useState(() => {
+    try { return window.localStorage.getItem(VIEW_KEY) === 'table' ? 'table' : 'kanban' } catch { return 'kanban' }
+  })
+  const setView = next => {
+    setViewState(next)
+    try { window.localStorage.setItem(VIEW_KEY, next) } catch { /* private mode: keep it for this session only */ }
+  }
   const [expertFilter, setExpertFilter] = React.useState('')
   const [typeFilter, setTypeFilter] = React.useState('')
   const [projectFilter, setProjectFilter] = React.useState(initialProject)
@@ -189,6 +200,13 @@ function Board({ state, onOpen, onMove, onWip, onCreate, onChanged, initialProje
         }))
       : null,
     h('div', { className: TOOLBAR, 'data-board-toolbar': '' },
+      /* View toggle: a two-button radio group (aria-pressed), first in the toolbar so it never moves when filters appear. */
+      h('div', { role: 'group', 'aria-label': 'Board view', className: 'flex flex-none items-center gap-1', 'data-board-view-toggle': view },
+        ['kanban', 'table'].map(mode => h(Button, {
+          key: mode, variant: view === mode ? 'primary' : 'secondary', size: 'xs', 'aria-pressed': view === mode ? 'true' : 'false', 'data-board-view': mode,
+          title: mode === 'kanban' ? 'Swimlane columns, drag cards between them' : 'One row per card with lane, job, model, revisions and evidence',
+          onClick: () => setView(mode),
+        }, mode === 'kanban' ? 'Kanban' : 'Table'))),
       /* 搜索用官方 SearchField：放大镜与清除键都是组件自带的，以前是给普通 Input 用 ::before 画了个假放大镜。 */
       h(SearchField, {
         style: { width: 200 }, value: query, placeholder: 'Search title / requirement / domain / number',
@@ -299,7 +317,13 @@ function Board({ state, onOpen, onMove, onWip, onCreate, onChanged, initialProje
       designPending > 0 ? h('button', { className: STAT + ' hover:underline', 'data-board-stat-link': 'designPending', onClick: () => setIssueFilter('designPending') }, `${designPending} design(s) pending review`) : null,
       bugCount > 0 ? h('button', { className: STAT + ' hover:underline', 'data-board-stat-link': 'bug', onClick: () => setIssueFilter('bug') }, `${bugCount} bug(s)`) : h('span', { className: STAT }, `${columns.length} columns`),
     ),
-    h('div', { className: 'relative flex min-h-0 min-w-0 flex-1' },
+    view === 'table'
+      ? h(BoardTable, {
+        tasks: (state.statuses ?? []).flatMap(column => byStatus.get(column.id) ?? []),
+        state, onOpen,
+        emptyHint: filtering ? 'No cards match the current filters.' : 'No cards yet.',
+      })
+      : h('div', { className: 'relative flex min-h-0 min-w-0 flex-1' },
     h('div', {
       ref: rowRef,
       className: BOARD_ROW,

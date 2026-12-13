@@ -11,7 +11,7 @@
 
 import { createHash } from 'node:crypto'
 import { normalizeLane, DEPENDENCY_TYPES, V8_DOMAINS, WORK_TYPES } from './v8-contract.js'
-import { cardSha256, preflight, resolveJob, resolveProfile, modelForRun, riskOf, sanitizeAcceptanceCriteria, sanitizeBoundaries } from './v8-card.js'
+import { cardSha256, preflight, resolveJob, resolveProfile, modelForRun, riskOf, routeLane, sanitizeAcceptanceCriteria, sanitizeBoundaries } from './v8-card.js'
 import { readZipTextFiles } from './zip-read.js'
 
 export const MAX_CARDS_PER_IMPORT = 60
@@ -284,7 +284,10 @@ export function planImport(drafts, { config, tasks = [], options = {} }) {
     const profile = resolveProfile(v8cfg, job)
     const model = profile === null ? null : modelForRun(profile, 0)
     const laneField = pick('lane', 'execution_lane')
-    const lane = laneField !== '' ? normalizeLane(laneField, job?.lane ?? 'Slow Lane') : (job?.lane ?? 'Slow Lane')
+    // An explicit `lane:` wins; otherwise deterministic lane routing (risk, work type, brief size, estimate, sub-cards).
+    const estimate = Number(pick('estimate', 'est_duration_min', 'est')) || 0
+    const routed = routeLane({ ...probe, v8: { ...probe.v8, work_type: workType, est_duration_min: estimate, risk, execution_lane: laneField !== '' ? normalizeLane(laneField, '') : '' } }, { hasChildren: drafts.some(other => other.parent_key === draft.key) })
+    const lane = routed.lane
     const dependencyType = DEPENDENCY_TYPES.find(item => item.toLowerCase() === String(pick('dependency_type')).toLowerCase()) ?? ''
 
     const proof = historical

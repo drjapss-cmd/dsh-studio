@@ -313,6 +313,48 @@ export function preflight(task, { siblings = [], baseGitOk = true } = {}) {
   return { ok: checks.every(check => check.ok), risk, checks, sha256: cardSha256(task) }
 }
 
+/* ── Fast Lane vs Slow Lane routing ───────────────────────────────────────── */
+
+export const FAST_LANE_CONTEXT_PCT = 0.25
+export const SLOW_LANE_MIN_CRITERIA = 7
+export const SLOW_LANE_MIN_MINUTES = 30
+
+/**
+ * Deterministic lane routing (no LLM). An explicit lane on the card always wins. Otherwise:
+ *   Slow Lane (reasoning / E2E) when the card is high risk, a Feature or Research item, has a large brief
+ *   (>= 7 acceptance criteria), a long estimate (>= 30 min) or sub-cards.
+ *   Fast Lane (deterministic / cheap) for everything else: small, low-risk work.
+ * The lane is stored on the card when pre-flight passes (or at import) and then drives three things:
+ *   - the Design Gate: a Fast Lane, low-risk card never waits for design approval even when the gate is on;
+ *   - the context budget: a Fast Lane run gets at most FAST_LANE_CONTEXT_PCT of the window;
+ *   - what the board shows (lane column, importer preview).
+ * Returns { lane, reason }.
+ */
+export function routeLane(task, { hasChildren = false } = {}) {
+  const v8 = task?.v8 ?? {}
+  const explicit = normalizeLane(v8.execution_lane, '')
+  if (explicit !== '') return { lane: explicit, reason: 'set on the card' }
+  const risk = riskOf(task)
+  if (risk === 'high') return { lane: 'Slow Lane', reason: 'high risk (schema / auth / production / billing / PHI)' }
+  const type = workTypeOf(task)
+  if (type === 'Feature' || type === 'Research') return { lane: 'Slow Lane', reason: `${type.toLowerCase()} work needs reasoning and E2E` }
+  if ((v8.acceptance_criteria ?? []).length >= SLOW_LANE_MIN_CRITERIA) return { lane: 'Slow Lane', reason: `large brief (${v8.acceptance_criteria.length} acceptance criteria)` }
+  if ((Number(v8.est_duration_min) || 0) >= SLOW_LANE_MIN_MINUTES) return { lane: 'Slow Lane', reason: `long estimate (${v8.est_duration_min} min)` }
+  if (hasChildren) return { lane: 'Slow Lane', reason: 'has sub-cards' }
+  return { lane: 'Fast Lane', reason: 'small, low-risk work' }
+}
+
+/** A Fast Lane card that is not high risk is exempt from the Design Gate. */
+export function exemptFromDesignGate(task) {
+  return normalizeLane(task?.v8?.execution_lane, '') === 'Fast Lane' && riskOf(task) !== 'high'
+}
+
+/** The share of the context window a run may use: the Job's ceiling, tightened on the Fast Lane. */
+export function laneContextPct(job, lane) {
+  const ceiling = Number(job?.maxContextPct) || 0.5
+  return normalizeLane(lane, '') === 'Fast Lane' ? Math.min(ceiling, FAST_LANE_CONTEXT_PCT) : ceiling
+}
+
 /* ── DoD ──────────────────────────────────────────────────────────────────── */
 
 /** Effective DoD status: an explicit Passed/Failed wins; otherwise a fully ticked checklist reads as Passed. */
@@ -328,7 +370,7 @@ export function dodStatusOf(task) {
 
 const PRIORITY_LABEL = { urgent: 'P0', normal: 'P1', relaxed: 'P2' }
 
-function workTypeOf(task) {
+export function workTypeOf(task) {
   if (task?.v8?.work_type !== undefined && task.v8.work_type !== '') return task.v8.work_type
   if (task?.type === 'bug') return 'Bug'
   const nested = String(task?.parent ?? task?.v8?.parent_card_id ?? '') !== ''
@@ -391,8 +433,17 @@ export function publicV8(task, v8Config = null) {
   const v8 = task.v8 ?? sanitizeV8Card(null, task)
   const position = v8PositionOf(task)
   const job = v8Config === null ? null : resolveJob(v8Config, task)
+  const profile = (() => {
+    if (job === null) return null
+    if (isReviewJob(job)) return pickReviewerProfile(v8Config, job, v8.builder_agent).profile ?? resolveProfile(v8Config, job)
+    return resolveProfile(v8Config, job)
+  })()
+  const model = profile === null ? null : modelForRun(profile, v8.retry_count)
   return {
     ...v8,
+    work_type: workTypeOf(task),
+    agent_id: profile?.id ?? '',
+    model: model === null ? null : { gateway: model.gateway, current: model.model, primary: profile.primary, fallback: profile.fallback, usedFallback: model.usedFallback },
     stage: position.stage,
     v8_status: position.status,
     current_job_id: v8.current_job_id || job?.id || defaultJobId(task),

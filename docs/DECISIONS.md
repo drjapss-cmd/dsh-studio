@@ -1,0 +1,101 @@
+# Design decisions
+
+Short records of *why* the control plane behaves the way it does. Each entry says what was decided, the reason, where it lives in the code, and what is still open. Status values: **Accepted** (implemented and tested), **Partial** (implemented in part; the gap is named), **Open** (not decided).
+
+> Spec schema sections are marked *pending final HeyMogul alignment* in [`SPEC.md`](SPEC.md); decisions here may change when that alignment lands.
+
+---
+
+## D1. Fast Lane and Slow Lane
+
+**Status:** Accepted (routing rule is a first heuristic; the thresholds are tunable).
+
+**Decision.** Every card carries an `execution_lane`: **Fast Lane** (deterministic, cheap, small steps) or **Slow Lane** (reasoning, end-to-end). The lane is decided by code, not by a model, when pre-flight passes or when a spec is imported. An explicit lane on the card always wins; otherwise a card is **Slow** if it is high risk (schema, auth, production, billing, PHI words), a Feature or Research item, has 7 or more acceptance criteria, an estimate of 30 minutes or more, or sub-cards. Everything else is **Fast**.
+
+**Why.**
+* One path for all work either over-governs small fixes (a typo should not wait for design approval) or under-governs risky ones. The v8 workbook asks for both lanes, and for the Design Gate to be off by default for small, low-risk work.
+* Deciding the lane with deterministic rules makes it auditable and testable. An LLM that decides how much oversight it receives is deciding its own supervision.
+* Cost: Fast Lane runs get a smaller context budget (25% of the window instead of the Job's 50% ceiling), so cheap work stays cheap.
+
+**What the lane changes.**
+1. The Design Gate: when the gate is on, a Fast Lane, non-high-risk card is exempt and a Slow Lane or high-risk card is held. A high-risk card is always held, even with an explicit Fast Lane.
+2. The context budget stated in the run prompt.
+3. What the Board's Table view and the importer preview show.
+
+**What the lane deliberately does not change.** Review. Every card, in either lane, is reviewed by a fresh, cross-family reviewer (D2) and reaches the same single Human Gate. Speed is bought by skipping design ceremony, never by skipping verification.
+
+**Code.** `routeLane`, `exemptFromDesignGate`, `laneContextPct` in `src/host/v8-card.js`; stored at `preflight.passed` in `src/host/v8-events.js`; `designGate` in `src/host/design.js`; importer in `src/host/spec-import.js`.
+
+**Open.** The Full-lane Security/HIPAA job (`JOB-SEC-HIPAA`) exists in the registry but is not yet dispatched after review; routing a Slow Lane, high-risk card through it is the natural next use of the lane. The 7-criteria / 30-minute thresholds should be tuned against real boards.
+
+---
+
+## D2. Stateless, cross-family review
+
+**Status:** Accepted. (`memory.enabled = false` is enforced by construction, see below.)
+
+**Decision.** Every Reviewer and QA run:
+* uses a **different model family** from the builder, and is never the builder's own profile;
+* starts a **fresh session** each run (a new session generation), with **no builder history** (no comments, handoff, history or team memory in its prompt);
+* is told it runs with `memory.enabled = false`;
+* returns a verdict **bound to the exact `head_commit_sha`** it reviewed. A verdict for any other commit is rejected, and a new head commit voids an earlier pass and any CI result.
+
+**Why.**
+* A model reviewing its own reasoning, or a sibling model that shares its blind spots, tends to approve it. Different families fail differently.
+* Builder history is the strongest bias channel: it contains the builder's justifications. A reviewer should judge the card, the diff and the evidence.
+* Binding to a commit prevents a stale approval from vouching for code that changed afterwards.
+
+**Why "by construction".** `dsh` has no per-session switch called `memory.enabled`. The guarantee comes from what we control: a new session each run, a prompt stripped of history, no team memory, profile sanitizers that force `memory.enabled = false` for reviewer profiles, and a gateway check that rejects a verdict from a profile that has it on.
+
+**Code.** `pickReviewerProfile` (`src/host/v8-card.js`); `planV8Run`, `claimAndPrepare` (`src/host/dispatch-v8.js`); isolation in `buildExpertPrompt` (`src/host/dispatcher.js`); `stale_sha`, `self_review`, `memory_enabled` checks in `src/host/v8-events.js`.
+
+**Consequence.** Reviewing costs a cold start each time and needs two model families configured. That is the intended price.
+
+---
+
+## D3. Non-blocking memory
+
+**Status:** Accepted.
+
+**Decision.** Lessons and project memory are loaded before **Plan, Build and Review** dispatches. The rule is stated verbatim in the code and in every run prompt:
+
+> If memory is slow or unavailable, the job continues without it and clearly records that. Only stop when a required safety rule could not be loaded.
+
+A memory service that times out, errors or is absent never stops a job; the miss goes into the card history and the run log, and the prompt says the lessons are unavailable. The only stop is a file listed in `config.v8.memory.requiredSafetyFiles` that cannot be loaded: the card is Blocked and a human is alerted. Built-in safety rules live in code and cannot be "unavailable".
+
+**Why.** Memory is an optimisation; safety rules are a precondition. Making memory a hard dependency turns an unrelated outage into a stalled board, and teaches operators to disable it. Making safety rules soft would let a missing file silently remove a guard. The two failure modes need opposite handling, and the split is explicit.
+
+**Code.** `src/host/memory-loader.js` (`loadMemory`, `MEMORY_FALLBACK_RULE`, `BUILTIN_SAFETY_RULES`); wired in `src/host/dispatch-v8.js` (`claimAndPrepare`).
+
+**Open.** `requiredSafetyFiles` defaults to empty, so out of the box nothing can stop a run for memory reasons; projects that have a mandatory rules file should list it.
+
+---
+
+## D4. PHI screening is off by default
+
+**Status:** Accepted.
+
+**Decision.** `project_regulated` is a per-project flag that defaults to **false**. When false, no PHI screening runs anywhere. When true, **one** boundary screen runs at intake (a new card with no requirement or parent, or a whole spec import), against a loopback-only Presidio-compatible service, and **fails closed**: if the screen cannot run, the card is not created. It never runs per line inside build or review steps. Turning it on is an admin action.
+
+**Why.**
+* Most projects (ordinary software, marketing) contain no patient data. Screening them blocks clean code on false positives such as identifiers and sample strings, and teaches people to bypass the check.
+* Per-line screening inside internal nodes multiplies cost and false positives without adding protection: the risk is data *entering* the system, so the control belongs at the door.
+* Fail closed for regulated projects is the opposite of D3 on purpose: for PHI a silent skip would leak data into agent context, whereas a skipped memory lookup only loses a hint.
+
+**Code.** `src/host/regulated.js` (`screenIntake`, `sanitizeProjectRegulated`); intake call in `index.js` (`createTask`) and `src/host/routes/v8.js` (`/spec/import`).
+
+**Open.** Intake is the only screen. Data a regulated project pulls in later (for example from a PR diff) is not rescreened.
+
+---
+
+## D5. Agents never write the board
+
+**Status:** Accepted.
+
+Agents emit structured events (16 KB or less). The control plane validates them (schema, source, run lease, SHA binding, retry budget, dependencies) and only then updates SQLite. The agent's identity, job and run come from the server-side dispatch entry, never from the payload. Moving, blocking and signing off are not agent tools. *Why:* an agent that can edit its own status can declare its own success. **Code:** `src/host/v8-events.js`, `v8-gateway.js`, `v8-guard.js`.
+
+## D6. One Human Gate, after CI and the TEST deployment
+
+**Status:** Accepted.
+
+A human is asked once, in **Pending Acceptance**, after GitHub CI and the Test-Environment E2E pass on the verified commit and TEST is deployed. Done requires that human's approval; the merge to `main` and any production release stay manual, and the code has no merge or production-deploy path. *Why:* asking earlier spends human attention on work that may still fail; asking later (or never) removes the control. **Code:** `ci.e2e_result`, `test.deployed`, `human.release_approved` in `src/host/v8-events.js`; `guardRequest` in `src/host/github.js`.

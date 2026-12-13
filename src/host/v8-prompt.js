@@ -3,6 +3,7 @@
 
 import { EVENT_MAX_BYTES, JOB_DELIVERY_MGR, RETRY_CAP, isReviewJob } from './v8-contract.js'
 import { MEMORY_FALLBACK_RULE, memoryBlock } from './memory-loader.js'
+import { laneContextPct } from './v8-card.js'
 
 /**
  * Which concrete studio_* tools a registry TOOL-id mounts. A dispatched run may call only the tools of its
@@ -64,10 +65,10 @@ export const NO_DIRECT_WRITES = [
 export function jobBlock(job, profile, task, { model = null, isolated = false } = {}) {
   const v8 = task.v8 ?? {}
   const lines = [
-    `Job: ${job.id} — ${job.name}  (${job.lane})`,
+    `Job: ${job.id} — ${job.name}  (${job.lane})  ·  card lane: ${v8.execution_lane || job.lane}`,
     `Agent profile: ${profile?.id ?? job.agent}${model === null ? '' : ` · model ${model.model}${model.usedFallback ? ' (fallback model)' : ''}`}`,
     `Job instructions: ${job.skill}`,
-    `Context slice (progressive disclosure, use at most ${Math.round(job.maxContextPct * 100)}% of your context window): ${job.slice}`,
+    `Context slice (progressive disclosure, use at most ${Math.round(laneContextPct(job, v8.execution_lane || job.lane) * 100)}% of your context window${(v8.execution_lane || job.lane) === 'Fast Lane' ? '; Fast Lane = deterministic, cheap, small steps' : ''}): ${job.slice}`,
     `Card context index: ${v8.context_index_ref || '(none: read only what the card names)'}  tags: ${(v8.context_tags ?? []).join(', ') || '-'}`,
     `Tools mounted for this job: ${mountedStudioTools(job).join(', ')}. Any other studio_* tool is refused.`,
     `Retry budget: attempt ${(v8.retry_count ?? 0) + 1} of ${RETRY_CAP - 1}; the circuit breaker hands the card to ${JOB_DELIVERY_MGR} on the 2nd failure and stops automatic runs after that.`,

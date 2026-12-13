@@ -266,7 +266,11 @@ test('Design Gate: off by default; pre-flight passes without approval, but a hig
   risky.tasks[0].design = { status: 'approved' }
   emit(risky, 'preflight.passed', { card_id: 't-1' }, 'control-plane')
   assert.equal(card(risky).status, 'dev_ready')
-  const gated = board({ status: 'design' })
+  const gated = board({ status: 'design', v8: { work_type: 'Feature', card_goal: 'g', acceptance_criteria: ['a'], boundaries: { never: 'x' } } })
   gated.config.design.enabled = true
-  assert.equal(code(() => emit(gated, 'preflight.passed', { card_id: 't-1' }, 'control-plane')), 'design_gate')
+  assert.equal(code(() => emit(gated, 'preflight.passed', { card_id: 't-1' }, 'control-plane')), 'design_gate', 'gate ON holds a Slow Lane (Feature) card')
+  const smallCard = board({ status: 'design' })
+  smallCard.config.design.enabled = true
+  emit(smallCard, 'preflight.passed', { card_id: 't-1' }, 'control-plane')
+  assert.equal(card(smallCard).status, 'dev_ready', 'gate ON still lets a small, low-risk Fast Lane card through')
 })
