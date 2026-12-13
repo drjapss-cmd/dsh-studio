@@ -1,4 +1,4 @@
-// WeKnora 出口：配置校验、两步调用（建文档 → reparse）、失败不抛。
+// WeKnora sink: config validation, the two-step call (create document → reparse), and failures do not throw.
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import test from 'node:test'
@@ -7,12 +7,12 @@ import { uploadToWeknora, weknoraReady } from '../src/host/weknora-sink.js'
 
 const sink = { baseUrl: 'http://127.0.0.1:1', apiKey: 'k', tenantId: '10000', knowledgeBaseId: 'kb1' }
 
-test('配置校验：缺什么就说缺什么', () => {
+test('config validation: say exactly what is missing', () => {
   assert.deepEqual(weknoraReady({}), { ok: false, missing: ['baseUrl', 'apiKey', 'knowledgeBaseId'] })
   assert.equal(weknoraReady(sink).ok, true)
 })
 
-test('两步调用：先建 manual 文档，再触发 reparse，且带上鉴权头', async () => {
+test('two-step call: create a manual document first, then trigger reparse, with the auth headers', async () => {
   const seen = []
   const server = createServer((req, res) => {
     let body = ''
@@ -31,13 +31,13 @@ test('两步调用：先建 manual 文档，再触发 reparse，且带上鉴权�
   try {
     const result = await uploadToWeknora({
       sink: { ...sink, baseUrl: `http://127.0.0.1:${port}` },
-      title: 'REQ-2026-001 定案',
-      markdown: '# 定案\n内容',
+      title: 'REQ-2026-001 Final',
+      markdown: '# Final\nContent',
     })
     assert.equal(result.ok, true)
     assert.equal(result.knowledgeId, 'k-1')
     assert.equal(result.warning, '')
-    assert.equal(seen.length, 2, '建文档 + reparse 各一次')
+    assert.equal(seen.length, 2, 'one create-document call + one reparse call')
     assert.equal(seen[0].method, 'POST')
     assert.match(seen[0].url, /\/knowledge-bases\/kb1\/knowledge\/manual$/)
     assert.equal(seen[0].key, 'k')
@@ -49,7 +49,7 @@ test('两步调用：先建 manual 文档，再触发 reparse，且带上鉴权�
   }
 })
 
-test('reparse 失败：文档算写进去了，但要把 warning 说清楚', async () => {
+test('reparse failure: the document counts as written, but the warning must be clear', async () => {
   const server = createServer((req, res) => {
     req.resume()
     req.on('end', () => {
@@ -64,21 +64,21 @@ test('reparse 失败：文档算写进去了，但要把 warning 说清楚', asy
   try {
     const result = await uploadToWeknora({ sink: { ...sink, baseUrl: `http://127.0.0.1:${port}` }, title: 't', markdown: 'm' })
     assert.equal(result.ok, true)
-    assert.match(result.warning, /需要人工 reparse/)
+    assert.match(result.warning, /reparse manually/)
   } finally {
     await new Promise(resolve => server.close(resolve))
   }
 })
 
-test('没配全 / 连不上：回 error，不抛', async () => {
+test('incompletely configured / unreachable: return error, do not throw', async () => {
   const missing = await uploadToWeknora({ sink: {}, title: 't', markdown: 'm' })
   assert.equal(missing.ok, false)
-  assert.match(missing.error, /没配全/)
+  assert.match(missing.error, /not fully configured/)
   const down = await uploadToWeknora({ sink: { ...sink, baseUrl: 'http://127.0.0.1:1' }, title: 't', markdown: 'm', timeoutMs: 2000 })
   assert.equal(down.ok, false)
-  assert.match(down.error, /建文档失败/)
+  assert.match(down.error, /Failed to create the document/)
 })
-test('幂等：给 previousKnowledgeId 时先删旧再建新，并回报 replaced', async () => {
+test('idempotent: with previousKnowledgeId, delete the old one first then create the new one, and report replaced', async () => {
   const seen = []
   const server = createServer((req, res) => {
     req.resume()
@@ -101,7 +101,7 @@ test('幂等：给 previousKnowledgeId 时先删旧再建新，并回报 replace
     })
     assert.equal(result.ok, true)
     assert.equal(result.replaced, true)
-    assert.equal(seen[0], 'DELETE /knowledge/k-old', '先删旧文档')
+    assert.equal(seen[0], 'DELETE /knowledge/k-old', 'delete the old document first')
     assert.equal(seen[1], 'POST /knowledge-bases/kb1/knowledge/manual')
     assert.equal(seen[2], 'POST /knowledge/k-new/reparse')
   } finally {
@@ -109,7 +109,7 @@ test('幂等：给 previousKnowledgeId 时先删旧再建新，并回报 replace
   }
 })
 
-test('幂等：旧文档已经不在了（404）也算删成功，继续建新的', async () => {
+test('idempotent: an old document that is already gone (404) counts as deleted, and creating the new one continues', async () => {
   const server = createServer((req, res) => {
     req.resume()
     req.on('end', () => {
@@ -131,10 +131,10 @@ test('幂等：旧文档已经不在了（404）也算删成功，继续建新�
   }
 })
 
-test('幂等：建文档失败时也要回报 replaced（台账靠它判「旧文档是否已失效」）', async () => {
-  // 删旧成功（200）+ 建新失败（500）：replaced 必须是 true。
-  // 少了这个字段，doc-sync 分不清「旧文档真没了」和「删旧根本没跑成」，
-  // 只能一律保锚 —— 或者更糟，像 BUG-001 那样一律抹掉。
+test('idempotent: report replaced even when document creation fails (the ledger uses it to decide whether the old document is already invalidated)', async () => {
+  // Old delete succeeds (200) + new create fails (500): replaced must be true.
+  // Without this field, doc-sync cannot tell "the old document is really gone" from "the delete never succeeded",
+  // and can only keep the anchor every time - or worse, wipe it every time like BUG-001.
   const server = createServer((req, res) => {
     req.resume()
     req.on('end', () => {
@@ -149,19 +149,19 @@ test('幂等：建文档失败时也要回报 replaced（台账靠它判「旧�
   try {
     const result = await uploadToWeknora({ sink: { ...sink, baseUrl: `http://127.0.0.1:${port}` }, title: 't', markdown: 'm', previousKnowledgeId: 'k-old' })
     assert.equal(result.ok, false)
-    assert.equal(result.replaced, true, '旧文档删成功了，失败返回里也要如实带出来')
-    assert.match(result.error, /建文档失败/)
+    assert.equal(result.replaced, true, 'the old document was deleted, and the failure result must report that truthfully')
+    assert.match(result.error, /Failed to create the document/)
   } finally {
     await new Promise(resolve => server.close(resolve))
   }
 })
 
-test('超时：建文档到点没回包就当场失败，不当作写进去了（裁定②的超时面）', async () => {
-  /* 真机上「POST manual 超时」最坏的情况是：远端其实建成功了，但 id 没回来，本地拿不到锚点，
-     下一轮再建 → 库里多一份没有台账可追踪的孤儿。这个残余窗口是**已接受**的（方案裁定②），
-     但「超时必须算失败」不能被悄悄改成「超时也当成功」——否则观感更好、账更烂。
-     timeoutMs 必须传 1000：callJson 里有 Math.max(1000, timeoutMs) 夹紧，写 300 会被抬到 1000。 */
-  const server = createServer((req, res) => { req.resume(); res.on('error', () => {}) /* 故意永不回包 */ })
+test('timeout: if document creation gets no response by the deadline it fails on the spot and is not treated as written (the timeout face of ruling ②)', async () => {
+  /* On a real machine the worst case of "POST manual timed out" is: the remote actually created it but the id never came back, so the local side has no anchor,
+     and creating again next round → the library gets one more orphan that the ledger cannot track. This residual window is **accepted** (design ruling ②),
+     but "a timeout must count as a failure" must not be quietly changed to "a timeout counts as success too" - the look gets better and the books get worse.
+     timeoutMs must be 1000: callJson clamps with Math.max(1000, timeoutMs), so 300 would be raised to 1000. */
+  const server = createServer((req, res) => { req.resume(); res.on('error', () => {}) /* deliberately never respond */ })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
   try {
@@ -169,17 +169,17 @@ test('超时：建文档到点没回包就当场失败，不当作写进去了�
       sink: { ...sink, baseUrl: `http://127.0.0.1:${port}` },
       title: 't', markdown: 'm', timeoutMs: 1000,
     })
-    assert.equal(result.ok, false, '超时不能算写进去了')
-    assert.match(result.error, /建文档失败/, '要说清是哪一步超的')
-    assert.match(result.error, /请求超时/, '文案要能让人看出是超时，不是鉴权/参数错')
-    assert.equal(result.replaced, false, '首次写入没有旧锚点，不许带 replaced=true')
+    assert.equal(result.ok, false, 'a timeout must not count as written')
+    assert.match(result.error, /Failed to create the document/, 'must say which step timed out')
+    assert.match(result.error, /Request timed out/, 'the wording must show it is a timeout, not an auth/parameter error')
+    assert.equal(result.replaced, false, 'a first write has no old anchor, so replaced=true is not allowed')
   } finally {
     server.closeAllConnections?.()
     await new Promise(resolve => server.close(resolve))
   }
 })
 
-test('幂等：旧文档删不掉（500）时中止本轮入库，不建第二份（先失效再入库）', async () => {
+test('idempotent: when the old document cannot be deleted (500), abort this ingest round and do not create a second copy (invalidate first, then ingest)', async () => {
   let posts = 0
   const server = createServer((req, res) => {
     req.resume()
@@ -194,12 +194,12 @@ test('幂等：旧文档删不掉（500）时中止本轮入库，不建第二�
   const { port } = server.address()
   try {
     const result = await uploadToWeknora({ sink: { ...sink, baseUrl: `http://127.0.0.1:${port}` }, title: 't', markdown: 'm', previousKnowledgeId: 'stuck' })
-    // 旧文档没被确认失效就入库 = 两份并存，台账只能记一个，另一份永远删不掉（BUG-001）。
-    assert.equal(result.ok, false, '删旧失败要当场失败，不能「建成功就假装没事」')
+    // Ingesting without confirming the old document is invalidated = two copies coexist, the ledger can record only one, and the other can never be deleted (BUG-001).
+    assert.equal(result.ok, false, 'a failed delete of the old document must fail on the spot, not "succeed at creating and pretend nothing happened"')
     assert.equal(result.replaced, false)
-    assert.match(result.error, /旧文档没删掉/)
-    assert.match(result.error, /本轮未入库/, '要让人看出这轮根本没写进去')
-    assert.equal(posts, 0, '删旧失败时不该再 POST 建新文档')
+    assert.match(result.error, /The old document was not deleted/)
+    assert.match(result.error, /nothing was ingested this round/, 'it must be visible that nothing was written this round')
+    assert.equal(posts, 0, 'must not POST a new document after the delete failed')
   } finally {
     await new Promise(resolve => server.close(resolve))
   }

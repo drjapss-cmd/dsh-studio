@@ -1,4 +1,4 @@
-// 派单会话的模型漂移：配置是 Flash 但会话还按创建时的 Pro 跑——判定与路径推算。
+// Model drift of a dispatch session: the config says Flash but the session still runs the Pro it was created with — detection and path derivation.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -7,29 +7,29 @@ import { driftNote, isModelDrift, sessionDirOf, sessionWorkspaceSlug } from '../
 const flash = { provider: 'deepseek-official', model: 'deepseek-v4.1-flash' }
 const pro = { provider: 'deepseek-official', model: 'deepseek-v4-pro' }
 
-test('isModelDrift：型号不同就是漂移（真机：配 flash、会话跑 pro）', () => {
+test('isModelDrift: a different model is drift (real machine: configured flash, session runs pro)', () => {
   assert.equal(isModelDrift(pro, flash), true)
   assert.equal(isModelDrift(flash, flash), false)
 })
 
-test('isModelDrift：provider 只在配置里写了才比', () => {
+test('isModelDrift: provider is only compared when the config specifies it', () => {
   assert.equal(isModelDrift({ model: 'm', provider: 'a' }, { model: 'm', provider: 'b' }), true)
-  assert.equal(isModelDrift({ model: 'm', provider: 'a' }, { model: 'm' }), false, '配置没写 provider = 借宿主默认')
+  assert.equal(isModelDrift({ model: 'm', provider: 'a' }, { model: 'm' }), false, 'config without provider = borrows the host default')
 })
 
-test('isModelDrift：判断不出来的情况不当漂移（不误杀）', () => {
-  assert.equal(isModelDrift(null, flash), false, '会话还没发过请求')
-  assert.equal(isModelDrift(pro, null), false, '没有配置')
-  assert.equal(isModelDrift(pro, { model: '' }), false, '配置为空')
+test('isModelDrift: undecidable cases are not treated as drift (no false positives)', () => {
+  assert.equal(isModelDrift(null, flash), false, 'the session has not sent a request yet')
+  assert.equal(isModelDrift(pro, null), false, 'no config')
+  assert.equal(isModelDrift(pro, { model: '' }), false, 'config is empty')
 })
 
-test('sessionWorkspaceSlug：DSH 的会话目录命名', () => {
+test('sessionWorkspaceSlug: how DSH names the session directory', () => {
   assert.equal(sessionWorkspaceSlug('C:\\Users\\hp\\dsh-workspace'), '--C-Users-hp-dsh-workspace--')
   assert.equal(sessionWorkspaceSlug('/home/lyf/dsh-workspace'), '--home-lyf-dsh-workspace--')
   assert.equal(sessionWorkspaceSlug(''), '')
 })
 
-test('sessionDirOf：home + slug + 会话名；缺参数返回空串（调用方据此跳过归档）', () => {
+test('sessionDirOf: home + slug + session name; missing arguments return an empty string (the caller skips archiving accordingly)', () => {
   assert.equal(
     sessionDirOf('/home/lyf', '/home/lyf/dsh-workspace', 'studio-t-1-dev'),
     '/home/lyf/.dsh/sessions/--home-lyf-dsh-workspace--/studio-t-1-dev',
@@ -38,17 +38,17 @@ test('sessionDirOf：home + slug + 会话名；缺参数返回空串（调用方
   assert.equal(sessionDirOf('/home/lyf', '/tmp/x', ''), '')
 })
 
-test('driftNote：写明实际型号、期望型号和已经采取的动作', () => {
+test('driftNote: states the actual model, the expected model and the action taken', () => {
   const note = driftNote(pro, flash)
   assert.match(note, /deepseek-official\/deepseek-v4-pro/)
   assert.match(note, /deepseek-official\/deepseek-v4\.1-flash/)
-  assert.match(note, /归档旧会话并按配置重建/)
+  assert.match(note, /archived the old session and rebuilt it per the configuration/)
 })
 
-// ---------------------------------------------------------------- 重建路径
-// 2026-11-25 真机：guardModelDrift 用「当前派单目录」算旧会话路径，卡换了目录后
-// rename 扑空 → create 撞「已存在」→ 回退 resume，评论写着「已归档并重建」，
-// 实际还在用 pro 跑（最后 503 No available channel）。这两条把真实路径与失败分支钉住。
+// ---------------------------------------------------------------- rebuild path
+// 2026-11-25 real machine: guardModelDrift derived the old session path from the "current dispatch directory"; after the card changed directory,
+// the rename missed → create hit "already exists" → fell back to resume, and the comment said "archived and rebuilt",
+// while it was actually still running pro (ending in 503 No available channel). These two tests pin down the real path and the failure branch.
 import { readdirSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -75,7 +75,7 @@ const handleFor = (model, state = {}) => ({
   dispose: async () => { state.disposed = true },
 })
 
-test('漂移重建：按 sessionPersistence 给的真实目录归档（不再用当前 cwd 硬算）', async () => {
+test('drift rebuild: archive from the real directory given by sessionPersistence (no longer derived from the current cwd)', async () => {
   const root = await mkdtemp(join(tmpdir(), 'studio-drift-'))
   const sessionId = 'studio-t-drift1-dev'
   const realDir = join(root, '--home-old-workspace--', sessionId)
@@ -92,28 +92,28 @@ test('漂移重建：按 sessionPersistence 给的真实目录归档（不再用
     const out = await dispatcher.guardModelDrift({
       handle: handleFor(pro, state),
       sessionId,
-      dir: join(root, 'repo-current'), // 当前派单目录已经变了，按它算会扑空
+      dir: join(root, 'repo-current'), // the current dispatch directory has changed; deriving from it would miss
       agentOptions: flash,
       task: { id: 't-drift1' },
       openSession: async () => { opened += 1; return rebuiltHandle },
     })
-    assert.equal(out, rebuiltHandle, '重建成功要返回新会话')
+    assert.equal(out, rebuiltHandle, 'a successful rebuild must return the new session')
     assert.equal(opened, 1)
-    assert.equal(state.disposed, true, '旧会话要先 dispose')
+    assert.equal(state.disposed, true, 'the old session must be disposed first')
     const stillThere = await stat(realDir).then(() => true).catch(() => false)
-    assert.equal(stillThere, false, '旧会话目录要真的被 rename 走，而不是原地留着')
+    assert.equal(stillThere, false, 'the old session directory must really be renamed away, not left in place')
     const archivedEntries = readdirSync(join(root, 'archive', '--home-old-workspace--'))
-    assert.equal(archivedEntries.some(name => name.startsWith(sessionId + '.stale-')), true, '归档目录要带 .stale- 后缀')
-    assert.equal(readdirSync(join(root, '--home-old-workspace--')).length, 0, 'sessions/<slug>/ 下不能再留 .stale-*（宿主会扫到并判 corrupt）')
-    assert.equal(comments.length, 1, '重建成功也要在卡上留一条（写明归档了哪条目录）')
-    assert.match(comments[0].body, /已按配置重建/)
+    assert.equal(archivedEntries.some(name => name.startsWith(sessionId + '.stale-')), true, 'the archive directory must carry a .stale- suffix')
+    assert.equal(readdirSync(join(root, '--home-old-workspace--')).length, 0, 'no .stale-* may remain under sessions/<slug>/ (the host would scan it and flag it corrupt)')
+    assert.equal(comments.length, 1, 'a successful rebuild must also leave a comment on the card (stating which directory was archived)')
+    assert.match(comments[0].body, /rebuilt per the configuration/)
     assert.match(comments[0].body, new RegExp(sessionId))
   } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }).catch(() => {})
   }
 })
 
-test('漂移重建失败：旧会话归档不了、重建后仍是旧型号 → 明确失败，不许拿旧型号硬跑', async () => {
+test('drift rebuild failure: the old session cannot be archived and the rebuilt one still has the old model → fail explicitly, never run on the old model', async () => {
   const root = await mkdtemp(join(tmpdir(), 'studio-drift2-'))
   try {
     const { dispatcher, comments } = driftHarness({ locationPath: () => '', models: {} })
@@ -127,20 +127,20 @@ test('漂移重建失败：旧会话归档不了、重建后仍是旧型号 → 
         openSession: async () => handleFor(pro),
       }),
       error => {
-        assert.match(String(error.message), /会话模型仍是 deepseek-official\/deepseek-v4-pro/)
-        assert.match(String(error.message), /重建后型号没变/)
+        assert.match(String(error.message), /The session model is still deepseek-official\/deepseek-v4-pro/)
+        assert.match(String(error.message), /the model did not change after rebuilding/)
         return true
       },
     )
     assert.equal(comments.length, 1)
-    assert.match(comments[0].body, /归档失败/)
-    assert.match(comments[0].body, /这一轮不再开跑/)
+    assert.match(comments[0].body, /failed to archive/)
+    assert.match(comments[0].body, /this round will not run/)
   } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }).catch(() => {})
   }
 })
 
-test('没漂移就不动：不 dispose、不重建、不留言', async () => {
+test('no drift means no action: no dispose, no rebuild, no comment', async () => {
   const { dispatcher, comments } = driftHarness({ locationPath: () => '', models: {} })
   const handle = handleFor(flash)
   const out = await dispatcher.guardModelDrift({
@@ -149,7 +149,7 @@ test('没漂移就不动：不 dispose、不重建、不留言', async () => {
     dir: '/tmp/x',
     agentOptions: flash,
     task: { id: 't-ok' },
-    openSession: async () => { throw new Error('不该重建') },
+    openSession: async () => { throw new Error('should not rebuild') },
   })
   assert.equal(out, handle)
   assert.equal(comments.length, 0)

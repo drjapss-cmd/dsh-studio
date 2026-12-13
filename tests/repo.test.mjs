@@ -488,13 +488,13 @@ test('host: db cases are refused until enabled, then really run', async () => {
     const item = { db: sanitizeDbCase({ file, sql: 'select name from t', expectRows: 1, expectColumn: 'name', expectValue: 'alpha' }) }
     const off = await runDbCase(item, { testing: {} })
     assert.equal(off.ok, false)
-    assert.match(off.error, /没开数据库用例/)
+    assert.match(off.error, /Database cases are not enabled/)
     const on = await runDbCase(item, { testing: { allowDb: true } })
     assert.equal(on.ok, true, on.error)
     assert.match(on.preview, /alpha/)
     const bad = await runDbCase({ db: sanitizeDbCase({ file, sql: 'select name from t', expectRows: 2 }) }, { testing: { allowDb: true } })
     assert.equal(bad.ok, false)
-    assert.match(bad.error, /行数 1/)
+    assert.match(bad.error, /Row count 1/)
   } finally {
     await rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }).catch(() => {})
   }
@@ -521,14 +521,14 @@ test('host: shell cases are refused until enabled, then really run', async () =>
   const item = { shell: { command: 'node -e "console.log(1)"', expectExit: 0, timeoutMs: 5000, expectContains: '', expectNotContains: '', cwd: '' } }
   const off = await runShellCase(item, { testing: {} })
   assert.equal(off.ok, false)
-  assert.match(off.error, /没开 shell/)
+  assert.match(off.error, /Shell cases are not enabled/)
   const hello = { shell: { command: 'node -e "console.log(\'hi\')"', expectExit: 0, timeoutMs: 10000, expectContains: 'hi', expectNotContains: '', cwd: '' } }
   const on = await runShellCase(hello, { testing: { allowShell: true } })
   assert.equal(on.ok, true, on.error)
   assert.match(on.preview, /hi/)
   const wrong = await runShellCase({ shell: { command: 'node -e "process.exit(3)"', expectExit: 0, timeoutMs: 5000, expectContains: '', expectNotContains: '', cwd: '' } }, { testing: { allowShell: true } })
   assert.equal(wrong.ok, false)
-  assert.match(wrong.error, /退出码 3/)
+  assert.match(wrong.error, /Exit code 3/)
 })
 
 test('host: the audit summary keeps the offending element', async () => {
@@ -561,16 +561,16 @@ test('host: unverified code facts warn but do not block exit', async () => {
     checklist: [],
     cases: [],
     artifacts: [{ id: 'a1', title: 'x' }],
-    signoff: { by: '人', at: 1 },
+    signoff: { by: 'Person', at: 1 },
     history: [],
   }
   const failed = taskExitGate({ config: {} }, { ...base, coding: { files: [], verified: { ok: false, missingCommits: ['a'], missingFiles: ['b', 'c'] } } })
-  assert.ok(failed.warnings.some(item => item.includes('核对不通过')), failed.warnings.join('|'))
-  assert.ok(failed.warnings.some(item => item.includes('2 个文件')), failed.warnings.join('|'))
+  assert.ok(failed.warnings.some(item => item.includes('Code fact check failed')), failed.warnings.join('|'))
+  assert.ok(failed.warnings.some(item => item.includes('2 files not found')), failed.warnings.join('|'))
   const clean = taskExitGate({ config: {} }, { ...base, coding: { files: [], verified: { ok: true, missingCommits: [], missingFiles: [] } } })
-  assert.equal(clean.warnings.some(item => item.includes('核对不通过')), false)
+  assert.equal(clean.warnings.some(item => item.includes('Code fact check failed')), false)
   const none = taskExitGate({ config: {} }, { ...base })
-  assert.equal(none.warnings.some(item => item.includes('核对不通过')), false)
+  assert.equal(none.warnings.some(item => item.includes('Code fact check failed')), false)
 })
 
 test('host: role-keyed runs fold into the only expert with that role', async () => {
@@ -615,7 +615,7 @@ test('host: the token audit lands in the checklist too', async () => {
   const { applySpecItem } = await import('../src/host/design.js')
   const dirty = applySpecItem([], { violations: 17, top: [{ value: '13.3333px', count: 23 }, { value: '9px', count: 14 }] })
   assert.equal(dirty.length, 1)
-  assert.match(dirty[0].text, /17 处待复核（13\.3333px×23、9px×14）/)
+  assert.match(dirty[0].text, /17 to review \(13\.3333px×23, 9px×14\)/)
   assert.equal(dirty[0].done, false)
   const clean = applySpecItem(dirty, { violations: 0, top: [] })
   assert.equal(clean.length, 1, 'same row is updated')
@@ -627,18 +627,18 @@ test('host: fidelity lands in the checklist and fails below the target', async (
   const { applyFidelityItem } = await import('../src/host/design.js')
   const fresh = applyFidelityItem([], 1.01)
   assert.equal(fresh.length, 1)
-  assert.match(fresh[0].text, /设计还原度 ≥ 95%（当前 99\.0%）/)
+  assert.match(fresh[0].text, /Design fidelity ≥ 95% \(current 99\.0%\)/)
   assert.equal(fresh[0].done, true)
   const bad = applyFidelityItem([], 20)
   assert.equal(bad[0].done, false)
-  // 第二次只更新那一行，不再堆一行
+  // the second time only that row is updated, no extra row piles up
   const twice = applyFidelityItem(fresh, 30)
   assert.equal(twice.length, 1)
   assert.equal(twice[0].id, fresh[0].id)
   assert.equal(twice[0].done, false)
-  const mixed = applyFidelityItem([{ id: 'k1', text: '别的项', done: true }], 0)
+  const mixed = applyFidelityItem([{ id: 'k1', text: 'Another item', done: true }], 0)
   assert.equal(mixed.length, 2)
-  assert.equal(mixed[0].text, '别的项')
+  assert.equal(mixed[0].text, 'Another item')
 })
 
 test('host: the design gate only blocks when it is switched on', async () => {
@@ -650,14 +650,14 @@ test('host: the design gate only blocks when it is switched on', async () => {
   const gate = designGate(on, pendingTask, 'dev')
   assert.equal(gate.needed, true)
   assert.equal(gate.ready, false)
-  assert.match(gate.blockers[0], /设计/)
-  // 2026-11-20：闸门从「评审通过」升级为「评审通过 + 定案」。评审说"都行"但没指认一稿，
-  // 研发很可能照错的那稿做，所以 approved 不再等于放行。
-  assert.equal(designGate(on, { design: { status: 'approved' } }, 'dev').ready, false, 'approved 但一稿都没有：拦')
+  assert.match(gate.blockers[0], /Design is not reviewed yet/)
+  // 2026-11-20: the gate was upgraded from "review approved" to "review approved + design finalized". A review that says "either is fine" without naming a draft
+  // may lead dev to build from the wrong draft, so approved no longer means pass.
+  assert.equal(designGate(on, { design: { status: 'approved' } }, 'dev').ready, false, 'approved but no draft at all: blocked')
   assert.equal(
     designGate(on, { design: { status: 'approved', drafts: [{ id: 'a', link: 'https://x/a' }], chosenId: 'a' } }, 'dev').ready,
     true,
-    '通过且定案：放行',
+    'approved and finalized: allowed',
   )
   assert.equal(designGate(on, {}, 'review').needed, false, 'other columns are not gated')
   assert.equal(designGate(on, {}, 'dev').ready, false, 'no design record blocks too')
@@ -668,19 +668,19 @@ test('host: the design gate only blocks when it is switched on', async () => {
 
 test('host: cards turn into bitable records and batch at 200', async () => {
   const { BATCH_LIMIT, cardToRecord, mirrorConfigGaps, recordsPayload } = await import('../src/host/bitable.js')
-  const record = cardToRecord({ id: 't-1', code: 'DEV-001', title: '登录', status: 'dev', expert: 'dev', priority: 'urgent', requirementId: 'req-1', updatedAt: 1794757921042 })
+  const record = cardToRecord({ id: 't-1', code: 'DEV-001', title: 'Login', status: 'dev', expert: 'dev', priority: 'urgent', requirementId: 'req-1', updatedAt: 1794757921042 })
   assert.equal(record['编号'], 'DEV-001')
-  assert.equal(record['标题'], '登录')
+  assert.equal(record['标题'], 'Login')
   assert.equal(record['状态'], 'dev')
   assert.ok(record['更新时间'].startsWith('2026-'))
   assert.equal(record['编号'], 'DEV-001')
-  assert.equal(cardToRecord({ id: 't-2', title: '没编号' })['编号'], 't-2', '没编号就用 id')
+  assert.equal(cardToRecord({ id: 't-2', title: 'No code' })['编号'], 't-2', 'without a code the id is used')
   const many = Array.from({ length: BATCH_LIMIT + 5 }, (_, index) => ({ id: 't-' + index, title: 'x' }))
   const batches = recordsPayload(many)
   assert.equal(batches.length, 2)
   assert.equal(batches[0].length, BATCH_LIMIT)
   assert.equal(batches[1].length, 5)
-  assert.deepEqual(mirrorConfigGaps({}), ['baseToken（多维表格 app_token）', 'tableId（数据表 id）'])
+  assert.deepEqual(mirrorConfigGaps({}), ['baseToken (Bitable app_token)', 'tableId (data table id)'])
   assert.deepEqual(mirrorConfigGaps({ feishu: { baseToken: 'b', tableId: 't' } }), [])
 })
 
@@ -716,65 +716,65 @@ test('host: a falling trend marks where the context was compacted', async () => 
 
 test('host: a requirement with no product or architect discussion gets flagged', async () => {
   const { requirementGate } = await import('../src/host/executor.js')
-  const config = { experts: [{ id: 'qa', name: '测试工程师', role: 'qa' }, { id: 'pm', name: '产品经理', role: 'product' }] }
-  const requirement = { id: 'r1', title: 'x', status: 'active', signoff: { by: '人', at: 1, note: 'ok' }, review: { status: 'approved' }, points: [], docs: [{ content: 'prd' }], pool: { score: 12 } }
-  const card = { id: 't1', requirementId: 'r1', code: 'DEV-001', status: 'done', comments: [{ author: '测试工程师', body: '跑完了' }], cases: [{ id: 'c1', result: 'pass', lastRun: { ok: true } }], checklist: [] }
+  const config = { experts: [{ id: 'qa', name: 'QA Engineer', role: 'qa' }, { id: 'pm', name: 'Product Manager', role: 'product' }] }
+  const requirement = { id: 'r1', title: 'x', status: 'active', signoff: { by: 'Person', at: 1, note: 'ok' }, review: { status: 'approved' }, points: [], docs: [{ content: 'prd' }], pool: { score: 12 } }
+  const card = { id: 't1', requirementId: 'r1', code: 'DEV-001', status: 'done', comments: [{ author: 'QA Engineer', body: 'Finished running' }], cases: [{ id: 'c1', result: 'pass', lastRun: { ok: true } }], checklist: [] }
   const onlyQa = requirementGate({ config, tasks: [card], requirements: [requirement] }, requirement)
-  assert.ok(onlyQa.warnings.some(item => item.includes('没有经过澄清与方案')), JSON.stringify(onlyQa.warnings))
-  const withPm = requirementGate({ config, tasks: [{ ...card, comments: [{ author: '产品经理', body: '澄清：范围是…' }] }], requirements: [requirement] }, requirement)
-  assert.ok(!withPm.warnings.some(item => item.includes('没有经过澄清与方案')), JSON.stringify(withPm.warnings))
+  assert.ok(onlyQa.warnings.some(item => item.includes('did not go through clarification and design')), JSON.stringify(onlyQa.warnings))
+  const withPm = requirementGate({ config, tasks: [{ ...card, comments: [{ author: 'Product Manager', body: 'Clarification: the scope is…' }] }], requirements: [requirement] }, requirement)
+  assert.ok(!withPm.warnings.some(item => item.includes('did not go through clarification and design')), JSON.stringify(withPm.warnings))
 })
 
 test('host: an expert with skills does not crash the prompt builder', async () => {
   const { buildExpertPrompt, configureDispatcher } = await import('../src/host/dispatcher.js')
-  // 提示词构建依赖不少注入（serviceOf / workProjectOf / 技能库…）；用一个「任何属性都是空函数」的桩，
-  // 免得以后再加依赖就要改测试。注意 getActiveSkills 返回 undefined 时技能描述退化成名字。
+  // The prompt builder depends on many injections (serviceOf / workProjectOf / skill library…); use a stub where any property is an empty function,
+  // so that adding dependencies later does not require editing the test. Note that when getActiveSkills returns undefined the skill description degrades to the name.
   configureDispatcher(new Proxy({}, { get: () => () => undefined }))
-  const expert = { id: 'dev', name: '开发工程师', emoji: '🛠️', role: 'dev', skills: ['lark-base', 'no-such-skill'] }
-  const task = { id: 't-1', code: 'DEV-001', title: '登录失败限制', comments: [] }
-  const column = { id: 'dev', label: '开发中' }
-  // 注入缺失时也不能炸（以前是裸的 activeSkills，直接 ReferenceError）
+  const expert = { id: 'dev', name: 'Developer', emoji: '🛠️', role: 'dev', skills: ['lark-base', 'no-such-skill'] }
+  const task = { id: 't-1', code: 'DEV-001', title: 'Login failure limit', comments: [] }
+  const column = { id: 'dev', label: 'In Development' }
+  // must not blow up when injections are missing (it used to be a bare activeSkills, throwing ReferenceError directly)
   const prompt = buildExpertPrompt(task, expert, column, { experts: [expert] }, undefined, '', undefined, {}, [])
-  assert.ok(String(prompt).includes('lark-base'), '技能名要出现在提示词里')
+  assert.ok(String(prompt).includes('lark-base'), 'the skill name must appear in the prompt')
 })
 
 test('host: an expert without a prompt falls back to ROLE_BRIEF by role, not by id', async () => {
   const { buildExpertPrompt, configureDispatcher } = await import('../src/host/dispatcher.js')
   configureDispatcher(new Proxy({}, { get: () => () => undefined }))
-  const column = { id: 'dev', label: '开发中' }
+  const column = { id: 'dev', label: 'In Development' }
   const task = { id: 't-1', code: 'DEV-001', title: 'x', comments: [] }
-  /* 自建专家的 id 是 slug/hash：以前按 expert.id 查 ROLE_BRIEF 永远查不到，
-     空提示词只剩一句通用话；现在按角色位退该角色的职责。 */
-  const custom = { id: 'expert-d3c58341', name: '支付开发', role: 'dev' }
+  /* The id of a self-built expert is a slug/hash: looking up ROLE_BRIEF by expert.id never found anything,
+     leaving an empty prompt with only a generic sentence; now it falls back to that role's responsibility by role. */
+  const custom = { id: 'expert-d3c58341', name: 'Payments Dev', role: 'dev' }
   const prompt = String(buildExpertPrompt(task, custom, column, { experts: [custom] }, undefined, '', undefined, {}, []))
-  assert.match(prompt, /按方案实现代码/, '填了角色位就退该角色的一句话职责')
-  const noRole = { id: 'expert-x', name: '顾问', role: '' }
+  assert.match(prompt, /Implement the code per the design/, 'with a role set it falls back to the one-line responsibility of that role')
+  const noRole = { id: 'expert-x', name: 'Consultant', role: '' }
   const generic = String(buildExpertPrompt(task, noRole, column, { experts: [noRole] }, undefined, '', undefined, {}, []))
-  assert.match(generic, /按卡上的要求推进工作/, '没填角色位才是通用兜底')
+  assert.match(generic, /advance the work as the card requires/, 'only without a role does the generic fallback apply')
 })
 
 test('host: a card with unasserted cases asks the expert to fill assertions', async () => {
   const { buildExpertPrompt, configureDispatcher } = await import('../src/host/dispatcher.js')
   configureDispatcher(new Proxy({}, { get: () => () => undefined }))
-  const expert = { id: 'dev', name: '开发工程师', emoji: '🛠️', role: 'dev' }
-  const column = { id: 'dev', label: '开发中' }
-  const draft = { id: 'c1', title: '登录失败 5 次后锁定', expected: '第 6 次返回 423', http: null, shell: null, db: null, result: 'pending' }
-  const ok = { id: 'c2', title: '真能跑的那条', http: { method: 'GET', url: '/x', expectStatus: 200 }, result: 'pending' }
+  const expert = { id: 'dev', name: 'Developer', emoji: '🛠️', role: 'dev' }
+  const column = { id: 'dev', label: 'In Development' }
+  const draft = { id: 'c1', title: 'Lock after 5 failed logins', expected: 'the 6th attempt returns 423', http: null, shell: null, db: null, result: 'pending' }
+  const ok = { id: 'c2', title: 'The one that really runs', http: { method: 'GET', url: '/x', expectStatus: 200 }, result: 'pending' }
   const prompt = String(buildExpertPrompt({ id: 't-1', code: 'DEV-001', title: 'x', comments: [], cases: [draft, ok] }, expert, column, { experts: [expert] }, undefined, '', undefined, {}, []))
-  assert.match(prompt, /1 条用例没有可执行断言/, '只数没有断言的那一条')
-  assert.match(prompt, /studio_task_add_cases/, '要给出补断言用的工具名')
-  assert.doesNotMatch(prompt, /没有可执行断言[^\n]*真能跑的那条/, '已经能跑的用例不该被点名')
+  assert.match(prompt, /1 test case\(s\) on this card have no executable assertion/, 'count only the one without an assertion')
+  assert.match(prompt, /studio_task_add_cases/, 'the tool name for filling in assertions must be given')
+  assert.doesNotMatch(prompt, /no executable assertion[^\n]*The one that really runs/, 'a case that can already run must not be named')
   const clean = String(buildExpertPrompt({ id: 't-1', code: 'DEV-001', title: 'x', comments: [], cases: [ok] }, expert, column, { experts: [expert] }, undefined, '', undefined, {}, []))
-  assert.doesNotMatch(clean, /没有可执行断言/, '全都能跑时不要多嘴')
+  assert.doesNotMatch(clean, /no executable assertion/, 'say nothing when all of them can run')
 })
 
 test('host: a tool-heavy session gets a plain-language warning', async () => {
   const { breakdownContext, toolHeavyWarning, TOOL_HEAVY_THRESHOLD } = await import('../src/host/context-insight.js')
   const heavy = breakdownContext({ usage: [{ input: 100, cacheRead: 900 }], counts: { turns: 2 }, volume: { tool: 8000, assistant: 1000, user: 500, other: 500 } }, 300)
   assert.ok(heavy.parts.find(part => part.key === 'tool').percent >= TOOL_HEAVY_THRESHOLD)
-  assert.match(toolHeavyWarning(heavy) ?? '', /工具结果占了/)
+  assert.match(toolHeavyWarning(heavy) ?? '', /tool results took up/)
   const light = breakdownContext({ usage: [{ input: 100, cacheRead: 900 }], counts: {}, volume: { tool: 500, assistant: 8000, user: 500, other: 500 } }, 300)
-  assert.equal(toolHeavyWarning(light), null, '工具占比不高就不提示')
+  assert.equal(toolHeavyWarning(light), null, 'no warning when the tool share is not high')
   assert.equal(toolHeavyWarning(null), null)
 })
 
@@ -783,42 +783,42 @@ test('host: a failing case files a bug at the severity of the case', async () =>
   assert.deepEqual(bugSeverityFor('p0', 'dev'), { severity: 'p0', priority: 'urgent', regression: false })
   assert.deepEqual(bugSeverityFor('p1', 'test'), { severity: 'p1', priority: 'normal', regression: false })
   assert.deepEqual(bugSeverityFor('p3', 'dev'), { severity: 'p3', priority: 'relaxed', regression: false })
-  assert.deepEqual(bugSeverityFor(undefined, 'dev'), { severity: 'p2', priority: 'normal', regression: false }, '没填优先级按 p2')
-  // 已完成/待验收的卡上失败 = 回归，升一级
+  assert.deepEqual(bugSeverityFor(undefined, 'dev'), { severity: 'p2', priority: 'normal', regression: false }, 'without a priority it defaults to p2')
+  // a failure on a done / awaiting-acceptance card = regression, one level up
   assert.deepEqual(bugSeverityFor('p2', 'done'), { severity: 'p1', priority: 'normal', regression: true })
-  assert.deepEqual(bugSeverityFor('p0', 'done'), { severity: 'p0', priority: 'urgent', regression: true }, 'p0 封顶')
+  assert.deepEqual(bugSeverityFor('p0', 'done'), { severity: 'p0', priority: 'urgent', regression: true }, 'p0 is the cap')
 })
 
 test('host: a requirement needs three answers before it can be split', async () => {
   const { discoveryGaps, sanitizeDiscovery } = await import('../src/host/discovery.js')
   const { sanitizeRequirement } = await import('../src/host/domain.js')
   assert.equal(discoveryGaps({}).length, 3, 'empty requirement misses all three')
-  const saved = sanitizeRequirement({ title: '管理后台', discovery: { server: ' 有，node:sqlite ', auth: '', boundary: '' } })
-  assert.equal(saved.discovery.server, '有，node:sqlite', 'trimmed')
+  const saved = sanitizeRequirement({ title: 'Admin console', discovery: { server: ' Yes, node:sqlite ', auth: '', boundary: '' } })
+  assert.equal(saved.discovery.server, 'Yes, node:sqlite', 'trimmed')
   const gaps = discoveryGaps(saved)
   assert.equal(gaps.length, 2)
-  assert.ok(gaps[0].includes('鉴权'), gaps.join('|'))
-  const done = sanitizeRequirement({ title: '管理后台', discovery: { server: 'a', auth: 'b', boundary: 'c' } })
+  assert.ok(gaps[0].includes('authorization'), gaps.join('|'))
+  const done = sanitizeRequirement({ title: 'Admin console', discovery: { server: 'a', auth: 'b', boundary: 'c' } })
   assert.equal(discoveryGaps(done).length, 0)
   assert.deepEqual(sanitizeDiscovery(null), { server: '', auth: '', boundary: '' })
   const { backendCoverageWarning } = await import('../src/host/discovery.js')
-  assert.equal(backendCoverageWarning({ discovery: { server: '没有，纯前端演示' }, points: [] }), null, '说没有就不提示')
-  const warned = backendCoverageWarning({ discovery: { server: '有，node:sqlite' }, points: [{ title: '登录页' }] })
-  assert.ok(warned !== null && warned.includes('后端'), String(warned))
-  assert.equal(backendCoverageWarning({ discovery: { server: '有，node:sqlite' }, points: [{ title: '订单接口与建表' }] }), null)
-  // 反向：说了没后端却要建表
+  assert.equal(backendCoverageWarning({ discovery: { server: 'No, pure frontend demo' }, points: [] }), null, 'no warning when it says there is none')
+  const warned = backendCoverageWarning({ discovery: { server: 'Yes, node:sqlite' }, points: [{ title: 'Login page' }] })
+  assert.ok(warned !== null && warned.includes('backend'), String(warned))
+  assert.equal(backendCoverageWarning({ discovery: { server: 'Yes, node:sqlite' }, points: [{ title: 'Order API and table creation' }] }), null)
+  // reverse: says there is no backend yet a table has to be created
   const { frontendOnlyWarning } = await import('../src/host/discovery.js')
-  assert.equal(frontendOnlyWarning({ discovery: { server: '没有，纯前端' }, points: [{ title: '导出按钮' }] }), null, '纯前端功能点不提示')
-  const reverse = frontendOnlyWarning({ discovery: { server: '没有，纯前端演示' }, points: [{ title: '新增库存表并写接口' }] })
-  assert.ok(reverse !== null && reverse.includes('没有服务端'), String(reverse))
-  assert.equal(frontendOnlyWarning({ discovery: { server: '有，node:sqlite' }, points: [{ title: '新增表' }] }), null, '说有后端就不归这条管')
+  assert.equal(frontendOnlyWarning({ discovery: { server: 'No, pure frontend' }, points: [{ title: 'Export button' }] }), null, 'no warning for a pure frontend feature point')
+  const reverse = frontendOnlyWarning({ discovery: { server: 'No, pure frontend demo' }, points: [{ title: 'Add an inventory table and write an endpoint' }] })
+  assert.ok(reverse !== null && reverse.includes('no server side'), String(reverse))
+  assert.equal(frontendOnlyWarning({ discovery: { server: 'Yes, node:sqlite' }, points: [{ title: 'Add table' }] }), null, 'when it says there is a backend this rule does not apply')
   assert.equal(frontendOnlyWarning({}), null)
-  // 功能点没有验收标准
+  // feature point without acceptance criteria
   const { vaguePointsWarning } = await import('../src/host/discovery.js')
   assert.equal(vaguePointsWarning({ points: [] }), null)
-  assert.equal(vaguePointsWarning({ points: [{ title: '有验收', acceptance: [{ text: '点了能下载' }] }] }), null)
-  const vague = vaguePointsWarning({ points: [{ title: '库存预警' }, { title: '阈值配置', acceptance: [] }] })
-  assert.ok(vague !== null && vague.includes('2 个功能点'), String(vague))
+  assert.equal(vaguePointsWarning({ points: [{ title: 'Has acceptance', acceptance: [{ text: 'Clicking downloads the file' }] }] }), null)
+  const vague = vaguePointsWarning({ points: [{ title: 'Inventory alert' }, { title: 'Threshold config', acceptance: [] }] })
+  assert.ok(vague !== null && vague.includes('2 feature point(s)'), String(vague))
 })
 
 test('host: usage parsing takes one usage per message and prices what it can', async () => {
@@ -901,8 +901,8 @@ test('host: coding facts compare the self-reported numbers with the MR', async (
   assert.deepEqual(facts.files, { declared: 2, actual: 1 })
   assert.deepEqual(facts.commits, { declared: 1, actual: 3 })
   assert.equal(facts.mismatches.length, 2)
-  assert.deepEqual(facts.commitList, [], '拿不到提交明细时是空数组，不是 undefined')
-  assert.equal(facts.ci, null, '没有 CI 结果就是 null（未知），不编造成 0')
+  assert.deepEqual(facts.commitList, [], 'an empty array, not undefined, when the commit details are unavailable')
+  assert.equal(facts.ci, null, 'no CI result means null (unknown), not made up as 0')
   const clean = compareCodingFacts({ files: [{ path: 'a.js' }], commits: [] }, mr, { pipeline: null, changes: { files: [{ path: 'a.js' }], commits: 0 } }, 1)
   assert.deepEqual(clean.mismatches, [])
   assert.equal(clean.pipeline, null)
@@ -911,10 +911,10 @@ test('host: coding facts compare the self-reported numbers with the MR', async (
 test('host: commits and CI results are checked one by one, not just counted', async () => {
   const { compareCodingFacts, missingDeclaredCommits } = await import('../src/host/gitlab-facts.js')
   const actual = [{ id: 'x1', sha: 'a1b2c3d4', title: 'feat' }, { id: 'x2', sha: 'b2c3d4e5', title: 'test' }]
-  assert.deepEqual(missingDeclaredCommits([{ sha: 'a1b2c3' }], actual), [], '前缀对得上就算同一个提交')
-  assert.deepEqual(missingDeclaredCommits([{ sha: 'deadbeef' }], actual), ['deadbeef'], '编造的 sha 要能被点出来')
-  assert.deepEqual(missingDeclaredCommits([], actual), [], '没自报提交就没什么可比的')
-  assert.deepEqual(missingDeclaredCommits([{ sha: 'a1b2c3d4' }], []), ['a1b2c3d4'], 'MR 没给明细时，自报的提交算"对不上"')
+  assert.deepEqual(missingDeclaredCommits([{ sha: 'a1b2c3' }], actual), [], 'a matching prefix counts as the same commit')
+  assert.deepEqual(missingDeclaredCommits([{ sha: 'deadbeef' }], actual), ['deadbeef'], 'a made-up sha must be called out')
+  assert.deepEqual(missingDeclaredCommits([], actual), [], 'with no reported commits there is nothing to compare')
+  assert.deepEqual(missingDeclaredCommits([{ sha: 'a1b2c3d4' }], []), ['a1b2c3d4'], 'when the MR gives no details, reported commits count as "not matching"')
 
   const coding = { files: [{ path: 'a.js' }], commits: [{ sha: 'a1b2c3d4' }, { sha: 'deadbeef' }], unitTests: { total: 12, passed: 10 } }
   const detail = {
@@ -927,13 +927,13 @@ test('host: commits and CI results are checked one by one, not just counted', as
   assert.equal(facts.commitList.length, 2)
   assert.deepEqual(facts.missingCommits, ['deadbeef'])
   assert.equal(facts.ci.source, 'test_report')
-  assert.equal(facts.mismatches.length, 2, '一处编造提交 + 一处单测数对不上')
-  assert.ok(facts.mismatches.some(line => line.includes('单测')), '要点名单测差在哪，不能只说"有差异"')
+  assert.equal(facts.mismatches.length, 2, 'one made-up commit + one unit-test count mismatch')
+  assert.ok(facts.mismatches.some(line => line.includes('unit tests')), 'must name where the unit tests differ, not just say "there is a difference"')
 
-  // jobs 口径是任务数不是用例数，拿它跟单测数比会冤枉人
+  // the jobs measure counts tasks, not cases; comparing it with the unit-test count would wrongly accuse
   const jobsOnly = compareCodingFacts(coding, {}, { ...detail, ci: { total: 5, passed: 4, failed: 1, skipped: 0, source: 'jobs' } }, 5)
   assert.equal(jobsOnly.mismatches.length, 1)
-  assert.ok(jobsOnly.mismatches[0].includes('MR 里找不到'))
+  assert.ok(jobsOnly.mismatches[0].includes('not found in the MR'))
 })
 
 test('host: /state answers 304 when nothing changed (a thousand cards must not be re-sent)', async () => {
@@ -1014,19 +1014,19 @@ test('host: feishu doc fetch output is parsed without throwing on junk', async (
 })
 
 test('host: the requirement-doc chain keeps every entry the card asks for', async () => {
-  // 这条链（拉正文 → 设为基线 → 对比 → 回滚）的每个入口都要真的接在页面上，
-  // 光有后端路由不算数：以前「＋ 新建需求」就是绑了一个只写不读的 state，点了没反应。
+  // every entry of this chain (pull body → set baseline → compare → roll back) must really be wired onto the page,
+  // a backend route alone does not count: "+ New requirement" used to be bound to a write-only state and did nothing when clicked.
   const page = read('web/src/studio/pages/requirements.js')
-  for (const label of ['从链接拉正文', '设为基线', '对比基线', '回滚到基线', '取消基线']) {
-    assert.ok(page.includes(label), `需求页少了「${label}」入口`)
+  for (const label of ['Pull body from link', 'Set as baseline', 'Compare with baseline', 'Roll back to baseline', 'Cancel baseline']) {
+    assert.ok(page.includes(label), `the requirements page is missing the "${label}" entry`)
   }
-  assert.ok(page.includes("api('/requirement/pull'"), '拉正文要真调 /requirement/pull')
-  assert.ok(page.includes("action: 'baseline'") && page.includes("action: 'rollback'"), '基线与回滚要走 /requirement/doc')
+  assert.ok(page.includes("api('/requirement/pull'"), 'pulling the body must really call /requirement/pull')
+  assert.ok(page.includes("action: 'baseline'") && page.includes("action: 'rollback'"), 'baseline and rollback must go through /requirement/doc')
   const executor = read('src/host/executor.js')
-  assert.ok(executor.includes("action === 'rollback'"), 'executor 必须真的处理 rollback')
-  assert.ok(executor.includes('parseFeishuDocFetch'), '拉正文的解析走 lark-doc.js 的纯函数')
+  assert.ok(executor.includes("action === 'rollback'"), 'executor must really handle rollback')
+  assert.ok(executor.includes('parseFeishuDocFetch'), 'parsing the pulled body goes through the pure function in lark-doc.js')
   const route = read('src/host/routes/requirements.js')
-  assert.ok(route.includes('/requirement/pull') && route.includes('/requirement/doc'), '路由要在 requirements.js 里')
+  assert.ok(route.includes('/requirement/pull') && route.includes('/requirement/doc'), 'the routes must be in requirements.js')
 })
 
 test('host: quality counts rework from backwards moves, failures and reopens', async () => {
@@ -1077,8 +1077,8 @@ test('host: a suite resolves to keys by rules and keeps hand-picked ones', async
   assert.deepEqual(resolveSuiteKeys({ rules: { priorities: ['p0'] } }, cases), ['t1:c1'])
   // 手工挑的用例即使不满足规则也要跑；重复键去重
   assert.deepEqual(resolveSuiteKeys({ rules: { requirementIds: ['r2'] }, keys: ['t1:c2', 't1:c2'] }, cases), ['t1:c2', 't2:c1'])
-  const cleaned = sanitizeSuite({ name: '  ', rules: { priorities: ['P1', 'zz'] }, keys: ['坏键', 't1:c1'] })
-  assert.equal(cleaned.name, '未命名套件')
+  const cleaned = sanitizeSuite({ name: '  ', rules: { priorities: ['P1', 'zz'] }, keys: ['bad-key', 't1:c1'] })
+  assert.equal(cleaned.name, 'Untitled suite')
   assert.deepEqual(cleaned.rules, { requirementIds: [], priorities: ['p1'], httpOnly: true })
   assert.deepEqual(cleaned.keys, ['t1:c1'])
   assert.equal(cleaned.isDefault, false)
@@ -1090,24 +1090,24 @@ test('host: the team memory block only lists what the team actually did', async 
   assert.equal(teamMemoryBlock([]), '')
   assert.equal(teamMemoryBlock(null), '')
   const block = teamMemoryBlock([
-    { outcome: '做完的卡', title: '导出进度展示', note: '踩过 33.3% 取整的坑' },
-    { outcome: '修完的缺陷', title: '库存超卖', note: '' },
+    { outcome: 'Finished card', title: 'Export progress display', note: 'hit the 33.3% rounding pitfall' },
+    { outcome: 'Fixed bug', title: 'Inventory oversell', note: '' },
   ])
-  assert.match(block, /导出进度展示（踩过 33\.3% 取整的坑）/)
-  assert.match(block, /库存超卖/)
+  assert.match(block, /Export progress display \(hit the 33\.3% rounding pitfall\)/)
+  assert.match(block, /Inventory oversell/)
   assert.equal(teamMemoryBlock([{ outcome: 'x', title: 'y' }], 0), '')
-  // 反复出现的经验要变成约束，只出现一次的不算
+  // lessons that recur become constraints; those appearing only once do not count
   const { memoryLessons } = await import('../src/host/team-memory.js')
   const repeated = [
-    { outcome: '完成', title: '卡1', note: '忘了跑 pnpm build 就提交' },
-    { outcome: '完成', title: '卡2', note: '忘了跑 pnpm build  就提交' },
-    { outcome: '完成', title: '卡3', note: '只跑了一次' },
+    { outcome: 'Done', title: 'Card 1', note: 'forgot to run pnpm build before committing' },
+    { outcome: 'Done', title: 'Card 2', note: 'forgot to run pnpm build  before committing' },
+    { outcome: 'Done', title: 'Card 3', note: 'only ran once' },
   ]
   const lessons = memoryLessons(repeated)
-  assert.equal(lessons.length, 1, '只有重复的那条算经验')
+  assert.equal(lessons.length, 1, 'only the repeated one counts as a lesson')
   assert.ok(lessons[0].hits >= 2)
-  assert.match(teamMemoryBlock(repeated), /反复出过的问题/)
-  assert.equal(memoryLessons([{ note: '只出现一次' }]).length, 0)
+  assert.match(teamMemoryBlock(repeated), /Recurring problems of this team/)
+  assert.equal(memoryLessons([{ note: 'appears only once' }]).length, 0)
   // 措辞不同但意思相同（多了个「了」）也要算同一条
   const wordier = [
     { note: '提交前忘了跑 pnpm build' },

@@ -26,10 +26,10 @@ test('同一时刻只有一条吸顶行（筛选行不再 sticky）', () => {
   assert.ok(s.includes("STICKY + ' gap-1 border-b border-separator-border'"), '页签行吸顶并带下边界')
 })
 
-test('用例缺口的总数来自 byCardTotal，不是列出来的条数', () => {
+test('the total of case gaps comes from byCardTotal, not the number of listed rows', () => {
   const s = analytics()
   assert.ok(s.includes('const cardTotal = Number(cases.byCardTotal ?? rows.length)'), '要读总数')
-  assert.ok(s.includes('共 ${cardTotal} 张卡'), '文案要用总数')
+  assert.ok(s.includes('${cardTotal} cards have test cases'), '文案要用总数')
 })
 
 test('后端把 byCardTotal 一起下发（清单仍只回 10 条）', () => {

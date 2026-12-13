@@ -1,6 +1,6 @@
-// 浏览器用例：形状、可执行判定、默认关闭、以及「真开一个浏览器」跑一遍。
-// 真跑那段在本地没有浏览器/依赖时跳过；CI 会安装根依赖（puppeteer-core），
-// ubuntu runner 自带 Google Chrome，所以 CI 上走的是真跑路径。
+// Browser cases: shape, executability, off by default, and a real browser run.
+// The real run is skipped locally when there is no browser/dependency; CI installs the root dependencies (puppeteer-core),
+// and the ubuntu runner ships Google Chrome, so CI takes the real-run path.
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { existsSync } from 'node:fs'
@@ -17,10 +17,10 @@ const puppeteerReady = await (async () => {
   try { await import('puppeteer-core'); return true } catch { return false }
 })()
 const skip = executablePath === null
-  ? '这台机器上没有 Chrome / Edge'
-  : (puppeteerReady ? false : '没装 puppeteer-core（devDependency 只在本地装）')
+  ? 'No Chrome / Edge on this machine'
+  : (puppeteerReady ? false : 'puppeteer-core is not installed (the devDependency is only installed locally)')
 
-test('形状：url / path 都认，步骤归一化，垃圾步骤丢掉，超时夹紧', () => {
+test('shape: both url / path are accepted, steps are normalised, junk steps dropped, timeout clamped', () => {
   assert.equal(sanitizeCaseBrowser(null), null)
   assert.equal(sanitizeCaseBrowser({}), null, '什么都没有就不该产生一条空用例')
   const spec = sanitizeCaseBrowser({
@@ -47,7 +47,7 @@ test('形状：url / path 都认，步骤归一化，垃圾步骤丢掉，超时
   assert.equal(many.steps.length, 10, '最多 10 步，防止一条用例跑十分钟')
 })
 
-test('形状幂等：存库后再清洗一遍不能丢东西（真机就是因为这个丢光了步骤）', () => {
+test('shape is idempotent: sanitising again after storing must lose nothing (this is how a real machine lost all steps)', () => {
   const once = sanitizeCaseBrowser({
     url: '/',
     steps: [{ click: '#b' }, { fill: '#q', text: 'abc' }, { wait: 300 }, { waitFor: '.toast' }],
@@ -59,7 +59,7 @@ test('形状幂等：存库后再清洗一遍不能丢东西（真机就是因�
   assert.deepEqual(twice.steps.map(step => step.kind), ['click', 'fill', 'wait', 'waitFor'])
 })
 
-test('可执行判定：有地址才算能验（和接口用例同一把尺子）', () => {
+test('executability: only a case with an address counts as verifiable (same yardstick as API cases)', () => {
   assert.equal(isExecutable({ browser: { url: '/x' } }), true)
   assert.equal(isExecutable({ browser: { url: '' } }), false)
   assert.equal(isExecutable({ browser: { expectText: 'x' } }), false)
@@ -70,13 +70,13 @@ test('可执行判定：有地址才算能验（和接口用例同一把尺子�
   assert.equal(strength.draft, 1)
 })
 
-test('默认关闭：没开 allowBrowser 就明确拒绝，不偷偷开浏览器', async () => {
+test('off by default: without allowBrowser it is refused explicitly and no browser is started quietly', async () => {
   const result = await runBrowserCase({ browser: { url: 'http://127.0.0.1:1/' } }, { baseUrl: '' }, { testing: {} })
   assert.equal(result.ok, false)
-  assert.match(result.error, /没开浏览器用例/)
+  assert.match(result.error, /Browser cases are not enabled/)
 })
 
-test('没有浏览器：给出可照做的提示，不是崩一个堆栈', async () => {
+test('no browser: gives an actionable hint instead of crashing with a stack trace', async () => {
   const result = await runBrowserCase(
     { browser: { url: 'http://127.0.0.1:1/' } },
     { baseUrl: '' },
@@ -84,10 +84,10 @@ test('没有浏览器：给出可照做的提示，不是崩一个堆栈', async
   )
   if (executablePath !== null) return // 有浏览器的机器上这条走真跑，跳过
   assert.equal(result.ok, false)
-  assert.match(result.error, /没找到可用的浏览器/)
+  assert.match(result.error, /No usable browser found/)
 })
 
-test('执行链：▶ 跑（runTaskCases）真的会挑到浏览器用例，不是「没有可执行的用例」', async () => {
+test('execution chain: ▶ run (runTaskCases) really picks browser cases, instead of "no executable cases"', async () => {
   const { mkdtempSync, rmSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')
   const { join } = await import('node:path')
@@ -99,31 +99,31 @@ test('执行链：▶ 跑（runTaskCases）真的会挑到浏览器用例，不�
   try {
     await store.ready
     await store.mutate(state => {
-      state.config.testing = { ...state.config.testing, allowBrowser: false, allowHosts: ['127.0.0.1'], envs: [{ id: 'e1', name: '本地', baseUrl: 'http://127.0.0.1:1', headers: {} }], defaultEnv: 'e1' }
+      state.config.testing = { ...state.config.testing, allowBrowser: false, allowHosts: ['127.0.0.1'], envs: [{ id: 'e1', name: 'Local', baseUrl: 'http://127.0.0.1:1', headers: {} }], defaultEnv: 'e1' }
       state.tasks.push({
-        id: 't-b2', code: 'TEST-002', title: '（自检）浏览器用例执行链', type: 'test', status: 'test', role: 'qa',
+        id: 't-b2', code: 'TEST-002', title: '(self-check) browser case execution chain', type: 'test', status: 'test', role: 'qa',
         requirementId: '', checklist: [], artifacts: [], comments: [], history: [], blocked: null,
-        cases: [{ id: 'c-b1', title: '页面能打开', expected: '能打开', result: 'pending', browser: { url: 'http://127.0.0.1:1/', expectText: 'x' } }],
+        cases: [{ id: 'c-b1', title: 'The page opens', expected: 'Opens', result: 'pending', browser: { url: 'http://127.0.0.1:1/', expectText: 'x' } }],
       })
     })
     // allowBrowser 关着：用例照样要进清单（否则就是「没有可执行的用例」那个老坑），跑出来是一条带原因的失败
     const result = await runTaskCases(store, 't-b2', { by: '测试' })
     assert.equal(result.run.total, 1, '浏览器用例要进执行清单')
     assert.equal(result.run.failed, 1)
-    assert.match(String(result.run.results[0].error), /没开浏览器用例/)
+    assert.match(String(result.run.results[0].error), /Browser cases are not enabled/)
   } finally {
     store.db?.close?.()
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
-test('真跑：打开页面、点按钮、填输入框，断言看得见的东西', { skip }, async () => {
+test('real run: open the page, click a button, fill an input, assert what is visible', { skip }, async () => {
   const server = createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
     res.end('<!doctype html><html><body>'
-      + '<h1 id="title">订单中心</h1>'
-      + '<button id="go" onclick="document.getElementById(\'out\').textContent=\'已点击\'">点我</button>'
-      + '<div id="out">未点击</div>'
+      + '<h1 id="title">Order Center</h1>'
+      + '<button id="go" onclick="document.getElementById(\'out\').textContent=\'Clicked\'">Click me</button>'
+      + '<div id="out">Not clicked</div>'
       + '<input id="q" />'
       + '</body></html>')
   })
@@ -136,29 +136,29 @@ test('真跑：打开页面、点按钮、填输入框，断言看得见的东�
       browser: sanitizeCaseBrowser({
         url: `http://127.0.0.1:${port}/`,
         steps: [{ click: '#go' }, { fill: '#q', text: 'abc' }, { waitFor: '#out' }],
-        expectText: '已点击',
+        expectText: 'Clicked',
         expectSelector: '#out',
         expectStatus: 200,
       }),
     }, { baseUrl: '' }, config)
     assert.equal(ok.ok, true, ok.error)
     assert.equal(ok.status, 200)
-    assert.match(ok.preview, /订单中心/, 'preview 要带回页面上看到的内容')
+    assert.match(ok.preview, /Order Center/, 'preview 要带回页面上看到的内容')
 
     const bad = await runBrowserCase({
-      browser: { url: `http://127.0.0.1:${port}/`, expectText: '这段文字不存在' },
+      browser: { url: `http://127.0.0.1:${port}/`, expectText: 'This text does not exist' },
     }, { baseUrl: '' }, config)
     assert.equal(bad.ok, false)
-    assert.match(bad.error, /没有「这段文字不存在」/)
+    assert.match(bad.error, /does not contain "This text does not exist"/)
 
     // 相对地址要拼测试环境 baseUrl（浏览器用例和接口用例走同一套地址守卫）
-    const relative = await runBrowserCase({ browser: { url: '/', expectText: '订单中心' } }, { baseUrl: `http://127.0.0.1:${port}` }, config)
+    const relative = await runBrowserCase({ browser: { url: '/', expectText: 'Order Center' } }, { baseUrl: `http://127.0.0.1:${port}` }, config)
     assert.equal(relative.ok, true, relative.error)
 
     // 白名单外的 host 直接拒，不启动浏览器
     const blocked = await runBrowserCase({ browser: { url: 'http://example.com/' } }, { baseUrl: '' }, config)
     assert.equal(blocked.ok, false)
-    assert.match(blocked.error, /不在允许列表/)
+    assert.match(blocked.error, /not in the allow list/)
   } finally {
     await new Promise(resolve => server.close(resolve))
   }

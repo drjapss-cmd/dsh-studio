@@ -1,8 +1,8 @@
-// 第四批：性能与公开接口边界。
+// Batch 4: performance and public-interface boundaries.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-test('intake/mine/query 按来源限流：10 分钟最多 30 次', async () => {
+test('intake/mine/query is rate-limited per source: at most 30 per 10 minutes', async () => {
   const { configureRequirementRoutes, handleRequirementRoute } = await import('../src/host/routes/requirements.js')
   const responses = []
   configureRequirementRoutes({
@@ -21,7 +21,7 @@ test('intake/mine/query 按来源限流：10 分钟最多 30 次', async () => {
   }
   assert.equal(responses.length, 31)
   assert.equal(responses[0].status, 200)
-  assert.equal(responses[29].status, 200, '前 30 次仍然放行')
-  assert.equal(responses[30].status, 429, '第 31 次必须限流')
-  assert.match(String(responses[30].body.error), /10 分钟/)
+  assert.equal(responses[29].status, 200, 'The first 30 are still allowed')
+  assert.equal(responses[30].status, 429, 'The 31st must be rate-limited')
+  assert.match(String(responses[30].body.error), /10 minutes/)
 })

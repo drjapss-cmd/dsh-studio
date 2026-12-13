@@ -16,11 +16,11 @@ test('#127 派单会话名：专家 id 带连字符也要解析对', () => {
   assert.equal(parseStudioSession('studio-'), null)
 })
 
-test('#128 原型是一等交付物：kind 认 prototype，归档文件名是「原型-标题.md」', () => {
+test('#128 prototype is a first-class deliverable: kind accepts prototype, and the archive file name is "Prototype-title.md"', () => {
   assert.ok(ARTIFACT_KINDS.includes('prototype'), 'ARTIFACT_KINDS 要有 prototype')
-  const created = sanitizeArtifact({ kind: 'prototype', title: '登录页线框图', ref: 'docs/proto.fig' }, 0)
+  const created = sanitizeArtifact({ kind: 'prototype', title: 'Login wireframe', ref: 'docs/proto.fig' }, 0)
   assert.equal(created.kind, 'prototype', 'prototype 不能被降级成 other')
-  assert.equal(artifactFileName({ code: 'DEV-1' }, created), 'DEV-1-原型-登录页线框图.md')
+  assert.equal(artifactFileName({ code: 'DEV-1' }, created), 'DEV-1-Prototype-Login wireframe.md')
 })
 
 test('#129 交付物口径：需求文档也算，stage 只认合法列名', () => {
@@ -38,5 +38,5 @@ test('#129 交付物口径：需求文档也算，stage 只认合法列名', () 
   const matrix = requirementMatrix(state, requirement)
   assert.equal(matrix.summary.artifacts, 1, 'PRD 正文要算进交付物')
   const gate = requirementGate(state, requirement)
-  assert.ok(!gate.blockers.some(line => /还没有产品输出/.test(line)), 'docs 里有 PRD 正文就不该再拦「没有产品输出」')
+  assert.ok(!gate.blockers.some(line => /no Product output yet/.test(line)), 'a PRD body in docs must not be blocked as "no Product output"')
 })

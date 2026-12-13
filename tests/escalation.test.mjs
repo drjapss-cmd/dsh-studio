@@ -43,7 +43,7 @@ test('escalationFor：专家沙箱优先，只读一律拒绝', () => {
   const back = escalationFor(readOnly, 'dev')
   assert.equal(back.mode, 'deny', '只读沙箱 + 自动批准 = 只读被悄悄变成可写，必须拒绝')
   assert.equal(back.configured, 'allow', '拒绝要说清是「配置允许但被只读挡住」，不是配置写错了')
-  assert.match(back.reason, /只读/)
+  assert.match(back.reason, /read-only/)
 
   // 没有配置、没有专家列表也不能崩（老库启动期）
   assert.equal(escalationFor(undefined, 'dev').mode, 'allow')
@@ -68,17 +68,17 @@ test('escalationOutcome：allow → allowed-once，其余 → rejected', () => {
 test('approvalNote：批准与拒绝都写清口径、理由和去哪儿改', () => {
   const allowed = approvalNote({ toolName: 'write', reason: 'outside workspace' }, 'allow')
   assert.match(allowed, /write/)
-  assert.match(allowed, /自动批准/)
+  assert.match(allowed, /approved it automatically/)
   assert.match(allowed, /outside workspace/)
-  assert.match(allowed, /设置 → 自动派单/)
+  assert.match(allowed, /Settings → Auto-dispatch/)
 
   const rejected = approvalNote({ toolName: 'plugin_manager', reason: 'escalate sandbox' }, 'deny')
-  assert.match(rejected, /自动拒绝/)
+  assert.match(rejected, /denied automatically/)
   assert.match(rejected, /plugin_manager|escalate sandbox/)
-  assert.match(rejected, /设置 → 自动派单/)
+  assert.match(rejected, /Settings → Auto-dispatch/)
 
   // 老调用方不传 mode 时保持拒绝口径（安全默认）
-  assert.match(approvalNote({ toolName: 'x' }), /自动拒绝/)
+  assert.match(approvalNote({ toolName: 'x' }), /denied automatically/)
 })
 
 test('config: agents.escalation 四处齐活，默认 allow', () => {

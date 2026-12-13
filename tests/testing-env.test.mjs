@@ -17,7 +17,7 @@ test('没配环境 + 有请求来源 → 回退到宿主自身地址', () => {
   assert.equal(resolved.fallback, true)
   assert.equal(resolved.env.baseUrl, 'http://127.0.0.1:18080')
   assert.equal(resolved.env.inline, true)
-  assert.match(resolved.env.name, /回退/)
+  assert.match(resolved.env.name, /fallback/)
 })
 
 test('没配环境 + 没有来源（例如 agent 直接调）→ 明确失败，不硬跑', () => {

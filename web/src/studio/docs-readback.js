@@ -41,7 +41,7 @@ export function diffDocsReadback(sent, readback, { apiKeySetBefore = false } = {
     const detail = changed
       .map(key => `${key} submitted ${asText(sentTable[key]) === '' ? '(none)' : asText(sentTable[key])} / read back ${asText(readTable[key]) === '' ? '(none)' : asText(readTable[key])}`)
       .join('；')
-    diffs.push('perProject：' + detail)
+    diffs.push('perProject: ' + detail)
   }
 
   const sentSink = asTable(outbound.weknora)

@@ -1,4 +1,4 @@
-// #8 回归：studio_task_artifact 三个动作都不能"报错但已写入"
+// #8 regression: none of the three studio_task_artifact actions may "throw but still write"
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,7 +8,7 @@ import test from 'node:test'
 import { SecretStore, StudioStore } from '../src/host/store.js'
 import { configureToolHost, registerTools } from '../src/host/tools.js'
 
-test('studio_task_artifact：add / update / remove 都不抛错，且写入是真的', async () => {
+test('studio_task_artifact: add / update / remove do not throw and the writes are real', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-studio-artifact-'))
   const store = new StudioStore(join(dir, 'state.json'), {
     dbFile: join(dir, 'state.db'),
@@ -19,7 +19,7 @@ test('studio_task_artifact：add / update / remove 都不抛错，且写入是�
     const tools = []
     const ctx = { tools: { register: tool => { tools.push(tool); return () => {} } }, effect: () => () => {} }
     configureToolHost({
-      toolOperator: () => '自检',
+      toolOperator: () => 'self-check',
       toolLevel: () => 'write',
       checkToolAccess: () => ({ level: 'write', denial: null }),
       recordAudit: async () => {},
@@ -29,48 +29,48 @@ test('studio_task_artifact：add / update / remove 都不抛错，且写入是�
     registerTools(ctx, store)
     await store.mutate(state => {
       state.tasks.push({
-        id: 't-art-1', code: 'DEV-999', title: '（自检）产物工具', type: 'requirement',
+        id: 't-art-1', code: 'DEV-999', title: '(self-check) artifact tool', type: 'requirement',
         status: 'dev', role: 'dev', comments: [], history: [], checklist: [], cases: [], artifacts: [],
         updatedAt: Date.now(),
       })
     })
     const artifactTool = tools.find(tool => tool.name === 'studio_task_artifact')
-    assert.ok(artifactTool !== undefined, '应该注册了 studio_task_artifact')
+    assert.ok(artifactTool !== undefined, 'studio_task_artifact should be registered')
 
-    // add：以前这一句必抛 Cannot read properties of undefined (reading 'length')
-    const added = await artifactTool.execute({ id: 't-art-1', kind: 'doc', title: '自检产物', ref: 'tmp/x.md', content: '正文', sync: false }, {})
-    assert.match(String(added), /当前 1 件/)
+    // add：this line used to always throw Cannot read properties of undefined (reading 'length')
+    const added = await artifactTool.execute({ id: 't-art-1', kind: 'doc', title: 'self-check artifact', ref: 'tmp/x.md', content: 'body', sync: false }, {})
+    assert.match(String(added), /now 1\./)
     const card = store.snapshot().tasks.find(item => item.id === 't-art-1')
-    assert.equal(card.artifacts.length, 1, '产物要真的写进去')
+    assert.equal(card.artifacts.length, 1, 'the artifact must really be written')
     const artifactId = card.artifacts[0].id
 
     // update
-    const updated = await artifactTool.execute({ id: 't-art-1', action: 'update', artifactId, kind: 'doc', title: '改过的标题', content: '新正文', sync: false }, {})
-    assert.match(String(updated), /当前 1 件/)
-    assert.equal(store.snapshot().tasks.find(item => item.id === 't-art-1').artifacts[0].title, '改过的标题')
+    const updated = await artifactTool.execute({ id: 't-art-1', action: 'update', artifactId, kind: 'doc', title: 'edited title', content: 'new body', sync: false }, {})
+    assert.match(String(updated), /now 1\./)
+    assert.equal(store.snapshot().tasks.find(item => item.id === 't-art-1').artifacts[0].title, 'edited title')
 
     // remove
     const removed = await artifactTool.execute({ id: 't-art-1', action: 'remove', artifactId, sync: false }, {})
-    assert.match(String(removed), /当前 0 件/)
+    assert.match(String(removed), /now 0\./)
     assert.equal(store.snapshot().tasks.find(item => item.id === 't-art-1').artifacts.length, 0)
 
-    // 上限：到顶要报错，不能静默砍掉刚加的那一件（以前 slice(0, 40) 就是这么丢数据的）
+    // limit: hitting the cap must throw, not silently drop the one just added (the old slice(0, 40) lost data that way)
     await store.mutate(state => { state.config.limits = { ...(state.config.limits ?? {}), artifactsPerTask: 2 } })
-    await artifactTool.execute({ id: 't-art-1', kind: 'doc', title: '第一件', sync: false }, {})
-    await artifactTool.execute({ id: 't-art-1', kind: 'doc', title: '第二件', sync: false }, {})
+    await artifactTool.execute({ id: 't-art-1', kind: 'doc', title: 'first', sync: false }, {})
+    await artifactTool.execute({ id: 't-art-1', kind: 'doc', title: 'second', sync: false }, {})
     await assert.rejects(
-      () => artifactTool.execute({ id: 't-art-1', kind: 'doc', title: '第三件', sync: false }, {}),
-      /最多 2 个交付物/,
-      '到上限要明确报错',
+      () => artifactTool.execute({ id: 't-art-1', kind: 'doc', title: 'third', sync: false }, {}),
+      /at most 2 deliverables/,
+      'hitting the cap must throw explicitly',
     )
     const capped = store.snapshot().tasks.find(item => item.id === 't-art-1')
-    assert.equal(capped.artifacts.length, 2, '被拒的那件不能进库，也不能把已有的挤掉')
-    assert.deepEqual(capped.artifacts.map(item => item.title), ['第一件', '第二件'])
+    assert.equal(capped.artifacts.length, 2, 'the rejected one must not be stored, nor push out existing ones')
+    assert.deepEqual(capped.artifacts.map(item => item.title), ['first', 'second'])
 
-    // update 找不到目标时也要报错，而不是"成功但什么都没改"
+    // update must also throw when the target is missing, rather than "succeed but change nothing"
     await assert.rejects(
       () => artifactTool.execute({ id: 't-art-1', action: 'update', artifactId: 'a-missing', title: 'x', sync: false }, {}),
-      /找不到交付物/,
+      /Deliverable "a-missing" not found/,
     )
   } finally {
     store.db?.close?.()

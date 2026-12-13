@@ -1,4 +1,4 @@
-// 出口分发：按 config.docs 决定投递到哪儿；WeKnora 为主时失败要抛，both 时只记 error。
+// Sink dispatch: config.docs decides where to deliver; with WeKnora as primary a failure must throw, with both it is only recorded as error.
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -31,8 +31,8 @@ const stubWeknora = ({ manualStatus = 200 } = {}) => {
   return { server, calls }
 }
 
-/* 有状态的假知识库：记录「当前库里活着哪些文档」。
-   并发测试要靠它判「有没有留下没人认领的孤儿」，只数请求次数是看不出来的。 */
+/* Stateful fake knowledge base: records which documents are currently alive in the base.
+   Concurrency tests use it to judge whether an unclaimed orphan was left behind; counting requests alone cannot tell. */
 const stubWeknoraKb = () => {
   const calls = []
   const live = new Set()
@@ -67,8 +67,8 @@ const stubWeknoraKb = () => {
   return { server, calls, live }
 }
 
-/* 可编排故障的假知识库：DELETE / POST 的状态码可随时改（control），live 记录库里真活着哪些文档。
-   「有没有永久孤儿」只能数 live，数 DELETE/POST 次数是看不出来的。 */
+/* Fault-injectable fake knowledge base: DELETE / POST status codes can be changed at any time (control), live records which documents are really alive.
+   "Is there a permanent orphan" can only be judged by counting live, not DELETE/POST calls. */
 const stubWeknoraFaulty = ({ deleteStatus = 200, manualStatus = 200, liveIds = [] } = {}) => {
   const control = { deleteStatus, manualStatus }
   const calls = []
@@ -107,7 +107,7 @@ const stubWeknoraFaulty = ({ deleteStatus = 200, manualStatus = 200, liveIds = [
   return { server, calls, live, control }
 }
 
-/** 造一个带「需求 + 卡 + 一件交付物」的临时库，三个分发用例共用（省得每个都抄 20 行）。 */
+/** Build a temporary store with a requirement + card + one deliverable, shared by the three dispatch cases (so each does not copy 20 lines). */
 const makeStore = async (docs, prefix = 'dsh-docsink-f-', artifactDocs = undefined, requirement = {}) => {
   const { SecretStore, StudioStore } = await import('../src/host/store.js')
   const dir = mkdtempSync(join(tmpdir(), prefix))
@@ -115,13 +115,13 @@ const makeStore = async (docs, prefix = 'dsh-docsink-f-', artifactDocs = undefin
   await store.ready
   await store.mutate(state => {
     state.config.docs = sanitizeDocsConfig(docs)
-    /* requirement.project 决定项目级覆盖走哪一条（p3 a2 要按项目驱动出口）。 */
-    state.requirements.push({ id: 'r1', code: 'REQ-1', title: '需求一', ...requirement })
+    /* requirement.project decides which project-level override applies (p3 a2 drives the sink per project). */
+    state.requirements.push({ id: 'r1', code: 'REQ-1', title: 'Requirement one', ...requirement })
     state.tasks.push({
-      id: 't1', code: 'DEV-001', title: '交付物卡', type: 'dev', status: 'dev', role: 'dev', requirementId: 'r1',
+      id: 't1', code: 'DEV-001', title: 'Deliverable card', type: 'dev', status: 'dev', role: 'dev', requirementId: 'r1',
       checklist: [], comments: [], history: [], cases: [],
       artifacts: [{
-        id: 'a1', kind: 'design', title: '方案定稿', ref: '', content: '# 方案\n正文', stage: 'design', status: 'delivered', at: 0,
+        id: 'a1', kind: 'design', title: 'Final design', ref: '', content: '# Design\nBody', stage: 'design', status: 'delivered', at: 0,
         ...(artifactDocs === undefined ? {} : { docs: artifactDocs }),
       }],
     })
@@ -130,8 +130,8 @@ const makeStore = async (docs, prefix = 'dsh-docsink-f-', artifactDocs = undefin
 }
 const dropDir = dir => { try { rmSync(dir, { recursive: true, force: true }) } catch {} }
 
-/* BUG-001 的布场共用件：台账里已经放着上一轮成功写入的 k-old。
-   故障码可随时改，所以「先失败、远端恢复后重试」这条也能测。 */
+/* Shared setup for BUG-001: the ledger already holds the k-old written successfully in the previous round.
+   Fault codes can be changed at any time, so "fail first, retry after the remote recovers" can be tested too. */
 const OLD_LEDGER = { knowledgeId: 'k-old', replaced: false, url: 'http://kb.example.com/knowledge/k-old', at: 1795626000000, error: '' }
 const weknoraLedger = store => store.snapshot().tasks.find(item => item.id === 't1').artifacts[0].docs.weknora
 const withSeededKb = async (kbOpts, fn) => {
@@ -149,17 +149,17 @@ const withSeededKb = async (kbOpts, fn) => {
     dropDir(dir)
   }
 }
-const MD_IO = { buildMarkdown: async () => '# 方案\n正文' }
+const MD_IO = { buildMarkdown: async () => '# Design\nBody' }
 
 const FEISHU_DOC = {
   token: 'f-1',
   url: 'https://laiyifen.feishu.cn/docx/f-1',
-  name: 'DEV-001 方案定稿.md',
+  name: 'DEV-001 Final design.md',
   at: 1795627000000,
   error: '',
 }
 
-test('provider=weknora：只写知识库，台账落在 artifact.docs.weknora', async () => {
+test('provider=weknora: writes only the knowledge base, the ledger lands in artifact.docs.weknora', async () => {
   const { SecretStore, StudioStore } = await import('../src/host/store.js')
   const { syncArtifact } = await import('../src/host/executor.js')
   const { server, calls } = stubWeknora()
@@ -174,11 +174,11 @@ test('provider=weknora：只写知识库，台账落在 artifact.docs.weknora', 
         provider: 'weknora',
         weknora: { baseUrl: `http://127.0.0.1:${port}`, apiKey: 'k', tenantId: '10000', knowledgeBaseId: 'kb1' },
       })
-      state.requirements.push({ id: 'r1', code: 'REQ-1', title: '需求一' })
+      state.requirements.push({ id: 'r1', code: 'REQ-1', title: 'Requirement one' })
       state.tasks.push({
-        id: 't1', code: 'DEV-001', title: '交付物卡', type: 'dev', status: 'dev', role: 'dev',
+        id: 't1', code: 'DEV-001', title: 'Deliverable card', type: 'dev', status: 'dev', role: 'dev',
         requirementId: 'r1', checklist: [], comments: [], history: [], cases: [], artifacts: [
-          { id: 'a1', kind: 'design', title: '方案定稿', ref: '', content: '# 方案\n正文', stage: 'design', status: 'delivered', at: 0 },
+          { id: 'a1', kind: 'design', title: 'Final design', ref: '', content: '# Design\nBody', stage: 'design', status: 'delivered', at: 0 },
         ],
       })
     })
@@ -186,8 +186,8 @@ test('provider=weknora：只写知识库，台账落在 artifact.docs.weknora', 
     assert.equal(out.provider, 'weknora')
     assert.equal(out.primary, 'weknora')
     assert.equal(out.sinks.weknora.ok, true)
-    assert.match(String(out.url), /\/knowledge\/k-9$/, '只写知识库时也要给消费方一个链接')
-    assert.equal(out.token, '', 'token 空串，与老形状兼容')
+    assert.match(String(out.url), /\/knowledge\/k-9$/, 'a link must be given to the consumer even when only the knowledge base is written')
+    assert.equal(out.token, '', 'token is an empty string, compatible with the old shape')
     assert.deepEqual(calls.map(url => url.split('/').slice(-1)[0]), ['manual', 'reparse'])
     const card = store.snapshot().tasks.find(item => item.id === 't1')
     assert.equal(card.artifacts[0].docs.weknora.knowledgeId, 'k-9')
@@ -198,7 +198,7 @@ test('provider=weknora：只写知识库，台账落在 artifact.docs.weknora', 
   }
 })
 
-test('provider=weknora 但连不上：主出口失败要抛，不能假装写成功', async () => {
+test('provider=weknora but unreachable: a primary sink failure must throw and not pretend to succeed', async () => {
   const { SecretStore, StudioStore } = await import('../src/host/store.js')
   const { syncArtifact } = await import('../src/host/executor.js')
   const dir = mkdtempSync(join(tmpdir(), 'dsh-docsink-fail-'))
@@ -207,28 +207,28 @@ test('provider=weknora 但连不上：主出口失败要抛，不能假装写成
     await store.ready
     await store.mutate(state => {
       state.config.docs = sanitizeDocsConfig({ provider: 'weknora', weknora: { baseUrl: 'http://127.0.0.1:1', apiKey: 'k', knowledgeBaseId: 'kb1' } })
-      state.requirements.push({ id: 'r1', code: 'REQ-1', title: '需求一' })
+      state.requirements.push({ id: 'r1', code: 'REQ-1', title: 'Requirement one' })
       state.tasks.push({
-        id: 't1', code: 'DEV-001', title: '卡', type: 'dev', status: 'dev', role: 'dev', requirementId: 'r1',
+        id: 't1', code: 'DEV-001', title: 'Card', type: 'dev', status: 'dev', role: 'dev', requirementId: 'r1',
         checklist: [], comments: [], history: [], cases: [],
-        artifacts: [{ id: 'a1', kind: 'design', title: '方案', content: 'x', stage: '', status: 'delivered', at: 0 }],
+        artifacts: [{ id: 'a1', kind: 'design', title: 'Design', content: 'x', stage: '', status: 'delivered', at: 0 }],
       })
     })
-    await assert.rejects(() => syncArtifact(store, 't1', 'a1'), /WeKnora 入库失败/)
+    await assert.rejects(() => syncArtifact(store, 't1', 'a1'), /WeKnora ingestion failed/)
     const card = store.snapshot().tasks.find(item => item.id === 't1')
-    assert.match(card.artifacts[0].docs.weknora.error, /建文档失败/)
+    assert.match(card.artifacts[0].docs.weknora.error, /Failed to create the document/)
   } finally {
     try { rmSync(dir, { recursive: true, force: true }) } catch {}
   }
 })
 
-// —— 飞书分发（a1 的回归网）——
-// 这三条是「doc.token/url 语义不变」的唯一机器证据：以前全仓没有一条用例走飞书分发分支，
-// artifact-tool.test.mjs 全是 sync:false，drive-tree.test.mjs 只测文件夹与上传参数形状。
-// 注意：这里注入桩、不接真 lark-cli —— 「桩验证」证明的是分发层不吞不改飞书结果，
-// 真机 doc.token/url 仍要靠准出时的一条真实云盘证据。
+// — Feishu dispatch (a1 regression net) —
+// These three are the only machine evidence that doc.token/url semantics are unchanged: previously no case in the whole repo exercised the Feishu dispatch branch,
+// artifact-tool.test.mjs is all sync:false, and drive-tree.test.mjs only tests folders and upload parameter shapes.
+// Note: stubs are injected here, not the real lark-cli — stub verification proves only that the dispatch layer neither swallows nor alters the Feishu result,
+// real-machine doc.token/url still needs one piece of real cloud-drive evidence at exit.
 
-test('provider=feishu：飞书结果原样返回，token/url 语义不变', async () => {
+test('provider=feishu: the Feishu result is returned as is and token/url semantics are unchanged', async () => {
   const { store, dir } = await makeStore({ provider: 'feishu' })
   const order = []
   const writeFeishu = async (s, taskId, artifactId) => {
@@ -237,26 +237,26 @@ test('provider=feishu：飞书结果原样返回，token/url 语义不变', asyn
   }
   const buildMarkdown = async () => {
     order.push('markdown')
-    return '# 不该被渲染'
+    return '# Must not be rendered'
   }
   try {
     const out = await syncArtifactWith(store, 't1', 'a1', { writeFeishu, buildMarkdown })
     assert.equal(out.provider, 'feishu')
     assert.equal(out.primary, 'feishu')
-    // 老消费方（tools.js / routes/tasks.js）读的就是这三个字段，一个字都不能变。
-    assert.equal(out.token, FEISHU_DOC.token, 'doc.token 语义不变')
-    assert.equal(out.url, FEISHU_DOC.url, 'doc.url 语义不变')
+    // The old consumers (tools.js / routes/tasks.js) read exactly these three fields; not a single one may change.
+    assert.equal(out.token, FEISHU_DOC.token, 'doc.token semantics unchanged')
+    assert.equal(out.url, FEISHU_DOC.url, 'doc.url semantics unchanged')
     assert.equal(out.name, FEISHU_DOC.name)
     assert.equal(out.at, FEISHU_DOC.at)
     assert.equal(out.error, '')
-    assert.equal(out.sinks.feishu.token, FEISHU_DOC.token, 'sinks 里带着飞书那份原物')
-    assert.deepEqual(order, ['feishu:t1:a1'], '只配 feishu 时不该去碰知识库，也不该渲染 Markdown')
+    assert.equal(out.sinks.feishu.token, FEISHU_DOC.token, 'sinks carries the original Feishu object')
+    assert.deepEqual(order, ['feishu:t1:a1'], 'with only feishu configured it must not touch the knowledge base nor render Markdown')
   } finally {
     dropDir(dir)
   }
 })
 
-test('both + WeKnora 500：不抛，url 仍取飞书链接，失败只记在 docs.weknora.error', async () => {
+test('both + WeKnora 500: no throw, url still the Feishu link, the failure is only recorded in docs.weknora.error', async () => {
   const { server, calls } = stubWeknora({ manualStatus: 500 })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
@@ -267,27 +267,27 @@ test('both + WeKnora 500：不抛，url 仍取飞书链接，失败只记在 doc
   const order = []
   try {
     const out = await syncArtifactWith(store, 't1', 'a1', {
-      buildMarkdown: async () => { order.push('weknora'); return '# 方案\n正文' },
+      buildMarkdown: async () => { order.push('weknora'); return '# Design\nBody' },
       writeFeishu: async () => { order.push('feishu'); return { ...FEISHU_DOC } },
     })
-    // 主从关系：WeKnora 是「从」，它失败不许挡住飞书这条主出口。
+    // Primary/secondary relation: WeKnora is the secondary, and its failure must not block the primary Feishu sink.
     assert.equal(out.provider, 'both')
     assert.equal(out.primary, 'feishu')
-    assert.equal(out.token, FEISHU_DOC.token, '副出口失败不能污染主出口的 token')
-    assert.equal(out.url, FEISHU_DOC.url, 'url 仍取飞书链接')
+    assert.equal(out.token, FEISHU_DOC.token, 'a secondary sink failure must not pollute the primary token')
+    assert.equal(out.url, FEISHU_DOC.url, 'url still comes from the Feishu link')
     assert.equal(out.sinks.weknora.ok, false)
-    assert.match(out.sinks.weknora.error, /建文档失败（HTTP 500/, '失败原因要能被看见')
-    assert.deepEqual(order, ['weknora', 'feishu'], '顺序是契约：先知识库后飞书')
-    assert.equal(calls.length, 1, '500 之后不该再打 reparse')
+    assert.match(out.sinks.weknora.error, /Failed to create the document \(HTTP 500/, 'the failure reason must be visible')
+    assert.deepEqual(order, ['weknora', 'feishu'], 'the order is the contract: knowledge base first, then Feishu')
+    assert.equal(calls.length, 1, 'no reparse call after a 500')
     const card = store.snapshot().tasks.find(item => item.id === 't1')
-    assert.match(card.artifacts[0].docs.weknora.error, /建文档失败/, '台账上留下失败原因')
+    assert.match(card.artifacts[0].docs.weknora.error, /Failed to create the document/, 'the ledger keeps the failure reason')
   } finally {
     await new Promise(resolve => server.close(resolve))
     dropDir(dir)
   }
 })
 
-test('both + 飞书抛：主出口失败要抛，但知识库台账已经落库（孤儿可见、重试可替换）', async () => {
+test('both + Feishu throws: a primary sink failure must throw, but the knowledge-base ledger is already stored (orphan visible, retry can replace)', async () => {
   const { server } = stubWeknora()
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
@@ -298,25 +298,25 @@ test('both + 飞书抛：主出口失败要抛，但知识库台账已经落库�
   try {
     await assert.rejects(
       () => syncArtifactWith(store, 't1', 'a1', {
-        buildMarkdown: async () => '# 方案\n正文',
-        writeFeishu: async () => { throw new Error('飞书 403 缺 scope') },
+        buildMarkdown: async () => '# Design\nBody',
+        writeFeishu: async () => { throw new Error('Feishu 403 missing scope') },
       }),
-      /飞书 403 缺 scope/,
-      '主出口（飞书）失败必须让人看到，不能假装归档成功',
+      /Feishu 403 missing scope/,
+      'a primary sink (Feishu) failure must be visible and must not pretend the archive succeeded',
     )
     const card = store.snapshot().tasks.find(item => item.id === 't1')
-    // Q2 认的「孤儿可自愈」就靠这一条：knowledgeId 已落，下次重试会先删旧再建新，而不是再堆一份。
-    assert.equal(card.artifacts[0].docs.weknora.knowledgeId, 'k-9', '台账要先落，重试才能替换而不是新增')
-    assert.equal(card.artifacts[0].doc, undefined, '飞书失败不该留下半个 doc')
+    // The "orphan self-heals" accepted in Q2 rests on this: knowledgeId is already stored, so the next retry deletes the old one before creating a new one instead of piling up another copy.
+    assert.equal(card.artifacts[0].docs.weknora.knowledgeId, 'k-9', 'the ledger must be stored first so a retry can replace rather than add')
+    assert.equal(card.artifacts[0].doc, undefined, 'a Feishu failure must not leave half a doc')
   } finally {
     await new Promise(resolve => server.close(resolve))
     dropDir(dir)
   }
 })
 
-/* a2（REQ-2026-003 p3）：both 由「项目级覆盖」驱动，而不是全局默认。
-   本卡只加「项目级配置真的驱动了出口」这一路；both 主从语义本身由上面两条钉住。 */
-test('项目级 both + WeKnora 500：不抛，url 取飞书链接，失败只记在 docs.weknora.error', async () => {
+/* a2 (REQ-2026-003 p3): both is driven by a project-level override, not the global default.
+   This card only adds the path where project-level config really drives the sink; the both primary/secondary semantics themselves are pinned by the two cases above. */
+test('project-level both + WeKnora 500: no throw, url from the Feishu link, the failure is only recorded in docs.weknora.error', async () => {
   const { server } = stubWeknora({ manualStatus: 500 })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
@@ -327,25 +327,25 @@ test('项目级 both + WeKnora 500：不抛，url 取飞书链接，失败只记
   }, 'dsh-docsink-project-both-', undefined, { project: 'pjAlpha' })
   try {
     const out = await syncArtifactWith(store, 't1', 'a1', {
-      buildMarkdown: async () => '# 方案\n正文',
+      buildMarkdown: async () => '# Design\nBody',
       writeFeishu: async () => ({ ...FEISHU_DOC }),
     })
-    assert.equal(out.provider, 'both', '项目级覆盖必须把出口解析成 both')
-    assert.equal(out.primary, 'feishu', 'both 时飞书是主，项目级覆盖不许反转主从')
+    assert.equal(out.provider, 'both', 'the project-level override must resolve the sink to both')
+    assert.equal(out.primary, 'feishu', 'with both, Feishu is primary and the project-level override must not reverse it')
     assert.equal(out.token, FEISHU_DOC.token)
-    assert.equal(out.url, FEISHU_DOC.url, '副出口失败不能污染主出口的链接')
+    assert.equal(out.url, FEISHU_DOC.url, 'a secondary sink failure must not pollute the primary link')
     assert.equal(out.sinks.weknora.ok, false)
-    assert.match(out.sinks.weknora.error, /建文档失败（HTTP 500/, '失败原因要能被看见')
+    assert.match(out.sinks.weknora.error, /Failed to create the document \(HTTP 500/, 'the failure reason must be visible')
     const card = store.snapshot().tasks.find(item => item.id === 't1')
-    assert.match(card.artifacts[0].docs.weknora.error, /建文档失败/, '台账上留下失败原因')
-    assert.equal(card.artifacts[0].doc, undefined, '飞书成功时由路由回填 doc；这里只断言没抛')
+    assert.match(card.artifacts[0].docs.weknora.error, /Failed to create the document/, 'the ledger keeps the failure reason')
+    assert.equal(card.artifacts[0].doc, undefined, 'when Feishu succeeds the route backfills doc; this only asserts nothing threw')
   } finally {
     await new Promise(resolve => server.close(resolve))
     dropDir(dir)
   }
 })
 
-test('项目级 both + 飞书抛：主出口失败要抛，知识库台账已落（孤儿可见、重试可替换）', async () => {
+test('project-level both + Feishu throws: the primary sink failure must throw, the knowledge-base ledger is stored (orphan visible, retry can replace)', async () => {
   const { server } = stubWeknora()
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
@@ -357,22 +357,22 @@ test('项目级 both + 飞书抛：主出口失败要抛，知识库台账已落
   try {
     await assert.rejects(
       () => syncArtifactWith(store, 't1', 'a1', {
-        buildMarkdown: async () => '# 方案\n正文',
-        writeFeishu: async () => { throw new Error('飞书 403 缺 scope') },
+        buildMarkdown: async () => '# Design\nBody',
+        writeFeishu: async () => { throw new Error('Feishu 403 missing scope') },
       }),
-      /飞书 403 缺 scope/,
-      '项目级 both 时飞书仍是主出口，失败必须让人看到',
+      /Feishu 403 missing scope/,
+      'with project-level both Feishu is still the primary sink and its failure must be visible',
     )
     const card = store.snapshot().tasks.find(item => item.id === 't1')
-    assert.equal(card.artifacts[0].docs.weknora.knowledgeId, 'k-9', '台账先落，重试才能替换而不是新增')
-    assert.equal(card.artifacts[0].doc, undefined, '飞书失败不该留下半个 doc')
+    assert.equal(card.artifacts[0].docs.weknora.knowledgeId, 'k-9', 'the ledger is stored first so a retry can replace rather than add')
+    assert.equal(card.artifacts[0].doc, undefined, 'a Feishu failure must not leave half a doc')
   } finally {
     await new Promise(resolve => server.close(resolve))
     dropDir(dir)
   }
 })
 
-test('并发同步同一交付物：per-key 串行，知识库里只留一份（不加串行会留永久孤儿）', async () => {
+test('concurrent syncs of the same deliverable: serialized per key, only one copy stays in the knowledge base (without serialization a permanent orphan is left)', async () => {
   const { server, live } = stubWeknoraKb()
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
@@ -381,74 +381,74 @@ test('并发同步同一交付物：per-key 串行，知识库里只留一份（
     weknora: { baseUrl: `http://127.0.0.1:${port}`, apiKey: 'k', tenantId: '10000', knowledgeBaseId: 'kb1' },
   }, 'dsh-docsink-race-')
   try {
-    const io = { buildMarkdown: async () => '# 方案\n正文' }
+    const io = { buildMarkdown: async () => '# Design\nBody' }
     const results = await Promise.all([
       syncArtifactWith(store, 't1', 'a1', io),
       syncArtifactWith(store, 't1', 'a1', io),
     ])
-    assert.equal(live.size, 1, `知识库最后只该有 1 份，实际 ${live.size} 份（并发各建一份 = 永久孤儿）`)
-    // 第二棒必须看到第一棒的台账，走「替换」而不是「新增」。
-    assert.equal(results[1].sinks.weknora.replaced, true, '排队的那一路应当命中上一轮的 knowledgeId')
+    assert.equal(live.size, 1, `the knowledge base should finally hold exactly 1 copy, found ${live.size} (concurrent creations of one each = permanent orphan)`)
+    // The second leg must see the first leg's ledger and go through "replace" instead of "add".
+    assert.equal(results[1].sinks.weknora.replaced, true, 'the queued one must hit the knowledgeId of the previous round')
     const card = store.snapshot().tasks.find(item => item.id === 't1')
-    assert.equal(card.artifacts[0].docs.weknora.knowledgeId, [...live][0], '台账指向唯一活在库里的那份')
+    assert.equal(card.artifacts[0].docs.weknora.knowledgeId, [...live][0], 'the ledger points to the only copy alive in the base')
   } finally {
     await new Promise(resolve => server.close(resolve))
     dropDir(dir)
   }
 })
 
-/* —— BUG-001（t-d741bffb）回归网：锚点只在「确认旧文档已失效」时才允许清空 ——
-   缺陷原状：失败路径整块覆盖 artifact.docs.weknora，建文档失败时 knowledgeId 被写成空串，
-   删旧又没成功 → 旧文档还在库里却从台账消失 → 下一轮直接新建 → 永久孤儿（每次重试再漏一份）。
-   判据用 live 集合，不用 DELETE/POST 次数：次数对了也可能两份都活着。 */
+/* — BUG-001 (t-d741bffb) regression net: the anchor may only be cleared once the old document is confirmed invalidated —
+   Original defect: the failure path overwrote artifact.docs.weknora wholesale, so when document creation failed knowledgeId was written as an empty string,
+   and the old delete had not succeeded either → the old document was still in the base but gone from the ledger → the next round simply created a new one → permanent orphan (one more leaked on every retry).
+   The criterion uses the live set, not DELETE/POST counts: correct counts can still leave both copies alive. */
 
-test('BUG-001：删旧失败 + 建文档失败 → 台账保住旧 knowledgeId，只更新 error/at', async () => {
-  // manualStatus=500 是照 BUG-001 原文的组合条件布场（删旧失败 + 建文档也失败）。
+test('BUG-001: delete-old fails + create fails → the ledger keeps the old knowledgeId and only error/at are updated', async () => {
+  // manualStatus=500 sets the scene per the combined condition in the BUG-001 text (delete-old fails + create fails too).
   await withSeededKb({ deleteStatus: 500, manualStatus: 500 }, async ({ store, kb }) => {
-    await assert.rejects(() => syncArtifactWith(store, 't1', 'a1', MD_IO), /WeKnora 入库失败/)
+    await assert.rejects(() => syncArtifactWith(store, 't1', 'a1', MD_IO), /WeKnora ingestion failed/)
     const doc = weknoraLedger(store)
-    assert.equal(doc.knowledgeId, 'k-old', '删旧没成功 → 旧文档可能还活着，锚点被抹掉就等于永久孤儿')
-    assert.equal(doc.url, OLD_LEDGER.url, '锚点保住了，url 要跟着锚点走，别留半截')
-    assert.notEqual(doc.error, '', '这一轮的失败原因要落在 error 位，不能静默')
-    assert.equal(doc.replaced, false, '删旧失败要如实记在台账上')
-    assert.ok(doc.at > OLD_LEDGER.at, 'at 更新成这一轮的时间')
-    assert.deepEqual([...kb.live], ['k-old'], '建文档没成，库里不该多出第二份')
+    assert.equal(doc.knowledgeId, 'k-old', 'delete-old did not succeed → the old document may still be alive, and erasing the anchor means a permanent orphan')
+    assert.equal(doc.url, OLD_LEDGER.url, 'the anchor is kept, so url must follow the anchor and not be left half-done')
+    assert.notEqual(doc.error, '', 'the failure reason of this round must land in the error slot and not be silent')
+    assert.equal(doc.replaced, false, 'a delete-old failure must be recorded truthfully in the ledger')
+    assert.ok(doc.at > OLD_LEDGER.at, 'at is updated to the time of this round')
+    assert.deepEqual([...kb.live], ['k-old'], 'creation failed, so the base must not gain a second copy')
   })
 })
 
-test('BUG-001：删旧成功（旧文档确实没了）+ 建文档失败 → 锚点清空，不留指向已删 id 的假地址', async () => {
+test('BUG-001: delete-old succeeds (the old document is really gone) + create fails → the anchor is cleared, leaving no fake address pointing at a deleted id', async () => {
   await withSeededKb({ deleteStatus: 200, manualStatus: 500 }, async ({ store, kb }) => {
-    await assert.rejects(() => syncArtifactWith(store, 't1', 'a1', MD_IO), /WeKnora 入库失败/)
+    await assert.rejects(() => syncArtifactWith(store, 't1', 'a1', MD_IO), /WeKnora ingestion failed/)
     const doc = weknoraLedger(store)
-    assert.equal(doc.knowledgeId, '', '旧文档已删、新文档没建成 → 留着旧 id 会骗下一轮去删一个不存在的文档')
-    assert.equal(doc.url, '', '锚点清空时 url 一起清，别留指向已删文档的链接')
-    assert.equal(doc.replaced, true, '这轮 DELETE 确实成功了，台账要如实记')
-    assert.match(doc.error, /建文档失败/, '失败原因仍要留在 error 位')
-    assert.deepEqual([...kb.live], [], '旧文档删掉了、新的没建成：库里应为空')
+    assert.equal(doc.knowledgeId, '', 'old document deleted, new one not created → keeping the old id would trick the next round into deleting a nonexistent document')
+    assert.equal(doc.url, '', 'when the anchor is cleared the url is cleared with it, leaving no link to the deleted document')
+    assert.equal(doc.replaced, true, 'the DELETE of this round really succeeded and the ledger must record that truthfully')
+    assert.match(doc.error, /Failed to create the document/, 'the failure reason must still stay in the error slot')
+    assert.deepEqual([...kb.live], [], 'old document deleted, new one not created: the base should be empty')
   })
 })
 
-test('BUG-001：删旧失败时中止本轮入库，绝不建第二份（先失效再入库）', async () => {
-  // 这里 DELETE 失败、POST 本来是能成功的 —— 旧实现就是在这种情形下把库堆成两份。
+test('BUG-001: when delete-old fails, abort the ingestion of this round and never create a second copy (invalidate first, then ingest)', async () => {
+  // Here DELETE fails and POST could have succeeded — this is exactly how the old implementation piled the base up to two copies.
   await withSeededKb({ deleteStatus: 500, manualStatus: 200 }, async ({ store, kb }) => {
-    await assert.rejects(() => syncArtifactWith(store, 't1', 'a1', MD_IO), /旧文档没删掉/)
-    assert.equal(kb.calls.filter(item => item.includes('/knowledge/manual')).length, 0, '删旧没成功就不许建新：两份并存时台账只能记一个，另一个永久孤儿')
-    assert.deepEqual([...kb.live], ['k-old'], '库里仍然只有原来那一份，没有第二份')
+    await assert.rejects(() => syncArtifactWith(store, 't1', 'a1', MD_IO), /The old document was not deleted/)
+    assert.equal(kb.calls.filter(item => item.includes('/knowledge/manual')).length, 0, 'if delete-old did not succeed, creating a new one is forbidden: with two copies coexisting the ledger can record only one and the other is a permanent orphan')
+    assert.deepEqual([...kb.live], ['k-old'], 'the base still holds only the original copy, no second one')
     const doc = weknoraLedger(store)
-    assert.equal(doc.knowledgeId, 'k-old', '锚点保住，下一轮还能接着删它')
-    assert.match(doc.error, /旧文档没删掉/)
+    assert.equal(doc.knowledgeId, 'k-old', 'the anchor is kept so the next round can still delete it')
+    assert.match(doc.error, /The old document was not deleted/)
   })
 })
 
-test('BUG-001：删旧恢复后重试命中旧锚点走替换，库里只留一份（不再每次重试漏一份）', async () => {
+test('BUG-001: after delete-old recovers, a retry hits the old anchor and replaces it, leaving one copy in the base (no longer leaking one per retry)', async () => {
   await withSeededKb({ deleteStatus: 500, manualStatus: 200 }, async ({ store, kb }) => {
-    await assert.rejects(() => syncArtifactWith(store, 't1', 'a1', MD_IO), /旧文档没删掉/)
-    assert.equal(weknoraLedger(store).knowledgeId, 'k-old', '失败那轮不许把锚点弄丢')
-    kb.control.deleteStatus = 200      // 远端删除恢复（瞬时 5xx / 异步删除任务失败后再来一轮）
+    await assert.rejects(() => syncArtifactWith(store, 't1', 'a1', MD_IO), /The old document was not deleted/)
+    assert.equal(weknoraLedger(store).knowledgeId, 'k-old', 'the failed round must not lose the anchor')
+    kb.control.deleteStatus = 200      // remote deletion recovers (transient 5xx / another round after an async delete task failed)
     const out = await syncArtifactWith(store, 't1', 'a1', MD_IO)
-    assert.equal(out.sinks.weknora.replaced, true, '重试要命中台账里的旧 id 走「替换」，不是「新增」')
+    assert.equal(out.sinks.weknora.replaced, true, 'a retry must hit the old id in the ledger and go through "replace", not "add"')
     const doc = weknoraLedger(store)
-    assert.deepEqual([...kb.live], [doc.knowledgeId], '库里只剩台账指向的那一份，没有孤儿')
-    assert.equal(doc.error, '', '这一轮成功了，error 位要清干净')
+    assert.deepEqual([...kb.live], [doc.knowledgeId], 'only the copy the ledger points to remains in the base, no orphan')
+    assert.equal(doc.error, '', 'this round succeeded, so the error slot must be cleared')
   })
 })

@@ -43,13 +43,13 @@ test('用例入库：allowDb 没开时不收 db 用例', async () => {
   )
 })
 
-test('用例入库：不给断言的不收（不能又攒一条草稿）', async () => {
+test('case intake: cases without assertions are rejected (no more piling up drafts)', async () => {
   const store = fakeStore({ testing: testing({}) })
   await assert.rejects(
-    () => addAssertedCases(store, 't-1', [{ title: '登录看起来正常' }], { by: '测试专家' }),
-    /跑不了/,
+    () => addAssertedCases(store, 't-1', [{ title: 'Login looks fine' }], { by: '测试专家' }),
+    /cannot run/,
   )
-  assert.equal(store.state.tasks[0].cases.length, 0, '不合格的用例一条都不该写进去')
+  assert.equal(store.state.tasks[0].cases.length, 0, 'no invalid case may be written')
 })
 
 test('用例入库：缺期望状态码的不收（跑完也判不出对错）', async () => {
@@ -68,19 +68,19 @@ test('用例入库：只有相对地址又没配环境时不收', async () => {
   )
 })
 
-test('用例入库：一条不合法就整体拒绝，能跑的也不写（全有或全无）', async () => {
+test('case intake: one invalid case rejects the whole batch, even runnable ones are not written (all or nothing)', async () => {
   const store = fakeStore({ testing: testing({ envs: [{ id: 'e1', name: '本地', baseUrl: 'http://127.0.0.1:1' }], defaultEnv: 'e1' }) })
   await assert.rejects(
     () => addAssertedCases(store, 't-1', [
-      { title: '查健康', method: 'GET', path: '/health', expectStatus: 200 },
-      { title: '看着没问题' },
+      { title: 'Check health', method: 'GET', path: '/health', expectStatus: 200 },
+      { title: 'Looks fine' },
     ]),
-    /1\/2 条用例不合法/,
+    /1\/2 cases are invalid/,
   )
   assert.equal(store.state.tasks[0].cases.length, 0)
 })
 
-test('用例入库：合法用例写进去、算作可执行，并当场试跑', async () => {
+test('case intake: valid cases are written, count as executable, and are trial-run on the spot', async () => {
   const server = createServer((req, res) => {
     res.writeHead(req.url === '/health' ? 200 : 404, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ ok: true, path: req.url }))
@@ -103,13 +103,13 @@ test('用例入库：合法用例写进去、算作可执行，并当场试跑',
     assert.equal(result.verified.ok, true, '当场试跑要真的打过去并成功')
     assert.equal(result.verified.status, 200)
     assert.equal(saved.result, 'pass', '试跑结果要落在用例上，不能只回个话')
-    assert.match(saved.note, /生成时试跑/)
+    assert.match(saved.note, /Trial run at generation/)
   } finally {
     await new Promise(done => server.close(done))
   }
 })
 
-test('用例入库：试跑打不通要说实话，不能报成已生成', async () => {
+test('case intake: a failed trial run must be reported honestly, not as generated', async () => {
   const store = fakeStore({
     testing: testing({ envs: [{ id: 'e1', name: '打不通', baseUrl: 'http://127.0.0.1:1' }], defaultEnv: 'e1' }),
   })
@@ -118,7 +118,7 @@ test('用例入库：试跑打不通要说实话，不能报成已生成', async
   ])
   assert.equal(result.verified.ok, false)
   assert.equal(store.state.tasks[0].cases[0].result, 'fail')
-  assert.match(store.state.tasks[0].cases[0].note, /失败/)
+  assert.match(store.state.tasks[0].cases[0].note, /failed/)
 })
 
 test('用例入库：同名空壳会原地升级成可执行，不再追加重复', async () => {
@@ -214,7 +214,7 @@ test('签字不再决定准出：没签字 / AI 签字都放行（2026-12-02 起
 })
 
 
-test('绕过准出：卡级与需求级的 override 都能统计出来', async () => {
+test('bypassing exit gate: card-level and requirement-level overrides are both counted', async () => {
   const { overrideSummary } = await import('../src/host/override.js')
   const now = Date.now()
   const state = {
@@ -232,7 +232,7 @@ test('绕过准出：卡级与需求级的 override 都能统计出来', async (
   assert.equal(all.cards, 1)
   assert.equal(all.requirements, 1)
   assert.equal(all.noReason, 1, '没写原因的要单独数出来')
-  assert.deepEqual(all.byPerson.map(item => item.by), ['张三', '（没记签名人）'])
+  assert.deepEqual(all.byPerson.map(item => item.by), ['张三', '(signer not recorded)'])
   assert.equal(all.list[0].id, 't-1', '按时间倒序，新的在前')
   assert.equal(overrideSummary(state, { since: now - 500 }).total, 1, '按区间过滤')
   assert.equal(overrideSummary({}).total, 0, '空状态不能炸')

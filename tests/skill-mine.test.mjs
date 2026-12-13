@@ -1,5 +1,5 @@
-// 技能沉淀闭环：证据 → 草稿（停用）→ 人启用 → 派单按项目注入。
-// 判据只有一条：**搬的都是卡上真发生过的事**，没有证据的卡不给沉淀。
+// Skill distillation loop: evidence -> draft (disabled) -> a human enables it -> dispatch injects it per project.
+// One criterion only: everything carried over really happened on the card; a card without evidence is not distilled.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -13,7 +13,7 @@ const state = () => ({
     projects: [
       {
         id: 'proj-1',
-        name: '订单中心',
+        name: 'Order Center',
         key: 'ORD',
         services: [{ id: 'svc-1', name: 'order-service', repoPath: '/srv/order', baseBranch: 'main' }],
       },
@@ -23,9 +23,9 @@ const state = () => ({
     {
       id: 'req-1',
       code: 'REQ-2026-001',
-      title: '订单列表加筛选',
+      title: 'Add filters to the order list',
       project: 'proj-1',
-      points: [{ id: 'p1', title: '列表筛选', acceptance: [{ id: 'a1', text: '选状态=已支付后只剩已支付订单' }] }],
+      points: [{ id: 'p1', title: 'List filter', acceptance: [{ id: 'a1', text: 'After picking status=paid only paid orders remain' }] }],
     },
   ],
   tasks: [],
@@ -34,70 +34,70 @@ const state = () => ({
 const richCard = () => ({
   id: 't-1',
   code: 'DEV-001',
-  title: '订单列表筛选',
+  title: 'Order list filter',
   project: 'proj-1',
   service: 'svc-1',
   requirementId: 'req-1',
   blocked: null,
   cases: [
-    { id: 'c1', title: '按状态筛选', result: 'pass', http: { method: 'GET', url: '/api/orders?status=paid', expectStatus: 200, expectContains: 'paid' } },
-    { id: 'c2', title: '错误状态码', result: 'fail', note: '返回 500：status 没做白名单校验', http: { method: 'GET', url: '/api/orders?status=xx', expectStatus: 400 } },
-    { id: 'c3', title: '老接口不回归', result: 'pass', shell: { command: 'pnpm test', expectExit: 0, expectContains: 'fail 0' } },
+    { id: 'c1', title: 'Filter by status', result: 'pass', http: { method: 'GET', url: '/api/orders?status=paid', expectStatus: 200, expectContains: 'paid' } },
+    { id: 'c2', title: 'Wrong status code', result: 'fail', note: 'Returned 500: status has no whitelist validation', http: { method: 'GET', url: '/api/orders?status=xx', expectStatus: 400 } },
+    { id: 'c3', title: 'Old API does not regress', result: 'pass', shell: { command: 'pnpm test', expectExit: 0, expectContains: 'fail 0' } },
   ],
   coding: {
     agent: 'claude-code',
     branch: 'feat/order-filter',
     commits: [{ sha: 'abc1234', message: 'feat: filter' }],
     files: [{ path: 'src/order/list.js', change: 'modified' }],
-    review: { status: 'changes_requested', note: 'status 参数要白名单校验' },
+    review: { status: 'changes_requested', note: 'the status parameter needs whitelist validation' },
   },
   quality: { cmd: 'npm run check', ok: false, exitCode: 2, timedOut: false },
-  comments: [{ author: '产品', body: '筛选要先做状态白名单' }],
+  comments: [{ author: 'Product', body: 'the filter must whitelist statuses first' }],
 })
 
-test('矿工：把卡上真实的证据搬进技能，没证据的段落不写', () => {
+test('miner: carries the real evidence on the card into the skill; sections without evidence are not written', () => {
   const mined = mineSkillFromCard(state(), richCard())
   assert.equal(mined.ok, true, mined.reason)
   const body = mined.skill.content
-  assert.match(body, /## 验收锚点/, '要有需求的验收条件')
-  assert.match(body, /选状态=已支付后只剩已支付订单/)
-  assert.match(body, /## 怎么验/, '要有真跑过的命令/请求')
-  assert.match(body, /GET \/api\/orders\?status=paid → 200/, '接口用例要写成请求')
-  assert.match(body, /`pnpm test` → 退出码 0/, 'shell 用例要写成命令')
-  assert.match(body, /## 踩过的坑/)
-  assert.match(body, /返回 500：status 没做白名单校验/, '失败用例要带原因')
-  assert.match(body, /代码评审要求修改：status 参数要白名单校验/)
-  assert.match(body, /项目检查没通过/, '项目检查的结果也是坑')
-  assert.match(body, /## 改动面/)
+  assert.match(body, /## Acceptance anchors/, 'must have the requirement acceptance criteria')
+  assert.match(body, /After picking status=paid only paid orders remain/)
+  assert.match(body, /## How to verify/, 'must have commands/requests that were really run')
+  assert.match(body, /GET \/api\/orders\?status=paid → 200/, 'an API case must be written as a request')
+  assert.match(body, /`pnpm test` → exit code 0/, 'a shell case must be written as a command')
+  assert.match(body, /## Pitfalls/)
+  assert.match(body, /Returned 500: status has no whitelist validation/, 'a failed case must carry its reason')
+  assert.match(body, /Code review requested changes: the status parameter needs whitelist validation/)
+  assert.match(body, /Project check failed/, 'the project check result is also a pitfall')
+  assert.match(body, /## Change scope/)
   assert.match(body, /feat\/order-filter/)
-  assert.match(body, /## 出处/)
-  assert.match(body, /卡 DEV-001 · 需求 REQ-2026-001/, '要能追回来源')
-  assert.ok(!/TODO|待补充|建议/.test(body), '不许留待办或泛泛的建议')
-  assert.equal(mined.skill.enabled, false, '沉淀出来的必须是草稿')
-  assert.deepEqual(mined.skill.projects, ['proj-1'], '默认按卡的项目限定范围')
+  assert.match(body, /## Source/)
+  assert.match(body, /Card DEV-001 · Requirement REQ-2026-001/, 'the origin must be traceable')
+  assert.ok(!/TODO|to be added|suggest/i.test(body), 'no to-dos or generic advice allowed')
+  assert.equal(mined.skill.enabled, false, 'a distilled skill must be a draft')
+  assert.deepEqual(mined.skill.projects, ['proj-1'], 'scope is limited to the card project by default')
 
-  // 卡上项目是空的、项目只写在需求上（拆卡后常见）：范围要跟着需求走，不能退化成全局技能
+  // The card project is empty and the project is only on the requirement (common after splitting cards): the scope follows the requirement and must not degrade into a global skill
   const inherited = mineSkillFromCard(state(), { ...richCard(), project: '', service: '' })
-  assert.deepEqual(inherited.skill.projects, ['proj-1'], '项目只写在需求上时，技能范围也要限定到那个项目')
+  assert.deepEqual(inherited.skill.projects, ['proj-1'], 'when the project is only on the requirement, the skill scope is still limited to that project')
   assert.equal(mined.evidence.verifications, 3)
   assert.equal(mined.evidence.anchors, 1)
 })
 
-test('矿工：什么证据都没有的卡不给沉淀（不许凭标题编技能）', () => {
+test('miner: a card with no evidence at all is not distilled (no inventing a skill from the title)', () => {
   const mined = mineSkillFromCard(state(), {
-    id: 't-2', code: 'DEV-002', title: '空卡', project: 'proj-1', cases: [], coding: null, comments: [], blocked: null,
+    id: 't-2', code: 'DEV-002', title: 'Empty card', project: 'proj-1', cases: [], coding: null, comments: [], blocked: null,
   })
   assert.equal(mined.ok, false)
-  assert.match(mined.reason, /没有可沉淀的证据/)
+  assert.match(mined.reason, /no evidence to distill/)
 })
 
-test('矿工：技能名走 kebab-case，中文标签兜底成 from-<卡号>', () => {
+test('miner: skill names use kebab-case; a non-ASCII label falls back to from-<card code>', () => {
   assert.equal(mineSkillName({ code: 'DEV-001' }, 'order-filter-check'), 'order-filter-check')
   assert.equal(mineSkillName({ code: 'DEV-001' }, '不合法的名字'), 'from-dev-001')
   assert.equal(mineSkillName({ code: '', id: 't-1' }, ''), 'from-card')
 })
 
-test('技能形状：projects 能写进 frontmatter 再读回来，空范围不写那一行', () => {
+test('skill shape: projects can be written to the frontmatter and read back; an empty scope writes no such line', () => {
   const skill = sanitizeSkill({ name: 'order-filter', description: 'd', content: '# x', tags: ['a'], projects: ['proj-1', ' proj-2 '], enabled: false })
   assert.deepEqual(skill.projects, ['proj-1', 'proj-2'])
   const markdown = skillMarkdown(skill)
@@ -108,28 +108,28 @@ test('技能形状：projects 能写进 frontmatter 再读回来，空范围不�
   assert.match(back.content, /# x/)
 
   const global = skillMarkdown(sanitizeSkill({ name: 'g', description: 'd', content: '# y' }))
-  assert.ok(!/^projects:/m.test(global), '全局技能不该写 projects 行')
+  assert.ok(!/^projects:/m.test(global), 'a global skill must not write a projects line')
   assert.deepEqual(skillFromMarkdown('SKILL.md', global).projects, [])
 })
 
-test('派单注入：停用的与别的项目的技能不注入，全局的照旧注入', () => {
+test('dispatch injection: disabled skills and skills of other projects are not injected; global ones still are', () => {
   const library = {
     get: name => ({
-      'order-filter': { name: 'order-filter', description: '订单筛选', enabled: true, projects: ['proj-1'] },
-      'pay-check': { name: 'pay-check', description: '对账', enabled: true, projects: ['proj-9'] },
-      'draft-one': { name: 'draft-one', description: '草稿', enabled: false, projects: [] },
-      'global-one': { name: 'global-one', description: '通用', enabled: true, projects: [] },
+      'order-filter': { name: 'order-filter', description: 'Order filter', enabled: true, projects: ['proj-1'] },
+      'pay-check': { name: 'pay-check', description: 'Reconciliation', enabled: true, projects: ['proj-9'] },
+      'draft-one': { name: 'draft-one', description: 'Draft', enabled: false, projects: [] },
+      'global-one': { name: 'global-one', description: 'General', enabled: true, projects: [] },
     })[name],
   }
   configureDispatcher(new Proxy({ getActiveSkills: () => library }, {
     get: (target, key) => (key in target ? target[key] : () => undefined),
   }))
-  const expert = { id: 'e-1', name: '开发工程师', emoji: '🛠️', role: 'dev', skills: ['order-filter', 'pay-check', 'draft-one', 'global-one', 'not-in-library'] }
+  const expert = { id: 'e-1', name: 'Developer', emoji: '🛠️', role: 'dev', skills: ['order-filter', 'pay-check', 'draft-one', 'global-one', 'not-in-library'] }
   const task = { id: 't-1', code: 'DEV-001', title: 'x', comments: [], cases: [], project: 'proj-1' }
-  const prompt = String(buildExpertPrompt(task, expert, { label: '开发中' }, { experts: [expert], projects: [] }, undefined, '', undefined, {}, []))
-  assert.match(prompt, /order-filter（订单筛选）/, '同项目的技能要注入')
-  assert.match(prompt, /global-one（通用）/, '全局技能要注入')
-  assert.match(prompt, /not-in-library/, '库里没有的名字保持原样（可能是宿主自带的技能）')
-  assert.match(prompt, /这个项目用不上的技能：.*pay-check.*只用于 proj-9/, '别的项目的要说明为什么没用')
-  assert.match(prompt, /draft-one（已停用）/, '停用的要说明')
+  const prompt = String(buildExpertPrompt(task, expert, { label: 'In Development' }, { experts: [expert], projects: [] }, undefined, '', undefined, {}, []))
+  assert.match(prompt, /order-filter \(Order filter\)/, 'a skill of the same project must be injected')
+  assert.match(prompt, /global-one \(General\)/, 'a global skill must be injected')
+  assert.match(prompt, /not-in-library/, 'a name not in the library stays as is (may be a host built-in skill)')
+  assert.match(prompt, /Skills not applicable to this project: .*pay-check.*only for proj-9/, 'say why a skill of another project is not used')
+  assert.match(prompt, /draft-one \(disabled\)/, 'a disabled skill must be explained')
 })

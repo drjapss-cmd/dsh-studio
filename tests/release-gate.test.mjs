@@ -1,4 +1,4 @@
-// 发布门禁：审批现在是 blocker，不再是「提示一下」。
+// Release gate: approval is now a blocker, no longer just a "heads-up".
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,40 +10,40 @@ import { SecretStore, StudioStore } from '../src/host/store.js'
 import { releaseGate, releaseNotes } from '../src/host/release-model.js'
 
 const task = {
-  id: 't-1', code: 'DEV-1', title: '库存预占', type: 'dev', status: 'done',
-  releaseId: 'r-1', requirementId: 'req-1', blocked: null, cases: [{ id: 'c1', title: '接口', result: 'pass' }],
-  artifacts: [{ id: 'a1', title: '方案', content: '正文' }],
+  id: 't-1', code: 'DEV-1', title: 'Inventory reservation', type: 'dev', status: 'done',
+  releaseId: 'r-1', requirementId: 'req-1', blocked: null, cases: [{ id: 'c1', title: 'API', result: 'pass' }],
+  artifacts: [{ id: 'a1', title: 'Design', content: 'Body' }],
 }
-const requirement = { id: 'req-1', code: 'REQ-2026-001', title: '库存预占', status: 'active' }
+const requirement = { id: 'req-1', code: 'REQ-2026-001', title: 'Inventory reservation', status: 'active' }
 const state = { tasks: [task], requirements: [requirement], config: { environments: [], releaseRules: {} } }
 const release = {
-  id: 'r-1', version: 'v1.0.0', name: '库存预占上线', owner: '',
+  id: 'r-1', version: 'v1.0.0', name: 'Inventory reservation go-live', owner: '',
   tagName: 'v1.0.0', status: 'draft', plannedAt: 0, releasedAt: 0,
-  smoke: [{ id: 's1', text: '核心链路冒烟', done: true }],
+  smoke: [{ id: 's1', text: 'Core path smoke test', done: true }],
   approvals: [],
 }
 
-test('releaseGate：没审批就是 blocker，ready=false', () => {
+test('releaseGate: no approval is a blocker, ready=false', () => {
   const gate = releaseGate(state, { ...release })
   assert.equal(gate.ready, false)
-  assert.match(gate.blockers.join(' '), /发布审批/)
+  assert.match(gate.blockers.join(' '), /release approval/)
   assert.equal(gate.stats.approvals, 0)
 })
 
-test('releaseGate：有人审批且其它条件都满足才 ready', () => {
-  const approved = { ...release, approvals: [{ id: 'ap-1', by: '产品负责人', role: 'release', at: 1, note: '验收通过' }] }
+test('releaseGate: ready only when someone approved and all other conditions are met', () => {
+  const approved = { ...release, approvals: [{ id: 'ap-1', by: 'Product owner', role: 'release', at: 1, note: 'Acceptance passed' }] }
   const gate = releaseGate(state, approved)
-  assert.deepEqual(gate.blockers, [], '审批补齐后不该还有 blocker：' + gate.blockers.join('；'))
+  assert.deepEqual(gate.blockers, [], 'there should be no blocker left once approval is in place: ' + gate.blockers.join('; '))
   assert.equal(gate.ready, true)
   assert.equal(gate.stats.approvals, 1)
 })
 
-test('releaseGate：已发布的版本不再 ready（防止重复发布）', () => {
-  const released = { ...release, status: 'released', approvals: [{ id: 'ap-1', by: '人', at: 1, note: '' }] }
+test('releaseGate: an already released version is no longer ready (prevents duplicate releases)', () => {
+  const released = { ...release, status: 'released', approvals: [{ id: 'ap-1', by: 'User', at: 1, note: '' }] }
   assert.equal(releaseGate(state, released).ready, false)
 })
 
-test('/release/save 不能手写「已发布 / 已回滚」：发布门禁只能由发布/回滚动作触发', async () => {
+test('/release/save cannot hand-write "Released / Rolled back": the release gate can only be triggered by the release/rollback actions', async () => {
   configureReleasesRoutes({
     readJsonBody: async req => req.body ?? {},
     sendJson: (res, status, payload) => { res.status = status; res.body = payload },
@@ -60,40 +60,40 @@ test('/release/save 不能手写「已发布 / 已回滚」：发布门禁只能
   }
   try {
     await store.ready
-    await assert.rejects(() => call({ release: { version: 'v9.9.9', name: '绕过', status: 'released' } }), /只能由「发布」或「回滚」动作写入/)
-    await assert.rejects(() => call({ release: { version: 'v9.9.8', name: '绕过', status: 'rolled_back' } }), /只能由「发布」或「回滚」动作写入/)
+    await assert.rejects(() => call({ release: { version: 'v9.9.9', name: 'Bypass', status: 'released' } }), /can only be set by the "Release" or "Rollback" actions/)
+    await assert.rejects(() => call({ release: { version: 'v9.9.8', name: 'Bypass', status: 'rolled_back' } }), /can only be set by the "Release" or "Rollback" actions/)
 
-    const created = await call({ release: { version: 'v9.9.9', name: '正常', status: 'draft' } })
+    const created = await call({ release: { version: 'v9.9.9', name: 'Normal', status: 'draft' } })
     assert.equal(created.res.status, 200)
     const id = created.res.body.release.id
-    await assert.rejects(() => call({ release: { id, status: 'released' } }), /只能由「发布」或「回滚」动作写入/)
+    await assert.rejects(() => call({ release: { id, status: 'released' } }), /can only be set by the "Release" or "Rollback" actions/)
     const approved = await call({ release: { id, status: 'approved' } })
-    assert.equal(approved.res.body.release.status, 'approved', '草稿 → 已审批仍可保存')
+    assert.equal(approved.res.body.release.status, 'approved', 'Draft → Approved can still be saved')
   } finally {
     store.db?.close?.()
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
-test('releaseNotes：按需求与卡类型分组，能直接贴群里', () => {
+test('releaseNotes: grouped by requirement and card type, ready to paste into a group chat', () => {
   const text = releaseNotes(state, release)
-  assert.match(text, /^# v1\.0\.0 库存预占上线/m)
-  assert.match(text, /## 需求（1 条）/)
-  assert.match(text, /REQ-2026-001 库存预占/)
-  assert.match(text, /## 研发/)
-  assert.match(text, /DEV-1 库存预占/)
+  assert.match(text, /^# v1\.0\.0 Inventory reservation go-live/m)
+  assert.match(text, /## Requirements \(1\)/)
+  assert.match(text, /REQ-2026-001 Inventory reservation/)
+  assert.match(text, /## Development/)
+  assert.match(text, /DEV-1 Inventory reservation/)
 })
 
-test('releaseGate：approvable 只看「除审批外」的门禁（审批动作不能死锁）', () => {
+test('releaseGate: approvable only looks at the gates "other than approval" (the approve action must not deadlock)', () => {
   const draft = releaseGate(state, { ...release })
-  assert.equal(draft.approvable, true, '只缺审批时应该允许点审批')
-  assert.equal(draft.ready, false, '但还不能发布')
+  assert.equal(draft.approvable, true, 'when only approval is missing, clicking approve should be allowed')
+  assert.equal(draft.ready, false, 'but it cannot be released yet')
   const openTask = releaseGate({ ...state, tasks: [{ ...task, status: 'dev' }] }, { ...release })
-  assert.equal(openTask.approvable, false, '还有别的 blocker 时审批也该拦住')
-  const approved = releaseGate(state, { ...release, approvals: [{ id: 'ap-1', by: '人', at: 1, note: '' }] })
+  assert.equal(openTask.approvable, false, 'with other blockers present, approval should be blocked too')
+  const approved = releaseGate(state, { ...release, approvals: [{ id: 'ap-1', by: 'User', at: 1, note: '' }] })
   assert.equal(approved.approvable, true)
   const approveAction = releaseGate(state, { ...release }, { ignoreApproval: true })
-  assert.equal(approveAction.ready, true, '审批动作只看除审批外的门禁，否则死锁')
+  assert.equal(approveAction.ready, true, 'the approve action only looks at gates other than approval, otherwise deadlock')
   const approveWithOpen = releaseGate({ ...state, tasks: [{ ...task, status: 'dev' }] }, { ...release }, { ignoreApproval: true })
-  assert.equal(approveWithOpen.ready, false, '其它门禁没过时审批也要拦')
+  assert.equal(approveWithOpen.ready, false, 'approval must also be blocked while other gates have not passed')
 })

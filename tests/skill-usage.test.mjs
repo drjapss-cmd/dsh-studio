@@ -13,42 +13,42 @@ const card = (overrides = {}) => ({
 const reworked = { id: 't-2', code: 'DEV-002', title: 'y', status: 'dev', expert: 'dev', history: [{ status: 'review' }, { status: 'dev' }] }
 
 const state = (expertSkills, tasks, extraExperts = []) => ({
-  config: { experts: [{ id: 'dev', name: '开发工程师', skills: expertSkills }, ...extraExperts] },
+  config: { experts: [{ id: 'dev', name: 'Developer', skills: expertSkills }, ...extraExperts] },
   tasks,
 })
 
-test('技能使用证据：被用上几张卡、其中几张被打回', () => {
+test('skill usage evidence: how many cards used it and how many were sent back', () => {
   const rows = skillUsage(state(['order-filter'], [card({ expert: 'dev' }), reworked]))
   assert.equal(rows.length, 1)
   assert.equal(rows[0].name, 'order-filter')
   assert.equal(rows[0].cards, 2)
   assert.equal(rows[0].done, 1)
   assert.equal(rows[0].rework, 1)
-  assert.equal(rows[0].reworkRate, 50, '2 张卡里 1 张被打回 = 50%')
-  assert.deepEqual(rows[0].experts, ['开发工程师'])
-  assert.match(rows[0].reasons.map(item => item.reason).join(' '), /被打回 1 次/)
+  assert.equal(rows[0].reworkRate, 50, '1 of 2 cards sent back = 50%')
+  assert.deepEqual(rows[0].experts, ['Developer'])
+  assert.match(rows[0].reasons.map(item => item.reason).join(' '), /sent back 1 time\(s\)/)
 })
 
-test('技能使用证据：没被任何卡用上的技能不出现（面板显示「还没被用上」，不是 0%）', () => {
+test('skill usage evidence: a skill no card used does not appear (the panel shows "Not used yet", not 0%)', () => {
   const rows = skillUsage(state(['never-used'], [card()]))
-  assert.equal(rows.length, 0, '不产生 0 张卡的行')
-  assert.match(skillUsageLine(undefined), /还没被用上/)
-  assert.equal(skillUsageLine({ name: 'x', cards: 0, done: 0, rework: 0, reworkRate: null }).includes('0%'), false, '0 张卡不该显示成 0%')
+  assert.equal(rows.length, 0, 'No row with 0 cards is produced')
+  assert.match(skillUsageLine(undefined), /Not used yet/)
+  assert.equal(skillUsageLine({ name: 'x', cards: 0, done: 0, rework: 0, reworkRate: null }).includes('0%'), false, '0 cards must not show as 0%')
 })
 
-test('技能使用证据：停用的专家、没派单的卡都不算', () => {
-  const disabled = { id: 'qa', name: '测试工程师', skills: ['qa-check'], enabled: false }
+test('skill usage evidence: disabled experts and cards never dispatched do not count', () => {
+  const disabled = { id: 'qa', name: 'Tester', skills: ['qa-check'], enabled: false }
   const idle = card({ id: 't-9', expert: '', dispatch: null })
   const rows = skillUsage(state(['dev-skill'], [card({ expert: 'dev' }), idle], [disabled]))
   assert.equal(rows.length, 1)
-  assert.equal(rows[0].cards, 1, '没派单的卡不算用上')
-  assert.equal(rows.some(row => row.name === 'qa-check'), false, '停用专家挂的技能不该被统计')
+  assert.equal(rows[0].cards, 1, 'A card never dispatched does not count as used')
+  assert.equal(rows.some(row => row.name === 'qa-check'), false, 'Skills attached to a disabled expert must not be counted')
 })
 
-test('技能使用证据：按覆盖卡数降序，同数按名字', () => {
-  const multi = { id: 'multi', name: '多面手', skills: ['b-skill', 'a-skill'] }
+test('skill usage evidence: sorted by covered cards descending, ties by name', () => {
+  const multi = { id: 'multi', name: 'Generalist', skills: ['b-skill', 'a-skill'] }
   const rows = skillUsage({
-    config: { experts: [{ id: 'dev', name: '开发工程师', skills: ['c-skill'] }, multi] },
+    config: { experts: [{ id: 'dev', name: 'Developer', skills: ['c-skill'] }, multi] },
     tasks: [card({ expert: 'multi' }), card({ id: 't-3', expert: 'dev' }), card({ id: 't-4', expert: 'multi' })],
   })
   assert.deepEqual(rows.map(row => `${row.name}:${row.cards}`), ['a-skill:2', 'b-skill:2', 'c-skill:1'])

@@ -1,4 +1,4 @@
-// 上下文闸门的执行侧：调用宿主 compaction 的时机、触发词、以及写卡历史。
+// Execution side of the context gate: when the host compaction is called, the trigger, and writing the card history.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -43,7 +43,7 @@ const deps = (ctx, extra = {}) => {
   }
 }
 
-test('压力没到线：不调用宿主压缩', async () => {
+test('pressure below the line: the host compaction is not called', async () => {
   const { ctx, calls } = makeCtx({ ratio: 0.5 })
   const { deps: d } = deps(ctx)
   const result = await compactTight(d, { session: { id: 's1' } }, { taskId: 't-1' })
@@ -51,7 +51,7 @@ test('压力没到线：不调用宿主压缩', async () => {
   assert.equal(calls.length, 0)
 })
 
-test('85% 以上用 pressure 触发，并写进卡历史', async () => {
+test('above 85% triggers with pressure and is written into the card history', async () => {
   const { ctx, calls } = makeCtx({ ratio: 0.9 })
   const { deps: d, notes, history } = deps(ctx)
   const result = await compactTight(d, { session: { id: 's1' } }, { taskId: 't-1' })
@@ -62,25 +62,25 @@ test('85% 以上用 pressure 触发，并写进卡历史', async () => {
   assert.equal(calls[0].options.provider, 'acme', '要把模型选择传给宿主，实现才压得动')
   assert.match(notes[0], /90%/)
   assert.equal(history.length, 1)
-  assert.match(history[0].text, /自动压缩/)
+  assert.match(history[0].text, /automatic compaction/)
 })
 
-test('97% 以上算溢出，用 context-overflow；压缩失败不抛', async () => {
+test('above 97% counts as overflow, using context-overflow; a compaction failure does not throw', async () => {
   const { ctx, calls } = makeCtx({ ratio: 1.02 })
   const { deps: d, notes } = deps(ctx)
   await compactTight(d, { session: { id: 's1' } }, undefined)
   assert.equal(calls[0].trigger, 'compactNow')
-  assert.match(notes[0] ?? '', /已到窗口上限/)
+  assert.match(notes[0] ?? '', /at the window limit/)
 
   const broken = makeCtx({ ratio: 0.99, compactionThrows: true })
   const bundle = deps(broken.ctx)
   const result = await compactTight(bundle.deps, { session: { id: 's2' } }, undefined)
   assert.equal(result.ok, false, '失败返回结构化失败（issue #243：不能只回 null，接口要能说出为什么）')
   assert.equal(result.code, 'compact_failed')
-  assert.match(bundle.notes.join(' '), /压缩失败/)
+  assert.match(bundle.notes.join(' '), /Context compaction failed/)
 })
 
-test('压出 0 token（等于没压）：不写历史、不报成功', async () => {
+test('compacting 0 tokens (effectively nothing): no history entry, no success reported', async () => {
   const { ctx } = makeCtx({ ratio: 0.9, compactionResult: { shadowedTokenCount: 0, summary: [] } })
   const { deps: d, history } = deps(ctx)
   const result = await compactTight(d, { session: { id: 's1' } }, { taskId: 't-1' })
@@ -88,7 +88,7 @@ test('压出 0 token（等于没压）：不写历史、不报成功', async () 
   assert.equal(history.length, 0)
 })
 
-test('没有 compaction 服务或没有 session：安全跳过（不抛）', async () => {
+test('no compaction service or no session: safely skipped (no throw)', async () => {
   const noService = { get: () => undefined }
   const noBackend = await compactTight({ ctx: noService }, { session: { id: 's' } }, undefined)
   assert.equal(noBackend.ok, false)
@@ -98,7 +98,7 @@ test('没有 compaction 服务或没有 session：安全跳过（不抛）', asy
   assert.equal(await compactTight(deps(ctx).deps, { session: null }, undefined), null)
 })
 
-test('启动自愈：只扫 studio- 会话，且强制用 context-overflow', async () => {
+test('startup self-heal: only scans studio- sessions and forces context-overflow', async () => {
   const { ctx, calls } = makeCtx({ ratio: 0.99 })
   const { deps: d } = deps(ctx)
   const healed = await healContexts(d)
@@ -120,14 +120,14 @@ test('dispatcherDeps：把 ctx / note / modelFor / appendHistory 打包给 runti
   assert.deepEqual(packed.modelFor(), { provider: 'p', model: 'm' })
 })
 
-test('派单确实接了三处闸门（挂载后 / 每轮前 / 每轮后）', () => {
+test('dispatch really wires the three gates (after mount / before each turn / after each turn)', () => {
   const source = readFileSync(new URL('../src/host/dispatcher.js', import.meta.url), 'utf8')
   assert.match(source, /compactTight\(dispatcherDeps\(this\), handle\?\.agent/, '挂上会话后要过闸门（resume 回来的老会话可能已经满了）')
   assert.match(source, /await compactTight\(dispatcherDeps\(this\), agent, undefined\)/, '每轮 followup 前要过闸门')
   assert.match(source, /compactTight\(dispatcherDeps\(this\), idleAgent, info\)/, '每轮结束后要过闸门')
   assert.match(source, /await this\.healContexts\(\)/, '启动时要自愈已快满的会话')
 })
-test('启动自愈②：没有活会话时，resume 在推进的卡的会话、压完释放；已完成卡不动', async () => {
+test('startup self-heal ②: with no live session, resume the sessions of cards in progress and release after compacting; completed cards are untouched', async () => {
   const calls = []
   const resumes = []
   const disposed = []
@@ -172,7 +172,7 @@ test('启动自愈②：没有活会话时，resume 在推进的卡的会话、�
   assert.equal(calls[0].trigger, 'compactNow', '步骤②也走 compactNow')
 })
 
-test('启动自愈②：没有 resume 能力时安全跳过', async () => {
+test('startup self-heal ②: safely skipped when there is no resume capability', async () => {
   const { healContexts: heal } = await import('../src/host/context-runtime.js')
   const healed = await heal({
     ctx: { get: () => undefined, agents: { list: () => [] } },
@@ -181,7 +181,7 @@ test('启动自愈②：没有 resume 能力时安全跳过', async () => {
   })
   assert.equal(healed, 0)
 })
-test('手动压历史会话：resume → 压 → 释放，并报出体积变化', async () => {
+test('manually compacting a historical session: resume → compact → release, and report the size change', async () => {
   const calls = []
   const disposed = []
   const ctx = {
@@ -220,15 +220,15 @@ test('手动压历史会话：resume → 压 → 释放，并报出体积变化'
   assert.equal(result.mode, 'compactNow')
 })
 
-test('手动压历史会话：resume 失败要给出可读原因，不吞异常', async () => {
+test('manually compacting a historical session: a resume failure gives a readable reason and does not swallow the exception', async () => {
   await assert.rejects(
     compactStoredSession({ ctx: { get: () => undefined }, resumeSession: async () => { throw new Error('session not found') } }, 'nope'),
-    /resume nope 失败.*session not found/,
+    /resume nope failed.*session not found/,
   )
   await assert.rejects(compactStoredSession({ ctx: {} }, ''), /sessionId is required/)
-  await assert.rejects(compactStoredSession({ ctx: {} }, 'x'), /没有 agents.resume/)
+  await assert.rejects(compactStoredSession({ ctx: {} }, 'x'), /no agents.resume/)
 })
-test('话清楚「这台机器有没有压缩实现」：缺了要能被看见，而不是静默跳过', async () => {
+test('state clearly whether this machine has a compaction implementation: when missing it must be visible, not silently skipped', async () => {
   assert.deepEqual(compactionAvailability({ get: () => undefined }), { present: false, hasCompactNow: false, hasCompactIfNeeded: false })
   const full = { get: name => name === 'compaction' ? { compactNow: () => {}, compactIfNeeded: () => {} } : undefined }
   assert.deepEqual(compactionAvailability(full), { present: true, hasCompactNow: true, hasCompactIfNeeded: true })
@@ -237,5 +237,5 @@ test('话清楚「这台机器有没有压缩实现」：缺了要能被看见�
   const notes = []
   const healed = await healContexts({ ctx: { get: () => undefined, agents: { list: () => [] } }, note: text => notes.push(text) })
   assert.equal(healed, 0)
-  assert.ok(notes.some(text => /没装上下文压缩实现/.test(text)), '应该说明缺实现：' + notes.join(' | '))
+  assert.ok(notes.some(text => /no context compaction implementation installed/.test(text)), '应该说明缺实现：' + notes.join(' | '))
 })

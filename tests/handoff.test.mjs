@@ -43,7 +43,7 @@ test('handoff: normalizePatch 认 handoff，null 用来清空', () => {
   assert.equal('handoff' in normalizePatch({ title: 'x' }), false, '不传就不动')
 })
 
-test('handoff: 派单提示词先读契约，再读最近评论', () => {
+test('handoff: the dispatch prompt reads the contract first, then recent comments', () => {
   configureDispatcher({
     serviceOf: () => undefined,
     workProjectOf: () => undefined,
@@ -61,15 +61,15 @@ test('handoff: 派单提示词先读契约，再读最近评论', () => {
   const config = { experts: [], projects: [] }
   const state = { config, tasks: [base] }
   const prompt = buildExpertPrompt(base, expert, column, config, undefined, '', undefined, state, [])
-  assert.match(prompt, /交接契约/)
-  assert.match(prompt, /决策：用 SQLite 事务/)
-  assert.match(prompt, /未决：要不要分表/)
-  assert.ok(prompt.indexOf('交接契约') < prompt.indexOf('最近评论'), '契约要排在评论之前')
+  assert.match(prompt, /Handoff contract for this card/)
+  assert.match(prompt, /Decision: 用 SQLite 事务/)
+  assert.match(prompt, /Open questions: 要不要分表/)
+  assert.ok(prompt.indexOf('Handoff contract for this card') < prompt.indexOf('Recent comments'), '契约要排在评论之前')
 
   const bare = buildExpertPrompt({ ...base, handoff: null }, expert, column, config, undefined, '', undefined, { config, tasks: [{ ...base, handoff: null }] }, [])
-  // 协作约定里始终会提「交接契约」这个词；这里要断言的是**卡上没有契约时不渲染契约内容**。
-  assert.doesNotMatch(bare, /决策：用 SQLite 事务/)
-  assert.doesNotMatch(bare, /未决：要不要分表/)
+  // The collaboration agreement always mentions the "handoff contract"; what is asserted here is that **no contract content is rendered when the card has none**.
+  assert.doesNotMatch(bare, /Decision: 用 SQLite 事务/)
+  assert.doesNotMatch(bare, /Open questions: 要不要分表/)
   assert.equal(handoffBlock(null), '')
 })
 
@@ -104,7 +104,7 @@ test('handoff: updateTask 真的落库，传 null 清空', async () => {
   }
 })
 
-test('handoff: HTTP /task/update 与 studio_task_update 两个入口都接受 handoff', async () => {
+test('handoff: both HTTP /task/update and studio_task_update accept handoff', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-studio-handoff-entry-'))
   const store = new StudioStore(join(dir, 'state.json'), {
     dbFile: join(dir, 'state.db'),
@@ -150,7 +150,7 @@ test('handoff: HTTP /task/update 与 studio_task_update 两个入口都接受 ha
     const updateTool = tools.find(tool => tool.name === 'studio_task_update')
     assert.ok(updateTool !== undefined)
     const out = await updateTool.execute({ id: 't-h2', handoff: { decision: '工具写入', openQuestions: '要不要灰度' } }, {})
-    assert.match(String(out), /库里的记录/)
+    assert.match(String(out), /Record in the database/)
     const saved = store.snapshot().tasks.find(item => item.id === 't-h2')
     assert.equal(saved.handoff.decision, '工具写入')
     assert.equal(saved.handoff.openQuestions, '要不要灰度')

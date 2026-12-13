@@ -53,21 +53,21 @@ test('store: rolling back restores the baseline text and voids the signoff', asy
   const store = new StudioStore(join(dir, 'dsh-studio.json'), { dbFile: join(dir, 'dsh-studio.db'), secrets: new SecretStore(join(dir, '.secrets.json')) })
   try {
     await store.ready
-    const req = await saveRequirement(store, { title: '需求回滚', docs: [{ id: 'd1', title: 'PRD', content: 'v1 原始正文', version: 'v1.0' }] })
+    const req = await saveRequirement(store, { title: 'Requirement rollback', docs: [{ id: 'd1', title: 'PRD', content: 'v1 original body', version: 'v1.0' }] })
     const docId = req.docs[0].id
-    await mutateReqDoc(store, { id: req.id, action: 'baseline', docId, by: '产品' })
-    await mutateReqDoc(store, { id: req.id, action: 'update', docId, doc: { content: 'v2 改坏的正文' } })
+    await mutateReqDoc(store, { id: req.id, action: 'baseline', docId, by: 'Product' })
+    await mutateReqDoc(store, { id: req.id, action: 'update', docId, doc: { content: 'v2 broken body' } })
     await store.mutate((state) => {
       const found = state.requirements.find((item) => item.id === req.id)
-      found.signoff = { by: '产品', at: 1, note: '已验收' }
+      found.signoff = { by: 'Product', at: 1, note: 'Accepted' }
     })
-    await mutateReqDoc(store, { id: req.id, action: 'rollback', by: '产品' })
+    await mutateReqDoc(store, { id: req.id, action: 'rollback', by: 'Product' })
     const after = store.snapshot().requirements.find((item) => item.id === req.id)
-    assert.equal(after.docs[0].content, 'v1 原始正文', '正文回到基线')
-    assert.equal(after.docs[0].version, 'v1.1', '版本号 +1')
-    assert.equal(after.signoff, null, '回滚是实质变更，签字作废')
-    assert.ok(after.history.some((entry) => entry.field === 'PRD 回滚'), '历史留一条回滚记录')
-    assert.equal(after.baseline.version, 'v1.1', '基线跟着指向恢复后的版本')
+    assert.equal(after.docs[0].content, 'v1 original body', 'body returns to the baseline')
+    assert.equal(after.docs[0].version, 'v1.1', 'version number +1')
+    assert.equal(after.signoff, null, 'a rollback is a substantive change, the sign-off is void')
+    assert.ok(after.history.some((entry) => entry.field === 'PRD rollback'), 'history keeps a rollback entry')
+    assert.equal(after.baseline.version, 'v1.1', 'the baseline follows to the restored version')
   } finally {
     try { store.db?.close?.() } catch { /* already closed */ }
     await rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }).catch(() => {})

@@ -1,5 +1,5 @@
-// 项目检查（本地质量命令）的回归：数据形状、命令解析、真跑一次、准出门禁。
-// 这一块的判据必须来自机器跑出来的东西，所以测试里也真的起子进程。
+// Regression for the project check (local quality command): data shape, command resolution, a real run, the exit gate.
+// The criteria here must come from what the machine really ran, so the tests spawn real child processes too.
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -12,7 +12,7 @@ import { configureExecutor, runTaskQuality, taskExitGate } from '../src/host/exe
 import { runQualityCommand } from '../src/host/quality-runner.js'
 import { SecretStore, StudioStore } from '../src/host/store.js'
 
-// 门禁里会用到宿主能力（服务依赖/并行冲突）；这里给"没有"的最小实现。
+// The gate uses host capabilities (service dependencies / parallel conflicts); this gives a minimal "none" implementation.
 configureExecutor(new Proxy({}, { get: () => () => undefined }))
 
 const node = process.execPath
@@ -20,7 +20,7 @@ const runNode = script => `"${node}" -e "${script}"`
 
 const project = (overrides = {}) => ({
   id: 'proj-1',
-  name: '订单中心',
+  name: 'Order Center',
   key: 'ORD',
   repoPath: '',
   baseBranch: 'main',
@@ -35,7 +35,7 @@ const project = (overrides = {}) => ({
 const card = (overrides = {}) => ({
   id: 't-q1',
   code: 'DEV-001',
-  title: '（自检）项目检查参与准出',
+  title: '(self-check) project check takes part in the exit',
   type: 'dev',
   status: 'test',
   role: 'dev',
@@ -43,41 +43,41 @@ const card = (overrides = {}) => ({
   service: 'svc-1',
   requirementId: '',
   checklist: [],
-  // 一张能过用例闸门的卡：三条线各有一条可执行且通过的用例
-  // （用例闸门默认开，dev 卡零用例会被拦；三层测试闸门要求单元/集成/端到端各有能跑的）
+  // A card that can pass the case gate: each of the three lines has one executable, passing case
+  // (the case gate is on by default and blocks a dev card with zero cases; the three-tier gate requires runnable unit / integration / end-to-end cases)
   cases: [
-    { id: 'c1', title: '冒烟', http: { method: 'GET', url: 'http://127.0.0.1:9/health', expectStatus: 200 }, result: 'pass' },
-    { id: 'c2', title: '单测', shell: { command: 'node --test', expectExit: 0 }, result: 'pass' },
-    { id: 'c3', title: '页面', browser: { url: '/' }, result: 'pass' },
+    { id: 'c1', title: 'Smoke', http: { method: 'GET', url: 'http://127.0.0.1:9/health', expectStatus: 200 }, result: 'pass' },
+    { id: 'c2', title: 'Unit test', shell: { command: 'node --test', expectExit: 0 }, result: 'pass' },
+    { id: 'c3', title: 'Page', browser: { url: '/' }, result: 'pass' },
   ],
   artifacts: [],
   comments: [],
   history: [],
   blocked: null,
-  signoff: { by: '张三', at: Date.now(), note: '验过了', actorKind: 'human', source: 'session' },
+  signoff: { by: 'Zhang San', at: Date.now(), note: 'verified', actorKind: 'human', source: 'session' },
   coding: {
     agent: 'claude-code',
     model: 'deepseek-v4.1-flash',
     branch: 'feat/quality',
     unitTests: { total: 3, passed: 3 },
-    review: { status: 'approved', by: '架构师', note: '可以' },
+    review: { status: 'approved', by: 'Architect', note: 'fine' },
   },
   ...overrides,
 })
 
-test('sanitizeQuality：没跑过是 null，输出只留尾部，ok 只认 true', () => {
+test('sanitizeQuality: never run is null, output keeps only the tail, ok only accepts true', () => {
   assert.equal(sanitizeQuality(null), null)
   assert.equal(sanitizeQuality({ cmd: '   ' }), null)
-  const long = 'x'.repeat(6000) + '尾部标记'
+  const long = 'x'.repeat(6000) + 'tail-marker'
   const quality = sanitizeQuality({ cmd: 'npm run check', exitCode: 1, ok: 'yes', output: long })
-  assert.equal(quality.ok, false, 'ok 只认布尔 true')
+  assert.equal(quality.ok, false, 'ok only accepts boolean true')
   assert.equal(quality.exitCode, 1)
-  assert.ok(quality.output.length <= 4000, `输出应该被截断，实际 ${quality.output.length}`)
-  assert.ok(quality.output.endsWith('尾部标记'), '截断要留尾部，不是开头')
-  assert.equal(sanitizeQuality({ cmd: 'x', exitCode: 'boom' }).exitCode, null, '非数字退出码记为 null')
+  assert.ok(quality.output.length <= 4000, `output should be truncated, actual ${quality.output.length}`)
+  assert.ok(quality.output.endsWith('tail-marker'), 'truncation must keep the tail, not the head')
+  assert.equal(sanitizeQuality({ cmd: 'x', exitCode: 'boom' }).exitCode, null, 'a non-numeric exit code is recorded as null')
 })
 
-test('qualityTargetFor：服务命令优先，项目兜底；没配返回 null；cwd 优先 worktree', () => {
+test('qualityTargetFor: the service command wins, the project is the fallback; unset returns null; cwd prefers the worktree', () => {
   const config = defaultConfig()
   config.projects = [
     project({
@@ -94,28 +94,28 @@ test('qualityTargetFor：服务命令优先，项目兜底；没配返回 null�
   assert.equal(svc1.cwd, '/srv/order')
 
   const svc2 = qualityTargetFor(config, card({ service: 'svc-2' }))
-  assert.equal(svc2.cmd, 'npm run check', '服务没配就用项目的')
+  assert.equal(svc2.cmd, 'npm run check', 'when the service has none, use the project one')
   assert.equal(svc2.source, 'project')
   assert.equal(svc2.cwd, '/srv/pay')
 
   const withWorktree = qualityTargetFor(config, card({ service: 'svc-1', worktree: { path: '/tmp/wt-1' } }))
-  assert.equal(withWorktree.cwd, '/tmp/wt-1', '有 worktree 就检查 worktree，不检查主目录')
+  assert.equal(withWorktree.cwd, '/tmp/wt-1', 'with a worktree, check the worktree, not the main directory')
 
-  // 卡没挂项目，但需求上挂了项目：也要找得到（拆卡时项目常常只写在需求上）
+  // The card has no project but the requirement does: it must still be found (when splitting cards the project is often only on the requirement)
   const inherited = qualityTargetFor(config, card({ project: '', requirementId: 'req-1' }), [{ id: 'req-1', project: 'proj-1' }])
-  assert.equal(inherited.service, 'order-service', '服务只有一个时兜底用它')
+  assert.equal(inherited.service, 'order-service', 'with a single service, use it as the fallback')
 
-  // 谁都没配 = null（不是失败）
+  // Nobody configured it = null (not a failure)
   const empty = defaultConfig()
   empty.projects = [project()]
   assert.equal(qualityTargetFor(empty, card()), null)
 
-  // 超时夹紧
+  // timeout clamping
   const clamped = qualityTargetFor(config, card({ service: 'svc-1', project: 'proj-1' }))
   assert.equal(clamped.timeoutMs, 120000)
 })
 
-test('runQualityCommand：通过 / 失败 / 超时都如实回报，不抛异常', async () => {
+test('runQualityCommand: pass / fail / timeout are all reported honestly without throwing', async () => {
   const okRun = await runQualityCommand({ cmd: runNode("console.log('all good')") })
   assert.equal(okRun.ok, true)
   assert.equal(okRun.exitCode, 0)
@@ -126,15 +126,15 @@ test('runQualityCommand：通过 / 失败 / 超时都如实回报，不抛异常
   assert.equal(badRun.exitCode, 3)
 
   const missing = await runQualityCommand({ cmd: 'definitely-not-a-command-xyz' })
-  assert.equal(missing.ok, false, '命令不存在也是一次不通过，不能假装通过')
+  assert.equal(missing.ok, false, 'a non-existent command is also a failure and must not pretend to pass')
 
   const slow = await runQualityCommand({ cmd: runNode('setTimeout(()=>{},10000)'), timeoutMs: 1200 })
   assert.equal(slow.ok, false)
-  assert.equal(slow.timedOut, true, '超时要标出来，否则「卡住」会被读成「失败」')
+  assert.equal(slow.timedOut, true, 'a timeout must be flagged, otherwise "stuck" is read as "failed"')
   assert.equal(slow.exitCode, null)
 })
 
-test('准出：配了命令而没跑过要拦，跑挂了要拦，跑过且通过才放行', async () => {
+test('exit: a configured command that was never run blocks, a failing run blocks, only a run that passes lets through', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-studio-quality-'))
   const store = new StudioStore(join(dir, 'state.json'), { dbFile: join(dir, 'state.db'), secrets: new SecretStore(join(dir, '.secrets.json')) })
   try {
@@ -149,47 +149,47 @@ test('准出：配了命令而没跑过要拦，跑挂了要拦，跑过且通�
     })
     const before = store.snapshot()
     const gateBefore = taskExitGate(before, before.tasks[0])
-    assert.ok(gateBefore.blockers.some(text => text.includes('还没跑过')), `配了命令没跑过应该拦：${gateBefore.blockers.join('；')}`)
+    assert.ok(gateBefore.blockers.some(text => text.includes('has not been run on this card')), `a configured command that was never run should block: ${gateBefore.blockers.join('; ')}`)
 
-    const passed = await runTaskQuality(store, 't-q1', { by: '开发工程师' })
+    const passed = await runTaskQuality(store, 't-q1', { by: 'Developer' })
     assert.equal(passed.quality.ok, true)
     assert.equal(passed.target.service, 'order-service')
     const afterPass = store.snapshot()
-    assert.equal(afterPass.tasks[0].quality.ok, true, '结果要落库')
-    assert.equal(taskExitGate(afterPass, afterPass.tasks[0]).blockers.length, 0, `通过了就不该再有拦阻：${taskExitGate(afterPass, afterPass.tasks[0]).blockers.join('；')}`)
+    assert.equal(afterPass.tasks[0].quality.ok, true, 'the result must be persisted')
+    assert.equal(taskExitGate(afterPass, afterPass.tasks[0]).blockers.length, 0, `once passed there should be no blockers: ${taskExitGate(afterPass, afterPass.tasks[0]).blockers.join('; ')}`)
 
-    // 换成一条会失败的命令：再跑一次必须拦
+    // Switch to a command that fails: running again must block
     await store.mutate(state => {
       state.config.projects[0].services[0].qualityCmd = runNode("console.log('boom'); process.exit(2)")
     })
-    const failed = await runTaskQuality(store, 't-q1', { by: '开发工程师' })
+    const failed = await runTaskQuality(store, 't-q1', { by: 'Developer' })
     assert.equal(failed.quality.ok, false)
     assert.equal(failed.quality.exitCode, 2)
     const afterFail = store.snapshot()
     const blockers = taskExitGate(afterFail, afterFail.tasks[0]).blockers
-    assert.ok(blockers.some(text => text.includes('项目检查不通过')), `跑挂了要拦：${blockers.join('；')}`)
-    assert.ok(afterFail.tasks[0].history.some(entry => String(entry.note ?? '').includes('项目检查不通过')), '历史里要留痕')
+    assert.ok(blockers.some(text => text.includes('Project check failed')), `a failing run must block: ${blockers.join('; ')}`)
+    assert.ok(afterFail.tasks[0].history.some(entry => String(entry.note ?? '').includes('Project check failed')), 'history must keep a trace')
 
-    // 没配命令：明确报错，不是静默通过
+    // No command configured: report an explicit error, not a silent pass
     await store.mutate(state => { state.config.projects[0].services[0].qualityCmd = '' })
-    await assert.rejects(() => runTaskQuality(store, 't-q1', { by: '开发工程师' }), /还没配项目检查命令/)
+    await assert.rejects(() => runTaskQuality(store, 't-q1', { by: 'Developer' }), /no project check command configured/)
   } finally {
     store.db?.close?.()
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
-test('准出：产品卡/设计卡（没有执行记录）不该被代码检查拦住', () => {
+test('exit: product / design cards (no run record) must not be blocked by the code check', () => {
   const state = {
     tasks: [],
     config: { ...defaultConfig(), projects: [project({ qualityCmd: 'npm run check', services: [{ id: 'svc-1', name: 's', repoPath: '/srv/s', baseBranch: 'main' }] })] },
   }
   const design = card({ coding: null, type: 'design', role: 'architect' })
   const gate = taskExitGate(state, design)
-  assert.ok(!gate.blockers.some(text => text.includes('项目检查')), `没有代码改动的卡不该被拦：${gate.blockers.join('；')}`)
+  assert.ok(!gate.blockers.some(text => text.includes('Project check')), `a card without code changes must not be blocked: ${gate.blockers.join('; ')}`)
 })
 
-test('准出：代码/测试类卡零用例要拦（用例闸门默认开），产品卡不拦', async () => {
+test('exit: a code/test card with zero cases is blocked (the case gate is on by default); product cards are not', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-studio-casegate-'))
   const store = new StudioStore(join(dir, 'state.json'), { dbFile: join(dir, 'state.db'), secrets: new SecretStore(join(dir, '.secrets.json')) })
   try {
@@ -200,17 +200,17 @@ test('准出：代码/测试类卡零用例要拦（用例闸门默认开），�
     })
     const snapshot = store.snapshot()
     const devGate = taskExitGate(snapshot, snapshot.tasks.find(item => item.id === 't-dev'))
-    assert.ok(devGate.blockers.some(text => text.includes('一条测试用例都没有')), `dev 卡零用例应该拦：${devGate.blockers.join('；')}`)
+    assert.ok(devGate.blockers.some(text => text.includes('has no test case at all')), `a dev card with zero cases should be blocked: ${devGate.blockers.join('; ')}`)
 
     const docGate = taskExitGate(snapshot, snapshot.tasks.find(item => item.id === 't-doc'))
-    assert.equal(docGate.blockers.some(text => text.includes('一条测试用例都没有')), false, '产品/需求卡不该被用例闸门拦')
+    assert.equal(docGate.blockers.some(text => text.includes('has no test case at all')), false, 'product / requirement cards must not be blocked by the case gate')
 
-    // 闸门关掉就退回 warning
+    // With the gate off it falls back to a warning
     await store.mutate(state => { state.config.caseGate = { enabled: false } })
     const off = store.snapshot()
     const offGate = taskExitGate(off, off.tasks.find(item => item.id === 't-dev'))
-    assert.equal(offGate.blockers.some(text => text.includes('一条测试用例都没有')), false, '关掉闸门后不应再拦')
-    assert.ok(offGate.warnings.some(text => text.includes('没有测试用例')), '关掉闸门仍要给 warning')
+    assert.equal(offGate.blockers.some(text => text.includes('has no test case at all')), false, 'with the gate off it must not block')
+    assert.ok(offGate.warnings.some(text => text.includes('has no test cases')), 'with the gate off a warning is still given')
   } finally {
     store.db?.close?.()
     rmSync(dir, { recursive: true, force: true })

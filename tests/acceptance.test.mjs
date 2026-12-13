@@ -173,9 +173,9 @@ test('回写功能点：卡上补的清单项也会进需求的 acceptance（重
   assert.equal(appendPointAcceptance(state, { id: 't-3' }, 'x'), false)
 })
 
-test('功能点没验收条件时给一句提醒（准出 warning，不是 blocker）', () => {
+test('a feature point without acceptance criteria gets a reminder (exit warning, not a blocker)', () => {
   const state = { requirements: [{ id: 'req-1', points: [{ id: 'p2', acceptance: [] }, { id: 'p3', acceptance: [{ text: 'A1' }] }] }] }
-  assert.match(pointAcceptanceGap(state, { requirementId: 'req-1', pointId: 'p2' }), /功能点 p2 在需求里还没有验收条件/)
+  assert.match(pointAcceptanceGap(state, { requirementId: 'req-1', pointId: 'p2' }), /Feature point p2 has no acceptance criteria in the requirement yet/)
   assert.equal(pointAcceptanceGap(state, { requirementId: 'req-1', pointId: 'p3' }), '')
   assert.equal(pointAcceptanceGap(state, { requirementId: 'req-1' }), '')
 })

@@ -82,14 +82,14 @@ test('buildDocsConfig：8 种误写形态零回显（BUG-002 A 段，路径白�
   /* 8 条全部来自 p3 验收探针实测：旧实现（key==='apiKey' 精确匹配才遮蔽）在这 6 条上回显原值。
      期望：invalid[].value 一律只给类型标签，响应体里连密钥前缀都找不到。 */
   const cases = [
-    ['weknora 整块是字符串', { weknora: SECRET }, 'weknora', 'not-object', '（字符串）'],
-    ['weknora 整块是数组', { weknora: [SECRET] }, 'weknora', 'not-object', '（数组）'],
-    ['密钥误放在 docs 层', { apiKey: SECRET }, 'docs.apiKey', 'unknown-field', '（字符串）'],
-    ['拼成 api_key', { weknora: { api_key: SECRET } }, 'weknora.api_key', 'unknown-field', '（字符串）'],
-    ['拼成 apikey', { weknora: { apikey: SECRET, knowledgeBaseId: 'kb' } }, 'weknora.apikey', 'unknown-field', '（字符串）'],
-    ['docs 整块是数组', [SECRET], 'docs', 'not-object', '（数组）'],
-    ['正确字段 + 非字符串', { weknora: { apiKey: [SECRET] } }, 'weknora.apiKey', 'not-string', '（数组）'],
-    ['正确字段 + 超长', { weknora: { apiKey: SECRET + 'x'.repeat(300) } }, 'weknora.apiKey', 'too-long', '（字符串）'],
+    ['weknora 整块是字符串', { weknora: SECRET }, 'weknora', 'not-object', '(string)'],
+    ['weknora 整块是数组', { weknora: [SECRET] }, 'weknora', 'not-object', '(array)'],
+    ['密钥误放在 docs 层', { apiKey: SECRET }, 'docs.apiKey', 'unknown-field', '(string)'],
+    ['拼成 api_key', { weknora: { api_key: SECRET } }, 'weknora.api_key', 'unknown-field', '(string)'],
+    ['拼成 apikey', { weknora: { apikey: SECRET, knowledgeBaseId: 'kb' } }, 'weknora.apikey', 'unknown-field', '(string)'],
+    ['docs 整块是数组', [SECRET], 'docs', 'not-object', '(array)'],
+    ['正确字段 + 非字符串', { weknora: { apiKey: [SECRET] } }, 'weknora.apiKey', 'not-string', '(array)'],
+    ['正确字段 + 超长', { weknora: { apiKey: SECRET + 'x'.repeat(300) } }, 'weknora.apiKey', 'too-long', '(string)'],
   ]
   for (const [label, patch, key, reason, value] of cases) {
     let caught
@@ -108,7 +108,7 @@ test('buildDocsConfig：8 种误写形态零回显（BUG-002 A 段，路径白�
   try { buildDocsConfig(BASE, { weknora: { baseUrl: 'x'.repeat(301) } }) } catch (error) { baseUrlError = error }
   assert.ok(baseUrlError instanceof DocsConfigError)
   assert.equal(baseUrlError.invalid[0].reason, 'too-long')
-  assert.equal(baseUrlError.invalid[0].value, '（字符串）', 'weknora.* 任何字段都只给类型标签（契约 §A）')
+  assert.equal(baseUrlError.invalid[0].value, '(string)', 'weknora.* 任何字段都只给类型标签（契约 §A）')
 })
 
 test('buildDocsConfig：provider/perProject 的枚举手误仍带值（保留可用性）+ 非标量只给类型标签', () => {
@@ -125,11 +125,11 @@ test('buildDocsConfig：provider/perProject 的枚举手误仍带值（保留可
 
   /* 白名单以外的形状（非标量、形状错）一律标签。 */
   const shapes = [
-    [{ provider: { apiKey: SECRET } }, 'provider', '（对象）'],
-    [{ provider: [SECRET] }, 'provider', '（数组）'],
-    [{ perProject: [SECRET] }, 'perProject', '（数组）'],
-    [{ perProject: null }, 'perProject', '（null）'],
-    [{ provider: SECRET + 'x'.repeat(250) }, 'provider', '（字符串）'],
+    [{ provider: { apiKey: SECRET } }, 'provider', '(object)'],
+    [{ provider: [SECRET] }, 'provider', '(array)'],
+    [{ perProject: [SECRET] }, 'perProject', '(array)'],
+    [{ perProject: null }, 'perProject', '(null)'],
+    [{ provider: SECRET + 'x'.repeat(250) }, 'provider', '(string)'],
   ]
   for (const [patch, key, value] of shapes) {
     let caught
@@ -143,7 +143,7 @@ test('buildDocsConfig：provider/perProject 的枚举手误仍带值（保留可
   let missingError
   try { buildDocsConfig(BASE, { foo: undefined }) } catch (error) { missingError = error }
   assert.equal(missingError.invalid[0].key, 'docs.foo')
-  assert.equal(missingError.invalid[0].value, '（缺失）', 'undefined 值给「缺失」，不是 null')
+  assert.equal(missingError.invalid[0].value, '(missing)', 'undefined 值给「缺失」，不是 null')
 })
 
 test('buildDocsConfig：保存后全部 weknora-ish 生效范围都要配齐（Q6 裁定 A）', () => {
@@ -249,7 +249,7 @@ test('真 HTTP AC1-6a：全局 weknora 但连接没配全 → 400 not_ready + mi
   assert.equal(res.body.code, 'docs_config_not_ready')
   assert.deepEqual(res.body.missing, ['baseUrl', 'apiKey', 'knowledgeBaseId'])
   assert.deepEqual(res.body.scopes, ['global'])
-  assert.match(res.body.error, /WeKnora 出口没配全/)
+  assert.match(res.body.error, /WeKnora sink is not fully configured/)
   assert.deepEqual(await readDocs(), before, '400 之后一项都不许落库')
 })
 
@@ -325,7 +325,7 @@ test('真 HTTP AC1-5b：400 响应体不回显 apiKey（连前缀都不许）', 
   const body = JSON.parse(text)
   assert.equal(body.code, 'docs_config_invalid')
   assert.equal(body.invalid[0].key, 'weknora.apiKey')
-  assert.equal(body.invalid[0].value, '（字符串）', 'weknora.* 只给类型标签（契约 §A）')
+  assert.equal(body.invalid[0].value, '(string)', 'weknora.* 只给类型标签（契约 §A）')
   assert.ok(!text.includes('sk-'), '400 响应原文不许出现密钥前缀：' + text.slice(0, 300))
   assert.ok(!text.includes('xxxx'), '连密钥片段都不许出现：' + text.slice(0, 300))
 })

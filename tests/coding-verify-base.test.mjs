@@ -1,5 +1,5 @@
-// 代码事实核对：基线解析不到时**不许断言「一个文件都没改」**（真机误报，REQ-001 2026-11-26）。
-// 用真 git 仓库跑：worktree.base 为空时按 merge-base 找 master/main，找不到就 skipped。
+// Code fact check: when the baseline cannot be resolved, it must NOT assert "no file was changed" (real-machine false alarm, REQ-001 2026-11-26).
+// Runs on a real git repo: with an empty worktree.base, look for master/main via merge-base; skipped if none is found.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -12,7 +12,7 @@ import { verifyCodingRecord } from '../src/host/executor.js'
 const hasGit = (() => {
   try { execFileSync('git', ['--version'], { stdio: 'ignore' }); return true } catch { return false }
 })()
-const skip = hasGit ? false : '本机没有 git'
+const skip = hasGit ? false : 'git is not installed on this machine'
 
 const makeRepo = (branch, files) => {
   const dir = mkdtempSync(join(tmpdir(), 'studio-verify-'))
@@ -26,7 +26,7 @@ const makeRepo = (branch, files) => {
   return { dir, git }
 }
 
-test('worktree.base 为空时按 merge-base 找到 master，不再误报「文件没改」', { skip }, async () => {
+test('empty worktree.base finds master via merge-base, no more false "file not changed"', { skip }, async () => {
   const { dir, git } = makeRepo('master', [['a.txt', 'one\n']])
   try {
     git('checkout', '-q', '-b', 'task/x')
@@ -41,15 +41,15 @@ test('worktree.base 为空时按 merge-base 找到 master，不再误报「文�
     }
     const out = await verifyCodingRecord({ config: {} }, task)
     assert.equal(out.ok, true, JSON.stringify(out))
-    assert.equal(out.baseUsed, 'master', '要退到实际存在的 master')
-    assert.deepEqual(out.missingFiles, [], 'b.txt 确实改过，不能报缺失')
+    assert.equal(out.baseUsed, 'master', 'must fall back to the master that actually exists')
+    assert.deepEqual(out.missingFiles, [], 'b.txt was really changed, must not be reported missing')
     assert.equal(out.fileCount.actual, 1)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
-test('基线彻底解析不到时返回 skipped，而不是「文件没改」', { skip }, async () => {
+test('completely unresolvable baseline returns skipped, not "file not changed"', { skip }, async () => {
   const { dir } = makeRepo('lonely', [['a.txt', 'one\n']])
   try {
     const task = {
@@ -59,14 +59,14 @@ test('基线彻底解析不到时返回 skipped，而不是「文件没改」', 
     }
     const out = await verifyCodingRecord({ config: {} }, task)
     assert.equal(out.ok, false)
-    assert.match(String(out.skipped ?? ''), /基线分支解析不到/)
-    assert.equal(out.missingFiles, undefined, 'skipped 时不该再声称文件缺失')
+    assert.match(String(out.skipped ?? ''), /Cannot resolve the baseline branch/)
+    assert.equal(out.missingFiles, undefined, 'when skipped, must not claim files are missing')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
-test('提交已经并进基线（master==HEAD）时，改用「记录里的提交本身」当证据', { skip }, async () => {
+test('when the commit is already merged into the baseline (master==HEAD), use "the recorded commit itself" as evidence', { skip }, async () => {
   const { dir, git } = makeRepo('master', [['a.txt', 'one\n']])
   try {
     git('checkout', '-q', '-b', 'task/y')
@@ -74,7 +74,7 @@ test('提交已经并进基线（master==HEAD）时，改用「记录里的提�
     git('add', '-A')
     git('commit', '-q', '-m', 'feat')
     const sha = git('rev-parse', '--short', 'HEAD').trim()
-    // 研发把这条提交并进了 master：master 直接指向它（真实操作：merge --ff-only）
+    // The developer merged this commit into master: master points straight at it (real operation: merge --ff-only)
     git('checkout', '-q', 'master')
     git('merge', '-q', '--ff-only', 'task/y')
     git('checkout', '-q', 'task/y')
@@ -85,7 +85,7 @@ test('提交已经并进基线（master==HEAD）时，改用「记录里的提�
     }
     const out = await verifyCodingRecord({ config: {} }, task)
     assert.equal(out.ok, true, JSON.stringify(out))
-    assert.match(String(out.baseUsed ?? ''), /^commit:/, '要标明是按提交本身算的')
+    assert.match(String(out.baseUsed ?? ''), /^commit:/, 'must show it was computed from the commit itself')
     assert.deepEqual(out.missingFiles, [])
   } finally {
     rmSync(dir, { recursive: true, force: true })

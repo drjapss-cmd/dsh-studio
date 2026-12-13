@@ -1,4 +1,4 @@
-// 第四轮体检：/state 体积（历史）、署名、公开页深色。
+// Round-4 audit: /state size (history), attribution, public pages in dark mode.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -7,22 +7,22 @@ import { INTAKE_HTML, MINE_HTML, STATUS_HTML } from '../src/host/intake-pages.js
 
 const source = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
 
-test('/state 只下发最近 12 条历史 + 总数；全文走 /task/parts', () => {
+test('/state only sends the latest 12 history entries + the total; the full text goes through /task/parts', () => {
   const index = source('index.js')
-  assert.match(index, /history: \(history \?\? \[\]\)\.slice\(-12\)/, '轮询只带最近 12 条')
-  assert.match(index, /historyTotal:/, '总数单独给（否则抽屉显示 12 却写着 12）')
+  assert.match(index, /history: \(history \?\? \[\]\)\.slice\(-12\)/, 'Polling carries only the latest 12')
+  assert.match(index, /historyTotal:/, 'The total is given separately (otherwise the drawer shows 12 out of 12)')
   const route = source('src/host/routes/tasks.js')
-  assert.match(route, /history: task\.history \?\? \[\]/, '/task/parts 要给全文历史')
+  assert.match(route, /history: task\.history \?\? \[\]/, '/task/parts must give the full history')
 })
 
-test('抽屉：历史按需加载全文，标题用总数', () => {
+test('drawer: history loads the full text on demand, the title uses the total', () => {
   const drawer = source('web/src/studio/drawer.js')
-  assert.match(drawer, /const loadFullHistory = async/, '要有加载全部的动作')
+  assert.match(drawer, /const loadFullHistory = async/, 'There must be a load-all action')
   assert.match(drawer, /'data-history-load-all': ''/)
-  assert.match(drawer, /`状态历史（\$\{total\}）`/)
+  assert.match(drawer, /`Status history \(\$\{total\}\)`/)
 })
 
-test('「谁点的」一律署当前登录人，前端没有写死的 by: 人', () => {
+test('"Who clicked" is always the current signed-in user; the frontend has no hard-coded by: <person>', () => {
   const files = [
     'client.src.js', 'web/src/studio/drawer.js', 'web/src/studio/pages/cases.js',
     'web/src/studio/pages/releases.js', 'web/src/studio/pages/insights.js',
@@ -32,16 +32,16 @@ test('「谁点的」一律署当前登录人，前端没有写死的 by: 人', 
     const text = source(file)
     const offenders = text.split(/\r?\n/)
       .map((line, index) => ({ line, no: index + 1 }))
-      .filter(item => /by:\s*'人'/.test(item.line) && !item.line.includes('currentUser'))
-    assert.deepEqual(offenders.map(item => file + ':' + item.no), [], '这些地方还在写死 by: 人')
+      .filter(item => /by:\s*'(人|Human|Person)'/.test(item.line) && !item.line.includes('currentUser'))
+    assert.deepEqual(offenders.map(item => file + ':' + item.no), [], 'These places still hard-code by: <person>')
   }
 })
 
-test('公开提单/查询页支持深色（prefers-color-scheme），不再硬编码白底', () => {
+test('public intake / lookup pages support dark mode (prefers-color-scheme) and no longer hard-code a white background', () => {
   for (const [name, html] of [['INTAKE_HTML', INTAKE_HTML], ['STATUS_HTML', STATUS_HTML], ['MINE_HTML', MINE_HTML]]) {
-    assert.ok(html.includes('prefers-color-scheme:dark'), name + ' 要有深色媒体查询')
-    assert.ok(!/background:#fff/.test(html), name + ' 不该再硬编码白底')
-    assert.ok(html.includes('color-scheme:light dark'), name + ' 要声明 color-scheme（表单控件跟着系统走）')
-    assert.ok(!html.includes('${PAGE_STYLE}'), name + ' 模板串要真的插值')
+    assert.ok(html.includes('prefers-color-scheme:dark'), name + ' must have a dark media query')
+    assert.ok(!/background:#fff/.test(html), name + ' must not hard-code a white background')
+    assert.ok(html.includes('color-scheme:light dark'), name + ' must declare color-scheme (form controls follow the system)')
+    assert.ok(!html.includes('${PAGE_STYLE}'), name + ' template string must really interpolate')
   }
 })

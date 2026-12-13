@@ -89,7 +89,7 @@ test('buildDiffView：逐文件 patch + 总数 + 被省略的文件', () => {
   assert.equal(view.files[1].change, 'deleted')
   assert.equal(view.files[1].patch, '', 'numstat 里有、patch 里没有的文件不编造内容')
   assert.equal(view.truncated, true)
-  assert.equal(diffSummaryLine(view), '4 个文件 +17 −10（已截断）')
+  assert.equal(diffSummaryLine(view), '4 files +17 −10 (truncated)')
   const full = buildDiffView({ numstat: NUMSTAT, patch: PATCH, nameStatus: 'M\tsrc/a.js\nA\tsrc/new.js\n', limits: { files: 4 } })
   assert.equal(full.omitted, 0)
   assert.equal(full.files.find(item => item.path === 'src/new.js').change, 'added')
@@ -134,13 +134,13 @@ test('collectCodingFromWorktree：研发没登记时从 git 补一条，并留�
   const out = await collectCodingFromWorktree(store, 't-1', { git, commentTask: async (s, id, body) => { comments.push(body) } })
   assert.deepEqual(out, { branch: 'task/DEV-001', base: 'main', commits: 2, files: 1 })
   const coding = state.tasks[0].coding
-  assert.equal(coding.agent, 'git 自动采集（研发没登记执行记录）')
+  assert.equal(coding.agent, 'Auto-collected from git (the developer did not register a run record)')
   assert.equal(coding.branch, 'task/DEV-001')
   assert.equal(coding.commits.length, 2)
   assert.equal(coding.files[0].path, 'src/a.js')
   assert.equal(coding.files[0].additions, 5)
-  assert.match(comments[0], /平台从 git 自动采集/)
-  assert.match(state.tasks[0].history.at(-1).note, /自动采集/)
+  assert.match(comments[0], /Platform auto-collected the run record from git/)
+  assert.match(state.tasks[0].history.at(-1).note, /auto-collected/)
 })
 
 test('collectCodingFromWorktree：研发自己登记过就不覆盖（只补空字段）', async () => {
@@ -191,10 +191,10 @@ test('publishNoteMentions：forceComment 时通过结论（没有评审关键词
     commentTask: async (store, id, body, by) => { comments.push({ body, by }) },
     dispatcher: {},
     parseMentions,
-  }, { taskId: 't-1', note: 'LGTM，可以进测试', by: '架构师', label: '代码评审', verdict: '通过', forceComment: true })
+  }, { taskId: 't-1', note: 'LGTM, ready for test', by: 'Architect', label: 'Code review', verdict: 'Approved', forceComment: true })
   assert.equal(out.commented, true)
   assert.equal(comments.length, 1)
-  assert.match(comments[0].body, /代码评审 · 通过（架构师）/)
+  assert.match(comments[0].body, /Code review · Approved \(Architect\)/)
   assert.match(comments[0].body, /LGTM/)
 })
 
@@ -205,10 +205,10 @@ test('publishNoteMentions：forceComment 且没写意见时，只留结论不留
     commentTask: async (store, id, body) => { comments.push(body) },
     dispatcher: {},
     parseMentions,
-  }, { taskId: 't-1', note: '   ', by: '架构师', label: '代码评审', verdict: '要求修改', forceComment: true })
+  }, { taskId: 't-1', note: '   ', by: 'Architect', label: 'Code review', verdict: 'Changes requested', forceComment: true })
   assert.equal(comments.length, 1)
-  assert.match(comments[0], /要求修改/)
-  assert.match(comments[0], /没有填写评审意见/)
+  assert.match(comments[0], /Changes requested/)
+  assert.match(comments[0], /No review comments were provided/)
 })
 
 test('studio_task_coding action=review：评审结论会自动补成卡上的评论（agent 走工具这条路）', async () => {
@@ -242,15 +242,15 @@ test('studio_task_coding action=review：评审结论会自动补成卡上的评
     assert.ok(tool !== undefined)
     const line = await tool.execute({
       id: 't-review-1', action: 'review', reviewStatus: 'approved',
-      reviewNote: '实现没问题，可以进测试', by: '架构师',
+      reviewNote: 'Implementation looks fine, ready for test', by: 'Architect',
     }, {})
-    assert.match(String(line), /评审通过/)
+    assert.match(String(line), /review approved/)
     const card = store.snapshot().tasks.find(item => item.id === 't-review-1')
     assert.equal(card.coding.review.status, 'approved')
-    const comment = card.comments.find(item => String(item.body).includes('代码评审'))
+    const comment = card.comments.find(item => String(item.body).includes('Code review'))
     assert.ok(comment !== undefined, '评审结论必须出现在讨论里（以前只在 coding.review.note）')
-    assert.match(comment.body, /代码评审 · 通过（架构师）/)
-    assert.match(comment.body, /实现没问题/)
+    assert.match(comment.body, /Code review · Approved \(Architect\)/)
+    assert.match(comment.body, /Implementation looks fine/)
   } finally {
     store.db?.close?.()
     rmSync(dir, { recursive: true, force: true })
@@ -353,7 +353,7 @@ test('POST /task/diff：没配代码目录 / 不是 git 仓库时返回原因，
     await handleCodingRoute({ method: 'POST', route: '/task/diff', req: {}, res: {}, store, url: new URL('http://local/studio-api/task/diff') })
     assert.equal(captured.status, 200)
     assert.equal(captured.payload.ok, true, '读不到仓库是「已知的空」，不是请求失败（面板才能画成空态而不是报错）')
-    assert.match(String(captured.payload.skipped), /代码目录/)
+    assert.match(String(captured.payload.skipped), /no code directory configured/)
   } finally {
     store.db?.close?.()
     rmSync(dir, { recursive: true, force: true })
@@ -384,11 +384,11 @@ test('POST /task/file：读工作树里的文件全文；越界与缺失都如�
     assert.equal(ok.payload.truncated, false)
     const escape = await call({ id: 't-diff-1', path: '../../outside.txt' })
     assert.equal(escape.payload.ok, true, '越界是「已知拒绝」，不是请求失败')
-    assert.match(String(escape.payload.skipped), /仓库目录/)
+    assert.match(String(escape.payload.skipped), /inside the repository directory/)
     const missing = await call({ id: 't-diff-1', path: 'nope.js' })
-    assert.match(String(missing.payload.skipped), /不在工作区/)
+    assert.match(String(missing.payload.skipped), /not in the workspace/)
     const empty = await call({ id: 't-diff-1', path: '' })
-    assert.match(String(empty.payload.skipped), /没给文件路径/)
+    assert.match(String(empty.payload.skipped), /No file path/)
   } finally {
     store.db?.close?.()
     rmSync(dir, { recursive: true, force: true })
@@ -414,7 +414,7 @@ test('POST /task/file：符号链接指到仓库外也拒绝（字面路径在�
       getDispatcher: () => undefined,
     })
     await handleCodingRoute({ method: 'POST', route: '/task/file', req: {}, res: {}, store, url: new URL('http://local/studio-api/task/file') })
-    assert.match(String(captured.payload.skipped), /仓库目录/)
+    assert.match(String(captured.payload.skipped), /inside the repository directory/)
     assert.equal(captured.payload.content, undefined, '软链指向的内容不能被读出')
   } finally {
     store.db?.close?.()
@@ -443,15 +443,15 @@ test('POST /task/diff：commit 只看某一次提交；坏 sha 如实拒绝', as
     }
     const one = await call({ id: 't-diff-1', commit: head.slice(0, 7) })
     assert.equal(one.payload.ok, true, one.payload.skipped ?? '')
-    assert.equal(String(one.payload.rangeLabel).startsWith('提交 '), true)
+    assert.equal(String(one.payload.rangeLabel).startsWith('Commit '), true)
     assert.equal(one.payload.commit, head, '短 sha 要归一成长 sha')
     assert.equal(one.payload.files.length, 2, '这一次提交改了 a.js + b.js')
     assert.equal(Array.isArray(one.payload.commits), true)
     assert.equal(one.payload.commits.length, 1, 'base..HEAD 只有一次提交')
     const bad = await call({ id: 't-diff-1', commit: 'deadbeef' })
-    assert.match(String(bad.payload.skipped), /找不到提交/)
+    assert.match(String(bad.payload.skipped), /not found/)
     const weird = await call({ id: 't-diff-1', commit: 'not-a-sha' })
-    assert.match(String(weird.payload.skipped), /提交号不合法/)
+    assert.match(String(weird.payload.skipped), /Invalid commit id/)
   } finally {
     store.db?.close?.()
     rmSync(dir, { recursive: true, force: true })

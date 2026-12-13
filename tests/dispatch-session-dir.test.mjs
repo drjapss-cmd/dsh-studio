@@ -1,8 +1,8 @@
-// 派单会话落在哪个目录 —— 走真实的 Dispatcher.ensureSession，只把宿主的 agents /
-// workspaceRegistry 换成桩：断言「会话 cwd」「注册的工作区名」「有没有挂进工作区名单」。
+// Which directory a dispatch session lands in — goes through the real Dispatcher.ensureSession and only replaces the host's agents /
+// workspaceRegistry with stubs: asserts the session cwd, the registered workspace name and whether it was attached to the workspace member list.
 //
-// 这条链决定派单会话出现在 DSH 侧栏的哪个工作区里：跑对目录只解决一半，
-// 另一半是 workspace.attachSession()（宿主的成员资格是显式名单，只 bootstrap 一次）。
+// This chain decides which workspace in the DSH sidebar a dispatch session appears in: running in the right directory solves only half,
+// the other half is workspace.attachSession() (the host's membership is an explicit list that is bootstrapped only once).
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -11,7 +11,7 @@ import test from 'node:test'
 
 import { Dispatcher, configureDispatcher } from '../src/host/dispatcher.js'
 
-const EXPERT = { id: 'dev', name: '研发', role: 'dev', model: 'acme/flash' }
+const EXPERT = { id: 'dev', name: 'Developer', role: 'dev', model: 'acme/flash' }
 
 function harness({ config, worktree, attachFails = 0 }) {
   const calls = { workspaces: [], created: [], attached: [] }
@@ -30,7 +30,7 @@ function harness({ config, worktree, attachFails = 0 }) {
       if (already < attachFails) {
         failures.set(sessionId, already + 1)
         calls.attached.push({ dir, sessionId, ok: false })
-        throw new Error('会话头还没落盘')
+        throw new Error('session header not on disk yet')
       }
       calls.attached.push({ dir, sessionId, ok: true })
     },
@@ -62,87 +62,87 @@ async function tempDir(t) {
   return dir
 }
 
-test('项目配了代码目录：会话 cwd 是仓库、工作区叫项目名、会话挂进这个工作区', async t => {
+test('project has a code directory: the session cwd is the repo, the workspace is named after the project and the session is attached to it', async t => {
   const repo = await tempDir(t)
   const scratch = join(repo, 'scratch')
   const { dispatcher, calls } = harness({
     config: {
       agents: { workspaceDir: scratch, isolation: 'none', agentPreset: 'standard' },
-      projects: [{ id: 'p1', name: '订单中心', repoPath: repo }],
+      projects: [{ id: 'p1', name: 'Order Center', repoPath: repo }],
     },
   })
   const task = { id: 't-1', code: 'DEV-001', project: 'p1' }
   await dispatcher.ensureSession('studio-t-1-dev', task, EXPERT, dispatcher.config().agents)
   assert.equal(calls.created.length, 1)
-  assert.equal(calls.created[0].meta.cwd, repo, '会话要跑在项目仓库里，否则侧栏里只能落「未分组」')
-  assert.deepEqual(calls.workspaces, [{ dir: repo, title: '订单中心' }])
-  assert.deepEqual(calls.attached, [{ dir: repo, sessionId: 'studio-t-1-dev', ok: true }], '注册了目录还不够，会话要在工作区名单里')
+  assert.equal(calls.created[0].meta.cwd, repo, 'the session must run inside the project repo, otherwise the sidebar can only show it as "Ungrouped"')
+  assert.deepEqual(calls.workspaces, [{ dir: repo, title: 'Order Center' }])
+  assert.deepEqual(calls.attached, [{ dir: repo, sessionId: 'studio-t-1-dev', ok: true }], 'registering the directory is not enough, the session must be on the workspace list')
 })
 
-test('项目代码目录不存在：不把空目录造出来当仓库，退回兜底目录', async t => {
+test('project code directory missing: do not create an empty directory as a repo, fall back to the fallback directory', async t => {
   const root = await tempDir(t)
   const missing = join(root, 'repo-that-does-not-exist')
   const scratch = join(root, 'scratch')
   const { dispatcher, calls } = harness({
     config: {
       agents: { workspaceDir: scratch, isolation: 'none' },
-      projects: [{ id: 'p1', name: '订单中心', repoPath: missing }],
+      projects: [{ id: 'p1', name: 'Order Center', repoPath: missing }],
     },
   })
   await dispatcher.ensureSession('studio-t-2-dev', { id: 't-2', code: 'DEV-002', project: 'p1' }, EXPERT, dispatcher.config().agents)
   assert.equal(calls.created[0].meta.cwd, scratch)
-  assert.deepEqual(calls.workspaces, [{ dir: scratch, title: 'Studio 工作区' }])
+  assert.deepEqual(calls.workspaces, [{ dir: scratch, title: 'Studio workspace' }])
   assert.deepEqual(calls.attached, [{ dir: scratch, sessionId: 'studio-t-2-dev', ok: true }])
-  assert.ok(dispatcher.log.some(entry => entry.line.includes('项目代码目录不存在')), '要留一行日志说明为什么退了')
+  assert.ok(dispatcher.log.some(entry => entry.line.includes('Project code directory does not exist')), 'a log line must explain why it fell back')
 })
 
-test('worktree 已建好：会话跑在 worktree 里，工作区名带项目与卡号', async t => {
+test('worktree ready: the session runs inside the worktree and the workspace name carries the project and card number', async t => {
   const repo = await tempDir(t)
   const worktree = join(repo, '.agents', 'worktrees', 'DEV-001-t1')
   const { dispatcher, calls } = harness({
     config: {
       agents: { workspaceDir: join(repo, 'scratch'), isolation: 'worktree' },
-      projects: [{ id: 'p1', name: '订单中心', repoPath: repo }],
+      projects: [{ id: 'p1', name: 'Order Center', repoPath: repo }],
     },
     worktree: { path: worktree, branch: 'task/DEV-001-t1', repo },
   })
   await dispatcher.ensureSession('studio-t-3-dev', { id: 't-3', code: 'DEV-001', project: 'p1' }, EXPERT, dispatcher.config().agents)
   assert.equal(calls.created[0].meta.cwd, worktree)
-  assert.deepEqual(calls.workspaces, [{ dir: worktree, title: '订单中心 · DEV-001' }])
+  assert.deepEqual(calls.workspaces, [{ dir: worktree, title: 'Order Center · DEV-001' }])
   assert.deepEqual(calls.attached, [{ dir: worktree, sessionId: 'studio-t-3-dev', ok: true }])
 })
 
-test('卡没挂项目：退回兜底目录，工作区名固定（不因先派哪张卡而定名）', async t => {
+test('card without a project: fall back to the fallback directory with a fixed workspace name (not named after whichever card was dispatched first)', async t => {
   const scratch = await tempDir(t)
   const { dispatcher, calls } = harness({
     config: { agents: { workspaceDir: scratch, isolation: 'none' }, projects: [] },
   })
   await dispatcher.ensureSession('studio-t-4-dev', { id: 't-4', code: 'DEV-004' }, EXPERT, dispatcher.config().agents)
   assert.equal(calls.created[0].meta.cwd, scratch)
-  assert.deepEqual(calls.workspaces, [{ dir: scratch, title: 'Studio 工作区' }])
+  assert.deepEqual(calls.workspaces, [{ dir: scratch, title: 'Studio workspace' }])
   assert.deepEqual(calls.attached, [{ dir: scratch, sessionId: 'studio-t-4-dev', ok: true }])
 })
 
-test('会话头还没落盘：重试后挂上去；一直失败只记日志、派单照常', async t => {
+test('session header not on disk yet: attach after retrying; if it keeps failing only log it and dispatch proceeds as usual', async t => {
   const scratch = await tempDir(t)
   const flaky = harness({
     config: { agents: { workspaceDir: scratch, isolation: 'none' }, projects: [] },
     attachFails: 2,
   })
   await flaky.dispatcher.ensureSession('studio-t-5-dev', { id: 't-5', code: 'DEV-005' }, EXPERT, flaky.dispatcher.config().agents)
-  assert.deepEqual(flaky.calls.attached.map(item => item.ok), [false, false, true], '前两次读不到会话头，第三次成功')
+  assert.deepEqual(flaky.calls.attached.map(item => item.ok), [false, false, true], 'the first two reads cannot find the session header, the third succeeds')
 
   const broken = harness({
     config: { agents: { workspaceDir: scratch, isolation: 'none' }, projects: [] },
     attachFails: 99,
   })
   const agent = await broken.dispatcher.ensureSession('studio-t-6-dev', { id: 't-6', code: 'DEV-006' }, EXPERT, broken.dispatcher.config().agents)
-  assert.equal(broken.calls.created.length, 1, '挂不上工作区不影响会话建出来')
+  assert.equal(broken.calls.created.length, 1, 'failing to attach to a workspace does not stop the session being created')
   assert.ok(agent !== undefined)
-  assert.ok(broken.dispatcher.log.some(entry => entry.line.includes('未分组')), '要留一行日志说明侧栏里还会是「未分组」')
+  assert.ok(broken.dispatcher.log.some(entry => entry.line.includes('Ungrouped')), 'a log line must say the sidebar will still show "Ungrouped"')
 })
 
-test('启动自愈：老会话的 cwd 已在工作区里、却不在名单上 → 补挂（只动 studio- 会话）', async () => {
+test('startup self-heal: the cwd of the old session is already in a workspace but not on its list → attach it (only studio- sessions are touched)', async () => {
   const calls = []
   const registry = {
     list: () => [
@@ -170,7 +170,7 @@ test('启动自愈：老会话的 cwd 已在工作区里、却不在名单上 �
   assert.deepEqual(calls, [['w-scratch', 'studio-t-1-dev'], ['w-scratch', 'studio-t-2-dev']])
 })
 
-test('启动自愈：宿主没给 sessionPersistence / 没给工作区列表时不炸', async () => {
+test('startup self-heal: no blow-up when the host gives no sessionPersistence / no workspace list', async () => {
   const store = { snapshot: () => ({ config: {}, tasks: [], requirements: [] }), mutate: async fn => fn({}) }
   const bare = new Dispatcher({ agents: { get: () => undefined }, get: () => undefined }, store)
   assert.equal(await bare.healWorkspaceMembership(), 0)
@@ -181,39 +181,39 @@ test('启动自愈：宿主没给 sessionPersistence / 没给工作区列表时�
     get: () => ({ list: () => [] }),
   }, store)
   assert.equal(await throwing.healWorkspaceMembership(), 0)
-  assert.ok(throwing.log.some(entry => entry.line.includes('读工作区列表失败')))
+  assert.ok(throwing.log.some(entry => entry.line.includes('Failed to read the workspace list')))
 })
 
-// 2026-11-26 真机：会话按创建时的 cwd 归组，卡换了派单目录再 attach 会同时留在两个工作区；
-// 宿主启动校验直接失败（workspaceRegistry 起不来 → /studio-api 全挂，.218 两次）。
+// 2026-11-26 real machine: sessions are grouped by their cwd at creation, so after a card changed dispatch directory and attached again it stayed in two workspaces;
+// the host startup validation failed outright (workspaceRegistry would not start → /studio-api all down, twice on .218).
 
-test('joinWorkspace：先把会话从旧工作区摘掉再挂新的', async () => {
+test('joinWorkspace: detach the session from the old workspace first, then attach it to the new one', async () => {
   const attached = []
   const detached = []
   const oldWs = {
-    id: 'ws-old', title: '旧工作区', sessionIds: ['studio-t-9-dev'],
+    id: 'ws-old', title: 'Old workspace', sessionIds: ['studio-t-9-dev'],
     attachSession: async () => {},
     detachSession: async id => { detached.push(id); oldWs.sessionIds = oldWs.sessionIds.filter(x => x !== id) },
   }
-  const newWs = { id: 'ws-new', title: '新工作区', sessionIds: [], attachSession: async id => { attached.push(id) } }
+  const newWs = { id: 'ws-new', title: 'New workspace', sessionIds: [], attachSession: async id => { attached.push(id) } }
   const ctx = { workspaceRegistry: { list: () => [oldWs, newWs], resolveByPath: async () => newWs }, get: () => undefined }
   const store = { snapshot: () => ({ config: { agents: {} }, tasks: [], requirements: [] }), mutate: async fn => fn({}) }
   const dispatcher = new Dispatcher(ctx, store)
   const ok = await dispatcher.joinWorkspace({ workspace: newWs, dir: '/tmp/x', sessionId: 'studio-t-9-dev' })
   assert.equal(ok, true)
-  assert.deepEqual(detached, ['studio-t-9-dev'], '旧工作区的登记要先摘掉')
-  assert.deepEqual(attached, ['studio-t-9-dev'], '再挂到新工作区')
+  assert.deepEqual(detached, ['studio-t-9-dev'], 'the old workspace registration must be removed first')
+  assert.deepEqual(attached, ['studio-t-9-dev'], 'then attach to the new workspace')
   assert.deepEqual(oldWs.sessionIds, [])
 })
 
-test('joinWorkspace：只在新工作区里时不乱摘', async () => {
+test('joinWorkspace: do not detach when it is already only in the new workspace', async () => {
   const attached = []
   const detached = []
-  const only = { id: 'ws-1', title: '唯一', sessionIds: ['studio-t-9-dev'], attachSession: async id => { attached.push(id) }, detachSession: async id => { detached.push(id) } }
+  const only = { id: 'ws-1', title: 'Only', sessionIds: ['studio-t-9-dev'], attachSession: async id => { attached.push(id) }, detachSession: async id => { detached.push(id) } }
   const ctx = { workspaceRegistry: { list: () => [only], resolveByPath: async () => only }, get: () => undefined }
   const store = { snapshot: () => ({ config: { agents: {} }, tasks: [], requirements: [] }), mutate: async fn => fn({}) }
   const dispatcher = new Dispatcher(ctx, store)
   await dispatcher.joinWorkspace({ workspace: only, dir: '/tmp/x', sessionId: 'studio-t-9-dev' })
-  assert.deepEqual(detached, [], '目标就是它自己，不该摘')
+  assert.deepEqual(detached, [], 'the target is itself, it must not detach')
   assert.deepEqual(attached, ['studio-t-9-dev'])
 })

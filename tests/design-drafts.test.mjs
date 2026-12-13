@@ -9,11 +9,11 @@ import { buildExpertPrompt, configureDispatcher } from '../src/host/dispatcher.j
 const config = (extra = {}) => ({ design: { enabled: true, columns: ['dev'] }, experts: [], ...extra })
 const card = design => ({ id: 't-1', code: 'DEV-001', title: 'x', comments: [], cases: [], design })
 
-test('形状：老数据只有 link 时当成唯一一稿，自动定案（否则升级后所有卡都被卡住）', () => {
+test('shape: legacy data with only a link is treated as the single draft and auto-finalized (otherwise every card is stuck after upgrade)', () => {
   const design = sanitizeDesign({ link: 'https://figma.com/file/abc', status: 'approved' })
   assert.equal(design.drafts.length, 1)
   assert.equal(design.drafts[0].id, 'd1')
-  assert.equal(design.drafts[0].name, '原稿')
+  assert.equal(design.drafts[0].name, 'Original draft')
   assert.equal(design.chosenId, 'd1', '只有一稿时不用再点一次「选为定案」')
   assert.equal(design.link, 'https://figma.com/file/abc', '老字段保留，别让老地方读不到')
 })
@@ -21,8 +21,8 @@ test('形状：老数据只有 link 时当成唯一一稿，自动定案（否�
 test('形状：多稿不定案就是没定案；chosenId 指向不存在的稿要清掉', () => {
   const design = sanitizeDesign({
     drafts: [
-      { id: 'a', name: '方案 A', link: 'https://x/a' },
-      { id: 'b', name: '方案 B', link: 'https://x/b' },
+      { id: 'a', name: 'Option A', link: 'https://x/a' },
+      { id: 'b', name: 'Option B', link: 'https://x/b' },
     ],
     status: 'approved',
   })
@@ -56,15 +56,15 @@ test('形状：人把稿清空成 [] 就是清空，不许被老 link 复活', (
   assert.equal(design.chosenId, '')
 })
 
-test('闸门：评审通过但没定案 → 拦；定案了才放行', () => {
+test('gate: review passed but not finalized -> blocked; only passes once finalized', () => {
   const twoDraftApproved = sanitizeDesign({
-    drafts: [{ id: 'a', name: '方案 A', link: 'https://x/a' }, { id: 'b', name: '方案 B', link: 'https://x/b' }],
+    drafts: [{ id: 'a', name: 'Option A', link: 'https://x/a' }, { id: 'b', name: 'Option B', link: 'https://x/b' }],
     status: 'approved',
   })
   const blocked = designGate(config(), card(twoDraftApproved), 'dev')
   assert.equal(blocked.needed, true)
   assert.equal(blocked.ready, false)
-  assert.match(blocked.blockers.join(), /没定案/)
+  assert.match(blocked.blockers.join(), /none is finalized/)
 
   const chosen = { ...twoDraftApproved, chosenId: 'b' }
   assert.equal(designGate(config(), card(chosen), 'dev').ready, true)
@@ -73,7 +73,7 @@ test('闸门：评审通过但没定案 → 拦；定案了才放行', () => {
   const noDraft = sanitizeDesign({ status: 'approved', drafts: [] })
   const noDraftGate = designGate(config(), card(noDraft), 'dev')
   assert.equal(noDraftGate.ready, false)
-  assert.match(noDraftGate.blockers.join(), /一稿都没有/)
+  assert.match(noDraftGate.blockers.join(), /has no draft/)
 
   // 没通过评审
   const pending = sanitizeDesign({ drafts: [{ id: 'a', link: 'https://x/a' }], status: 'pending' })
@@ -122,23 +122,23 @@ test('路由：drafts / chosenId 会被当成「要改设计」的字段（不�
   assert.ok(Array.isArray(fromTop.drafts))
 })
 
-test('派单：定案的那一稿要进提示词，没定案要提醒先确认', () => {
+test('dispatch: the finalized draft goes into the prompt; if not finalized, remind to confirm first', () => {
   configureDispatcher(new Proxy({}, { get: () => () => undefined }))
   const expert = { id: 'e-1', name: '开发工程师', emoji: '🛠️', role: 'dev', skills: [] }
   const column = { label: '开发中' }
   const base = { id: 't-1', code: 'DEV-001', title: 'x', comments: [], cases: [], project: '' }
 
   const chosen = sanitizeDesign({
-    drafts: [{ id: 'a', name: '方案 A', link: 'https://x/a' }, { id: 'b', name: '方案 B', link: 'https://x/b' }],
+    drafts: [{ id: 'a', name: 'Option A', link: 'https://x/a' }, { id: 'b', name: 'Option B', link: 'https://x/b' }],
     chosenId: 'b',
     status: 'approved',
   })
   const prompt = String(buildExpertPrompt({ ...base, design: chosen }, expert, column, { experts: [expert], projects: [] }, undefined, '', undefined, {}, []))
-  assert.match(prompt, /设计定案（按这一稿实现/)
-  assert.match(prompt, /方案 B/)
-  assert.match(prompt, /另有 1 稿未采用/)
+  assert.match(prompt, /Final design \(implement according to this draft/)
+  assert.match(prompt, /Option B/)
+  assert.match(prompt, /1 other draft\(s\) not adopted/)
 
   const undecided = sanitizeDesign({ drafts: [{ id: 'a', link: 'https://x/a' }, { id: 'b', link: 'https://x/b' }] })
   const prompt2 = String(buildExpertPrompt({ ...base, design: undecided }, expert, column, { experts: [expert], projects: [] }, undefined, '', undefined, {}, []))
-  assert.match(prompt2, /还没定案：先确认用哪一稿/)
+  assert.match(prompt2, /none is finalized: confirm which draft to use/)
 })

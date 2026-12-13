@@ -1,34 +1,34 @@
-// 长任务不再占住请求线程：/task/quality 默认「提交即返回」，wait:true 保留同步语义。
+// Long tasks no longer hold the request thread: /task/quality defaults to "return on submit", and wait:true keeps the synchronous semantics.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 const source = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
 
-test('/task/quality：默认异步（202），wait:true 才同步等结果', () => {
+test('/task/quality: async by default (202), only wait:true waits synchronously for the result', () => {
   const route = source('src/host/routes/coding.js')
-  assert.match(route, /if \(body\.wait !== true\) \{/, '要有异步分支')
-  assert.match(route, /host\.sendJson\(res, 202, \{ ok: true, queued: true/, '提交即返回 202 + queued')
-  assert.match(route, /void runTaskQuality\(store, id, \{ by \}\)\.catch\(/, '后台跑，失败要留痕不能静默')
-  assert.match(route, /const result = await runTaskQuality\(store, id, \{ by \}\)/, 'wait:true 仍能同步拿结果')
+  assert.match(route, /if \(body\.wait !== true\) \{/, 'there must be an async branch')
+  assert.match(route, /host\.sendJson\(res, 202, \{ ok: true, queued: true/, 'return 202 + queued on submit')
+  assert.match(route, /void runTaskQuality\(store, id, \{ by \}\)\.catch\(/, 'runs in the background, a failure must leave a trace and not be silent')
+  assert.match(route, /const result = await runTaskQuality\(store, id, \{ by \}\)/, 'wait:true can still get the result synchronously')
 })
 
-test('/task/quality：后台失败写审计（靠注入的 recordAudit，不是裸引用）', () => {
+test('/task/quality: a background failure writes an audit record (via the injected recordAudit, not a bare reference)', () => {
   const route = source('src/host/routes/coding.js')
   const index = source('index.js')
   assert.match(route, /host\.recordAudit\?\.\(store, \{ by, route: '\/task\/quality'/)
-  assert.match(route, /"recordAudit"/, 'INJECTED 列表要登记')
-  assert.match(index, /removeWorktree, recordAudit, sendJson/, 'index.js 要真的注入进去')
+  assert.match(route, /"recordAudit"/, 'it must be registered in the INJECTED list')
+  assert.match(index, /removeWorktree, recordAudit, sendJson/, 'index.js must really inject it')
 })
 
-test('抽屉：点「跑一次」看到 queued 就说清已提交，不等结果', () => {
+test('drawer: clicking "Run once" and seeing queued says clearly that it was submitted, without waiting for the result', () => {
   const drawer = source('web/src/studio/drawer.js')
-  assert.match(drawer, /if \(result\.queued === true\) \{/, '要识别 queued')
-  assert.match(drawer, /已提交后台执行/, '要给出可读提示')
+  assert.match(drawer, /if \(result\.queued === true\) \{/, 'must recognise queued')
+  assert.match(drawer, /Submitted to run in the background/, 'must give a readable hint')
 })
 
-test('e2e 自检：项目检查那三步仍按同步语义断言（要等结果才能判门禁）', () => {
+test('e2e self-check: the three project-check steps still assert with synchronous semantics (the result is needed to judge the gate)', () => {
   const loop = source('tools/e2e-loop.mjs')
   const waits = (loop.match(/wait: true/g) ?? []).length
-  assert.equal(waits, 3, '三处 /task/quality 调用都要 wait:true')
+  assert.equal(waits, 3, 'all three /task/quality calls must have wait:true')
 })

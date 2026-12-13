@@ -81,12 +81,12 @@ test('/bots/save：clearWebhook 能撤销机器人地址', async () => {
   })
 })
 
-test('面板：仓库抽屉里给了「清除已保存的 Token」入口（走 clearToken，不是清全局）', () => {
+test('panel: the repository drawer offers a "Clear saved Token" entry (goes through clearToken, not a global clear)', () => {
   const panel = source('web/src/studio/panels/integrations.js')
   assert.match(panel, /const clearToken = async \(\) =>/)
   assert.match(panel, /api\('\/repos\/save', \{ project: \{ \.\.\.draft, token: '', clearToken: true \} \}\)/, '要发 clearToken 给这个仓库')
   assert.match(panel, /data-clear-token/)
-  assert.match(panel, /确认对话框|confirmDialog\('清掉这个仓库已保存的令牌/, '撤销是不可逆动作，要先确认')
+  assert.match(panel, /confirmDialog\('Clear the saved token of this repository\?/, '撤销是不可逆动作，要先确认')
 })
 
 test('面板：机器人 Webhook 与 LDAP 服务账号密码也能清除', () => {

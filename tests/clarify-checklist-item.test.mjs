@@ -7,21 +7,21 @@ import { readFileSync } from 'node:fs'
 
 import { withClarifyHistoryItem, checklistFromAcceptance } from '../src/host/acceptance.js'
 
-const HISTORY = '已检索历史结论'
+const HISTORY = 'Searched past conclusions'
 
-test('澄清 + 空清单：补一条，文案点明「命中/没命中都要留痕」', () => {
+test('clarify + empty checklist: add one item whose text says both hit and no-hit must leave a trace', () => {
   const next = withClarifyHistoryItem([], 'clarify')
   assert.equal(next.length, 1)
   assert.equal(next[0].id, 'c-history')
   assert.match(next[0].text, new RegExp(HISTORY))
-  assert.match(next[0].text, /已检索，无命中/)
+  assert.match(next[0].text, /Searched, no hits/)
   assert.equal(next[0].done, false, '建卡时不能预勾，等真检索过再勾')
   assert.equal(next[0].by, '')
   assert.equal(next[0].note, '')
 })
 
-test('验收条件里已经写了检索项：不重复加（拆卡继承的 acceptance 优先）', () => {
-  const inherited = checklistFromAcceptance([{ id: 'a1', text: '已检索历史结论并贴回卡上' }])
+test('acceptance criteria already contain a search item: do not add a duplicate (the acceptance inherited from card splitting wins)', () => {
+  const inherited = checklistFromAcceptance([{ id: 'a1', text: 'Searched past conclusions and pasted them back on the card' }])
   const next = withClarifyHistoryItem(inherited, 'clarify')
   assert.equal(next.length, 1)
   assert.equal(next[0].id, 'a1')

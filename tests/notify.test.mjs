@@ -22,7 +22,7 @@ test('executor: an environment that is down is reported before any case runs', a
   assert.equal((await probeEnv({ id: 'demo', baseUrl: 'not-a-url' }, config)).ok, false)
   const blocked = await probeEnv({ id: 'demo', baseUrl: 'http://example.com' }, config)
   assert.equal(blocked.ok, false)
-  assert.match(blocked.error, /白名单/)
+  assert.match(blocked.error, /allowlist/)
 
   const server = http.createServer((req, res) => { res.writeHead(503, { 'content-type': 'text/plain' }); res.end('down') })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -51,11 +51,11 @@ test('notify: feishuPush posts content.text and records the healthy channel', as
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
   try {
-    const result = await feishuPush(`http://127.0.0.1:${port}/hook`, { text: '【新缺陷】BUG-001' })
+    const result = await feishuPush(`http://127.0.0.1:${port}/hook`, { text: '[New bug] BUG-001' })
     assert.equal(result.ok, true)
     assert.equal(received.length, 1)
     assert.equal(received[0].msg_type, 'text')
-    assert.equal(received[0].content.text, '【新缺陷】BUG-001')
+    assert.equal(received[0].content.text, '[New bug] BUG-001')
     const health = healthReport()
     const feishu = (health.channels ?? []).find((channel) => channel.channel === 'feishu')
     assert.equal(feishu.ok, true)
@@ -72,9 +72,9 @@ test('notify: an empty body is skipped instead of pushing "[object Object]"', as
 
 test('notify: bot events default to everything subscribed and honour notifyOnChange', () => {
   const [legacy, muted, custom] = sanitizeBots([
-    { id: 'legacy', name: '老数据', webhook: 'https://example.invalid/hook' },
-    { id: 'muted', name: '只关状态变化', webhook: 'https://example.invalid/hook', notifyOnChange: false },
-    { id: 'custom', name: '只收缺陷', webhook: 'https://example.invalid/hook', events: { change: false, sla: true, bug: true, release: false } },
+    { id: 'legacy', name: 'Legacy data', webhook: 'https://example.invalid/hook' },
+    { id: 'muted', name: 'Status changes off only', webhook: 'https://example.invalid/hook', notifyOnChange: false },
+    { id: 'custom', name: 'Bugs only', webhook: 'https://example.invalid/hook', events: { change: false, sla: true, bug: true, release: false } },
   ])
   assert.deepEqual(legacy.events, { change: true, sla: true, bug: true, release: true })
   assert.equal(muted.events.change, false)
@@ -117,20 +117,20 @@ test('notify: feishuBroadcast reaches only the bots that subscribe to that kind'
   const config = {
     feishu: {
       bots: [
-        { id: 'dev', name: '研发群', webhook: url('/dev'), chatId: '', notifyOnChange: true, enabled: true, events: { change: false, sla: false, bug: true, release: false } },
-        { id: 'pm', name: '产品群', webhook: url('/pm'), chatId: '', notifyOnChange: true, enabled: true, events: { change: true, sla: false, bug: false, release: true } },
-        { id: 'quiet', name: '静默群', webhook: url('/quiet'), chatId: '', notifyOnChange: false, enabled: true, events: { change: false, sla: false, bug: false, release: false } },
+        { id: 'dev', name: 'Dev group', webhook: url('/dev'), chatId: '', notifyOnChange: true, enabled: true, events: { change: false, sla: false, bug: true, release: false } },
+        { id: 'pm', name: 'Product group', webhook: url('/pm'), chatId: '', notifyOnChange: true, enabled: true, events: { change: true, sla: false, bug: false, release: true } },
+        { id: 'quiet', name: 'Quiet group', webhook: url('/quiet'), chatId: '', notifyOnChange: false, enabled: true, events: { change: false, sla: false, bug: false, release: false } },
       ],
     },
   }
   try {
-    const bug = await feishuBroadcast(config, '【新缺陷】BUG-002', 'bug')
+    const bug = await feishuBroadcast(config, '[New bug] BUG-002', 'bug')
     assert.deepEqual(bug.map((item) => item.bot), ['dev'])
-    const release = await feishuBroadcast(config, '【版本发布】v1.2.0', 'release')
+    const release = await feishuBroadcast(config, '[Release] v1.2.0', 'release')
     assert.deepEqual(release.map((item) => item.bot), ['pm'])
-    const change = await feishuBroadcast(config, '卡片状态变化', 'change')
+    const change = await feishuBroadcast(config, 'Card status changed', 'change')
     assert.deepEqual(change.map((item) => item.bot), ['pm'])
-    const sla = await feishuBroadcast(config, '【SLA 超时】', 'sla')
+    const sla = await feishuBroadcast(config, '[SLA overdue]', 'sla')
     assert.deepEqual(sla, [])
     assert.deepEqual(hits.map((item) => item.url).sort(), ['/dev', '/pm', '/pm'])
   } finally {

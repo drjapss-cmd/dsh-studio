@@ -1,5 +1,5 @@
-// 收尾批：GitLab 同步的请求预算（超预算如实标 partial）+ 面板读对字段，
-// 需求矩阵的 loading / error / empty 三态分开。
+// Wrap-up batch: GitLab sync request budget (over-budget runs are honestly marked partial) + the panel reads the right field,
+// the requirement matrix keeps loading / error / empty states apart.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -8,7 +8,7 @@ import { gitlabSync } from '../src/host/integrations.js'
 
 const source = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
 
-test('gitlabSync：超预算时如实标 partial，已同步的项目结果照旧返回', async () => {
+test('gitlabSync: when over budget it honestly marks partial, and results of projects already synced are still returned', async () => {
   const store = {
     snapshot: () => ({
       config: {
@@ -50,11 +50,11 @@ test('gitlabSync：超预算时如实标 partial，已同步的项目结果照�
   }
 })
 
-test('面板读 .summary（不是 .report），并把 partial 说清楚', () => {
+test('the panel reads .summary (not .report) and explains partial clearly', () => {
   const panel = source('web/src/studio/panels/governance.js')
   assert.match(panel, /out\.summary\?\.projects/, '要读 summary.projects')
   assert.ok(!/out\.report\.projects/.test(panel), '不能再读不存在的 out.report')
-  assert.match(panel, /本轮预算内只跑了/, '超预算要说清只跑了几个')
+  assert.match(panel, /ran within this round budget/, '超预算要说清只跑了几个')
 })
 
 test('/gitlab/sync 接受 budgetMs 并透传', () => {
@@ -62,12 +62,12 @@ test('/gitlab/sync 接受 budgetMs 并透传', () => {
   assert.match(route, /budgetMs: Number\(body\.budgetMs\) \|\| undefined/)
 })
 
-test('需求矩阵三态分开：加载中 / 读失败（可重试）/ 真的没有', () => {
+test('requirement matrix keeps three states apart: loading / read failure (retryable) / genuinely none', () => {
   const page = source('web/src/studio/pages/requirements.js')
   assert.match(page, /const \[matrixState, setMatrixState\] = React\.useState\(\{ status: 'idle'/)
   assert.match(page, /'data-matrix-loading': ''/)
   assert.match(page, /'data-matrix-error': ''/)
   assert.match(page, /'data-matrix-empty': ''/)
-  assert.match(page, /这不是「没有功能点」/, '读失败不能伪装成空态')
+  assert.match(page, /This does not mean "no feature points"/, '读失败不能伪装成空态')
   assert.match(page, /onClick: \(\) => void loadMatrix\(current\.id\) \}/, '要能重试')
 })

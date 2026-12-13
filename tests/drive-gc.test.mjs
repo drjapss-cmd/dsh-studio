@@ -1,4 +1,4 @@
-// 云盘孤儿目录判定（npm run drive:gc 的判据）：保守、只删「像需求目录且没人引用」的文件夹。
+// Cloud drive orphan folder detection (the criteria of npm run drive:gc): conservative, only deletes folders that "look like requirement folders and are referenced by nobody".
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -6,12 +6,12 @@ import { classifyDriveFolders, gcSummary } from '../src/host/drive-gc.js'
 
 const folder = (name, token) => ({ name, token, type: 'folder' })
 
-test('孤儿：名字像 REQ-* 且台账没引用 → 删；引用中的 → 留', () => {
+test('orphans: name looks like REQ-* and the ledger does not reference it → delete; referenced → keep', () => {
   const items = [
-    folder('REQ-2026-001 积分抵扣', 't-req-live'),
-    folder('REQ-2026-001 积分抵扣', 't-req-orphan'),
-    folder('未归属项目', 't-unassigned'),
-    folder('ORD 订单中心', 't-project'),
+    folder('REQ-2026-001 Points redemption', 't-req-live'),
+    folder('REQ-2026-001 Points redemption', 't-req-orphan'),
+    folder('Unassigned projects', 't-unassigned'),
+    folder('ORD Order Center', 't-project'),
     { name: 'report.md', token: 't-file', type: 'file' },
   ]
   const out = classifyDriveFolders(items, {
@@ -22,32 +22,32 @@ test('孤儿：名字像 REQ-* 且台账没引用 → 删；引用中的 → 留
   })
   assert.deepEqual(out.orphan.map(item => item.token), ['t-req-orphan'])
   assert.deepEqual(out.keep.map(item => item.token).sort(), ['t-file', 't-project', 't-req-live', 't-unassigned'])
-  assert.match(gcSummary(out), /保留 4 个，孤儿 1 个/)
+  assert.match(gcSummary(out), /Kept 4, orphaned 1/)
 })
 
-test('保守：看不懂的东西一律保留，文件永不删', () => {
+test('conservative: anything not understood is kept, files are never deleted', () => {
   const out = classifyDriveFolders([
-    folder('备份 2026-11', 't-a'),
-    folder('REQ-2026-002 也像需求但没引用', 't-b'),
+    folder('Backup 2026-11', 't-a'),
+    folder('REQ-2026-002 also looks like a requirement but is unreferenced', 't-b'),
     { name: 'x.md', token: 't-c', type: 'file' },
-    { name: '没 type 也不是 REQ', token: 't-d' },
+    { name: 'No type and not REQ either', token: 't-d' },
   ], { requirementTokens: [], projectFolders: {} })
-  assert.deepEqual(out.orphan.map(item => item.token), ['t-b'], '只有 REQ-* 才可能是孤儿')
+  assert.deepEqual(out.orphan.map(item => item.token), ['t-b'], 'Only REQ-* can be orphans')
   assert.equal(out.keep.length, 3)
 })
 
-test('没有引用的 REQ-* 全算孤儿；空清单不炸', () => {
+test('every unreferenced REQ-* counts as an orphan; an empty list does not blow up', () => {
   const many = Array.from({ length: 3 }, (_, i) => folder(`REQ-2026-10${i} x`, `t-${i}`))
   assert.equal(classifyDriveFolders(many, {}).orphan.length, 3)
   assert.deepEqual(classifyDriveFolders([], {}), { keep: [], orphan: [] })
   assert.deepEqual(classifyDriveFolders(undefined, {}), { keep: [], orphan: [] })
 })
 
-test('项目已删但目录还留着 → 也算孤儿（删项目忘带 deleteFolder 就会这样）', () => {
+test('project deleted but its folder remains → also an orphan (happens when deleting a project without deleteFolder)', () => {
   const items = [
     { name: 'ADM admin-portal', token: 't-orphan-project', type: 'folder' },
-    { name: 'ORD 订单中心', token: 't-live-project', type: 'folder' },
-    { name: '未归属项目', token: 't-unassigned', type: 'folder' },
+    { name: 'ORD Order Center', token: 't-live-project', type: 'folder' },
+    { name: 'Unassigned projects', token: 't-unassigned', type: 'folder' },
   ]
   const out = classifyDriveFolders(items, {
     requirementTokens: [],
@@ -56,8 +56,8 @@ test('项目已删但目录还留着 → 也算孤儿（删项目忘带 deleteFo
     unassignedToken: 't-unassigned',
   })
   assert.deepEqual(out.orphan.map(item => item.token), ['t-orphan-project'])
-  assert.equal(out.keep.length, 2, '在用的项目目录与未归属项目要保留')
-  // 不传 liveProjectIds 时不做这项判定（保守）
+  assert.equal(out.keep.length, 2, 'In-use project folders and the unassigned folder must be kept')
+  // Without liveProjectIds this check is skipped (conservative)
   const lenient = classifyDriveFolders(items, { projectFolders: { 'proj-gone': 't-orphan-project' }, requirementTokens: [] })
   assert.equal(lenient.orphan.length, 0)
 })

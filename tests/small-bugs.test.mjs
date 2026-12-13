@@ -1,16 +1,16 @@
-// 一批小 bug：集成健康重试读错字段、发布准入失败显示成成功色、单服务配不了检查命令、
-// 设置页「已保存」与「未保存」同时出现。
+// A batch of small bugs: integration-health retry reads the wrong field, release-admission failure shown in the success colour, a single service cannot configure a check command,
+// the settings page showing "Saved" and "Unsaved" at the same time.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 const source = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
 
-test('集成健康：飞书重试读 results 数组（以前读单数 result，永远显示「没配置机器人」）', () => {
+test('integration health: Feishu retry reads the results array (it used to read the singular result and always showed "No Feishu bot configured")', () => {
   const panel = source('web/src/studio/panels/governance.js')
   assert.match(panel, /const rows = Array\.isArray\(out\.results\) \? out\.results : \[\]/, '要读 results')
-  assert.ok(!/out\.result\?\.error \?\? '没配置机器人'/.test(panel), '不能再用单数 result 兜「没配置机器人」')
-  assert.match(panel, /还没有配置飞书机器人/, '一台都没配时要说清')
+  assert.ok(!/out\.result\?\.error \?\? 'No Feishu bot configured'/.test(panel), 'must no longer fall back to "No Feishu bot configured" on the singular result')
+  assert.match(panel, /No Feishu bot configured/, '一台都没配时要说清')
   assert.match(panel, /channel === 'webhook'/, 'webhook 要有自己的分支，不能落到「代码隔离」文案')
 })
 
@@ -21,15 +21,15 @@ test('发布准入：保存失败用错误色，不当成功显示', () => {
   assert.match(panel, /'data-release-rules-note': rulesNote\.ok === true \? 'ok' : 'error'/)
 })
 
-test('项目：只有一个服务时也能配服务级检查命令（依赖才需要「别的服务」）', () => {
+test('project: a single service can also configure a service-level check command (only dependencies need "other services")', () => {
   const panel = source('web/src/studio/panels/platform.js')
-  assert.match(panel, /只有一个服务时不用配依赖/, '单服务要给出说明而不是整行消失')
-  assert.match(panel, /'aria-label': `第 \$\{index \+ 1\} 个服务的检查命令`/, '检查命令输入框必须一直在')
+  assert.match(panel, /No dependencies needed with a single service/, '单服务要给出说明而不是整行消失')
+  assert.match(panel, /'aria-label': `Check command of service \$\{index \+ 1\}`/, '检查命令输入框必须一直在')
   // 依赖列表仍然只在 others 非空时出现
-  assert.match(panel, /others\.length === 0[\s\S]{0,80}只有一个服务时不用配依赖[\s\S]{0,200}\.\.\.others\.map/, '依赖 chips 仍按 others 渲染')
+  assert.match(panel, /others\.length === 0[\s\S]{0,80}No dependencies needed with a single service[\s\S]{0,300}\.\.\.others\.map/, '依赖 chips 仍按 others 渲染')
 })
 
-test('设置页：一改就清掉「已保存」，不出现两行矛盾状态', () => {
+test('settings page: any edit clears "Saved", so there are never two contradictory status lines', () => {
   const client = source('client.src.js')
   assert.match(client, /const markDirty = event => \{[\s\S]{0,400}setStatus\(null\)/, 'markDirty 要先清 status')
 })

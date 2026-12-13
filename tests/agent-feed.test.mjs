@@ -19,25 +19,25 @@ test('readAssistantMessage：抽出思考 / 回复 / 工具 / 实际模型', () 
     role: 'assistant',
     source: { kind: 'model', provider: 'deepseek-official', model: 'deepseek-v4.1-flash' },
     content: [
-      { type: 'reasoning', text: '先看卡片要求' },
-      { type: 'text', text: '我按 A 方案实现' },
+      { type: 'reasoning', text: 'Read the card requirements first' },
+      { type: 'text', text: 'I will implement plan A' },
       { type: 'tool-call', id: 'c1', name: 'ops_bash', arguments: '{}' },
     ],
   })
-  assert.deepEqual(read.reasonings, ['先看卡片要求'])
-  assert.deepEqual(read.texts, ['我按 A 方案实现'])
+  assert.deepEqual(read.reasonings, ['Read the card requirements first'])
+  assert.deepEqual(read.texts, ['I will implement plan A'])
   assert.deepEqual(read.tools, ['ops_bash'])
   assert.equal(read.provider, 'deepseek-official')
   assert.equal(read.model, 'deepseek-v4.1-flash')
 })
 
 test('feedBody：把实际模型写进正文（这是排查 Flash/Pro 的唯一实证）', () => {
-  const body = feedBody({ reasonings: ['想了想'], texts: ['做完了'], tools: ['ops_bash', 'ops_bash'], model: 'deepseek-v4.1-flash', provider: 'deepseek-official' })
-  assert.equal(/思考：/.test(body), false, '播报不再贴思考推理')
-  assert.match(body, /做完了/)
-  assert.match(body, /工具：ops_bash/, '工具要去重')
-  assert.match(body, /模型：deepseek-official\/deepseek-v4\.1-flash/)
-  assert.match(body, /派单会话自动播报/)
+  const body = feedBody({ reasonings: ['Thought about it'], texts: ['All done'], tools: ['ops_bash', 'ops_bash'], model: 'deepseek-v4.1-flash', provider: 'deepseek-official' })
+  assert.equal(/Thinking:/.test(body), false, 'The feed no longer posts reasoning')
+  assert.match(body, /All done/)
+  assert.match(body, /Tools: ops_bash(?! , ops_bash)/, 'Tools must be de-duplicated')
+  assert.match(body, /Model: deepseek-official\/deepseek-v4\.1-flash/)
+  assert.match(body, /Automatic run feed from the dispatch session/)
 })
 
 test('feedBody：没有实质内容返回空串（不刷空评论）', () => {
@@ -57,19 +57,19 @@ test('createFeedBuffer：攒事件 → 发一条 → 清空；turn/end 立刻发
   const posted = []
   const feed = createFeedBuffer((sessionId, snapshot) => posted.push({ sessionId, ...snapshot }))
 
-  feed.push('studio-t-1-dev', { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '第一步' }], source: { provider: 'p', model: 'm1' } } } }, { taskId: 't-1', expertId: 'dev' })
+  feed.push('studio-t-1-dev', { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'First step' }], source: { provider: 'p', model: 'm1' } } } }, { taskId: 't-1', expertId: 'dev' })
   assert.equal(posted.length, 0, '刚收事件不该立刻发（节流）')
   assert.equal(feed.modelOf('studio-t-1-dev'), 'p/m1')
 
   const snapshot = feed.take('studio-t-1-dev', Date.now())
   assert.equal(snapshot.taskId, 't-1')
-  assert.match(snapshot.body, /第一步/)
+  assert.match(snapshot.body, /First step/)
   assert.equal(feed.take('studio-t-1-dev', Date.now()), null, '发过一次就清空')
 
-  feed.push('studio-t-1-dev', { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '收尾' }], source: { provider: 'p', model: 'm1' } } } }, { taskId: 't-1', expertId: 'dev' })
+  feed.push('studio-t-1-dev', { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Wrap-up' }], source: { provider: 'p', model: 'm1' } } } }, { taskId: 't-1', expertId: 'dev' })
   feed.push('studio-t-1-dev', { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } }, { taskId: 't-1', expertId: 'dev' })
   assert.equal(posted.length, 1, 'turn/end 要立刻发')
-  assert.match(posted[0].body, /本轮结束/)
+  assert.match(posted[0].body, /end of turn/)
 })
 
 test('createFeedBuffer：flushAll 只发攒够的会话', () => {
@@ -88,15 +88,15 @@ test('createFeedBuffer：flushAll 只发攒够的会话', () => {
 test('approvalNote：解释为什么拒绝，并告诉人怎么放行', () => {
   const note = approvalNote({ toolName: 'plugin_manager', reason: 'escalate sandbox to danger-full-access' })
   assert.match(note, /plugin_manager/)
-  assert.match(note, /自动拒绝/)
+  assert.match(note, /denied automatically/)
   assert.match(note, /escalate sandbox/)
-  assert.match(note, /设置 → 自动派单|手动跑/, '要给出放行办法')
+  assert.match(note, /Settings → Auto-dispatch|manually/, '要给出放行办法')
 })
 
 test('执行播报：一个会话只建一条评论，后续更新同一条', async () => {
   const added = []
   const updated = []
-  const store = { snapshot: () => ({ config: { experts: [{ id: 'dev', name: '研发' }] } }) }
+  const store = { snapshot: () => ({ config: { experts: [{ id: 'dev', name: 'Developer' }] } }) }
   const commentTask = async (s, taskId, body, author, kind) => {
     added.push(body)
     const created = { id: 'c-feed1', body, author, kind }
@@ -104,12 +104,12 @@ test('执行播报：一个会话只建一条评论，后续更新同一条', as
   }
   const updateTaskComment = async (s, taskId, id, body) => { updated.push({ id, body }) }
   const push = createFeedComments({ store, postComment: commentTask, updateTaskComment })
-  push('s1', { taskId: 't1', expertId: 'dev', body: '第一段' })
+  push('s1', { taskId: 't1', expertId: 'dev', body: 'First segment' })
   await new Promise(resolve => setTimeout(resolve, 10))
-  push('s1', { taskId: 't1', expertId: 'dev', body: '第二段' })
+  push('s1', { taskId: 't1', expertId: 'dev', body: 'Second segment' })
   await new Promise(resolve => setTimeout(resolve, 10))
   assert.equal(added.length, 1, '只建一条')
   assert.equal(updated.length, 1, '后续更新同一条')
   assert.equal(updated[0].id, 'c-feed1')
-  assert.match(updated[0].body, /第一段[\s\S]*第二段/)
+  assert.match(updated[0].body, /First segment[\s\S]*Second segment/)
 })

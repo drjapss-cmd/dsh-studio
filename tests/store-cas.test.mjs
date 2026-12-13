@@ -6,12 +6,12 @@ import { describe, it } from 'node:test'
 
 import { StudioStore } from '../src/host/store.js'
 
-/* 两个进程同时开着时，以前是「整包覆盖」——后写的那个把对方的改动抹掉，
-   磁盘上只剩一边的数据，**没有日志、没有审计、没有报错**（2026-11-18 后端架构师实测：
-   A 建 taskA、B 建 taskB → 磁盘上只有 taskB）。
-   现在落盘前比对基础版本，第二个写入直接报冲突，而不是静默覆盖。 */
-describe('store: 单写者校验（不允许静默覆盖）', () => {
-  it('两个实例先后写：第二个被拒，第一个的数据留在磁盘上', async () => {
+/* When two processes are open at the same time, it used to be a "whole-package overwrite" - the later writer erased the other's changes,
+   leaving only one side's data on disk, **with no log, no audit and no error** (measured by the backend architect on 2026-11-18:
+   A creates taskA, B creates taskB → only taskB on disk).
+   Now the base version is compared before writing to disk, and the second write reports a conflict directly instead of silently overwriting. */
+describe('store: single-writer check (silent overwrite is not allowed)', () => {
+  it('two instances write in sequence: the second is rejected, the first one\'s data stays on disk', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-studio-cas-'))
     const file = join(dir, 'state.db')
     try {
@@ -22,23 +22,23 @@ describe('store: 单写者校验（不允许静默覆盖）', () => {
 
       await first.mutate(state => { state.tasks.push({ id: 'taskA', title: 'A' }) })
 
-      // 第二个实例还基于旧版本 —— 必须被拒，而不是把 taskA 覆盖掉
+      // The second instance is still based on the old version - it must be rejected instead of overwriting taskA
       await assert.rejects(
         () => second.mutate(state => { state.tasks.push({ id: 'taskB', title: 'B' }) }),
-        /已被其它进程修改/,
+        /modified by another process/,
       )
 
       const reader = new StudioStore(file)
       await reader.ready
       const ids = reader.state.tasks.map(task => task.id)
-      assert.deepEqual(ids, ['taskA'], '磁盘上应保留先写的那张卡，而不是被后者覆盖')
+      assert.deepEqual(ids, ['taskA'], 'the card written first should be kept on disk instead of being overwritten by the later one')
     } finally {
-      // Windows 上 SQLite 句柄没关时删不掉目录：清理失败不该让断言变红
-      try { rmSync(dir, { recursive: true, force: true }) } catch { /* 留给系统临时目录 */ }
+      // On Windows the directory cannot be removed while the SQLite handle is open: a cleanup failure must not turn the assertions red
+      try { rmSync(dir, { recursive: true, force: true }) } catch { /* left to the system temp directory */ }
     }
   })
 
-  it('同一实例连续写不受影响（校验不能误伤自己）', async () => {
+  it('consecutive writes from the same instance are unaffected (the check must not hurt itself)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-studio-cas-'))
     const file = join(dir, 'state.db')
     try {
@@ -51,8 +51,8 @@ describe('store: 单写者校验（不允许静默覆盖）', () => {
       await reader.ready
       assert.deepEqual(reader.state.tasks.map(task => task.id), ['one', 'two'])
     } finally {
-      // Windows 上 SQLite 句柄没关时删不掉目录：清理失败不该让断言变红
-      try { rmSync(dir, { recursive: true, force: true }) } catch { /* 留给系统临时目录 */ }
+      // On Windows the directory cannot be removed while the SQLite handle is open: a cleanup failure must not turn the assertions red
+      try { rmSync(dir, { recursive: true, force: true }) } catch { /* left to the system temp directory */ }
     }
   })
 })

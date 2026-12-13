@@ -16,13 +16,13 @@ test('需求列表：排序号在客户端也生效（不再只有服务端排�
   assert.ok(!/\{ right\.pool\?\.score \?\? 0 \} - \(left\.pool\?\.score \?\? 0 \}\)$/.test(page), '不能只剩 RICE 排序')
 })
 
-test('重复缺陷：抽屉里能标（认编号或 id），也能取消', () => {
+test('duplicate bug: the drawer can mark it (by code or id) and can also undo it', () => {
   const drawer = source('web/src/studio/drawer.js')
   assert.match(drawer, /const markDuplicate = async target =>/)
   assert.match(drawer, /api\('\/task\/duplicate', \{ id: task\.id, targetId \}\)/)
   assert.match(drawer, /data-mark-duplicate/)
-  assert.match(drawer, /取消重复标记/)
-  assert.match(drawer, /不能把自己标成重复/)
+  assert.match(drawer, /Remove duplicate mark/)
+  assert.match(drawer, /A card cannot be marked as a duplicate of itself/)
 })
 
 test('markDuplicate 后端也认编号（脚本传 BUG-001 不该找不到）', async () => {
@@ -49,8 +49,8 @@ test('markDuplicate 后端也认编号（脚本传 BUG-001 不该找不到）', 
   }
 })
 
-test('项目页：迭代超过 5 个要写「还有 N 个」', () => {
+test('projects page: with more than 5 iterations it must say "N more"', () => {
   const page = source('web/src/studio/pages/projects.js')
   assert.match(page, /data-iteration-more/)
-  assert.match(page, /还有 \$\{iterations\.length - 5\} 个迭代/)
+  assert.match(page, /\$\{iterations\.length - 5\} more iterations/)
 })

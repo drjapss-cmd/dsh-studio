@@ -1,4 +1,4 @@
-// 「默认角色」以前只写进面板、没人读（2026-12-01 配置扫描）。现在 LDAP 首次登录会按它登记成成员。
+// "Default role" used to be written to the panel and read by nobody (2026-12-01 config scan). Now the first LDAP login registers the user as a member with it.
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,7 +8,7 @@ import test from 'node:test'
 import { configureAuthRoutes, handleAuthRoute } from '../src/host/routes/auth.js'
 import { SecretStore, StudioStore } from '../src/host/store.js'
 
-const login = async (setup, ldapUser = { id: 'u1', name: '张三', role: '', source: 'ldap' }) => {
+const login = async (setup, ldapUser = { id: 'u1', name: 'Zhang San', role: '', source: 'ldap' }) => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-studio-ldap-'))
   const store = new StudioStore(join(dir, 'state.json'), { dbFile: join(dir, 'state.db'), secrets: new SecretStore(join(dir, 'secrets.json')) })
   let sent = null
@@ -17,7 +17,7 @@ const login = async (setup, ldapUser = { id: 'u1', name: '张三', role: '', sou
     await store.ready
     await store.mutate(state => setup(state))
     configureAuthRoutes({
-      readJsonBody: async () => ({ username: '张三', password: 'pw', mode: 'ldap' }),
+      readJsonBody: async () => ({ username: 'Zhang San', password: 'pw', mode: 'ldap' }),
       ldapAuthenticate: async () => ({ ok: true, user: ldapUser }),
       recordLogin: async () => {},
       issueSession: () => ({ token: 't', expiresAt: 1 }),
@@ -33,28 +33,28 @@ const login = async (setup, ldapUser = { id: 'u1', name: '张三', role: '', sou
   }
 }
 
-test('成员权限开着：LDAP 首次登录按「默认角色」自动登记成成员', async () => {
+test('member access on: first LDAP login auto-registers as a member with the "Default role"', async () => {
   const { store, sent, audits } = await login(state => {
     state.config.access = { enabled: true, agents: 'inherit', members: [] }
     state.config.ldap = { ...(state.config.ldap ?? {}), enabled: true, defaultRole: 'viewer' }
   })
-  assert.equal(sent?.status, 200, '登录要成功')
+  assert.equal(sent?.status, 200, 'login must succeed')
   const members = store.snapshot().config.access.members ?? []
-  assert.ok(members.some(item => item.name === '张三' && item.role === 'viewer'), JSON.stringify(members))
-  assert.ok(audits.some(item => String(item.summary ?? '').includes('默认角色')), '审计要记一条自动登记')
+  assert.ok(members.some(item => item.name === 'Zhang San' && item.role === 'viewer'), JSON.stringify(members))
+  assert.ok(audits.some(item => String(item.summary ?? '').includes('Default role')), 'the audit must record the auto-registration')
 })
 
-test('名单里已经有的 LDAP 用户：不改他的角色', async () => {
+test('LDAP user already on the list: role is left alone', async () => {
   const { store } = await login(state => {
-    state.config.access = { enabled: true, agents: 'inherit', members: [{ name: '张三', role: 'admin' }] }
+    state.config.access = { enabled: true, agents: 'inherit', members: [{ name: 'Zhang San', role: 'admin' }] }
     state.config.ldap = { ...(state.config.ldap ?? {}), enabled: true, defaultRole: 'member' }
   })
   const members = store.snapshot().config.access.members ?? []
-  assert.equal(members.filter(item => item.name === '张三').length, 1, '不能重复登记')
-  assert.equal(members.find(item => item.name === '张三').role, 'admin', '已有角色不被默认角色覆盖')
+  assert.equal(members.filter(item => item.name === 'Zhang San').length, 1, 'must not register twice')
+  assert.equal(members.find(item => item.name === 'Zhang San').role, 'admin', 'existing role is not overridden by the default role')
 })
 
-test('成员权限关着：不登记（谁都是管理员，登记没意义）', async () => {
+test('member access off: no registration (everyone is admin, registering is pointless)', async () => {
   const { store } = await login(state => {
     state.config.access = { enabled: false, agents: 'inherit', members: [] }
     state.config.ldap = { ...(state.config.ldap ?? {}), enabled: true, defaultRole: 'viewer' }

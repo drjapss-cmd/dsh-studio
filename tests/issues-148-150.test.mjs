@@ -1,10 +1,10 @@
-// issue #148 / #149 / #150 的回归：
-//   #150 角色位白名单可配置（默认四岗 + 运营），非法 role 不再被静默清空；
-//   #149 /columns/save 接受 kind:'role'、非法值报错、返回实落库的列，并给出「下一轮 tick 会派走哪些卡」；
-//   #148 无卡会话 /agents/chat（专家或专家团，说一句就开聊）+ 派单错误分流 + studio_session_start 工具。
+// Regression for issue #148 / #149 / #150:
+//   #150 the role-slot allowlist is configurable (default four roles + ops); an invalid role is no longer silently cleared;
+//   #149 /columns/save accepts kind:'role', reports invalid values, returns the column actually stored, and tells "which cards the next tick will dispatch";
+//   #148 card-less session /agents/chat (an expert or a team; say one sentence and the chat starts) + dispatch error triage + the studio_session_start tool.
 //
-// 这里跑的是真实模块（domain / roles / column-preview / dispatcher / 两个路由），
-// 宿主能力全部用桩注入，不碰真实看板与磁盘数据。
+// The real modules run here (domain / roles / column-preview / dispatcher / two routes);
+// all host capabilities are injected as stubs and the real board and disk data are not touched.
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -27,102 +27,102 @@ import { configureTaskRoutes, handleTaskRoute } from '../src/host/routes/tasks.j
 import { configureAgentsRoutes, handleAgentsRoute } from '../src/host/routes/agents.js'
 import { SecretStore, StudioStore } from '../src/host/store.js'
 
-// ------------------------------------------------------------------ #150 角色位
+// ------------------------------------------------------------------ #150 role slots
 
-test('#150 角色白名单：默认四岗 + 运营，自定义岗位能加、非法值丢弃、去重', () => {
-  assert.deepEqual(ROLE_IDS, ['product', 'architect', 'dev', 'qa', 'ops'], '运营（ops）要是默认角色位')
-  assert.equal(ROLE_LABELS.ops, '运营')
-  assert.deepEqual(sanitizeRoles(undefined), ROLE_IDS, '没配就用默认')
-  assert.deepEqual(sanitizeRoles([]), ROLE_IDS, '空数组也退回默认（否则所有角色位都会失效）')
-  assert.deepEqual(sanitizeRoles(['product', 'finance', 'finance', '9bad', 'ops']), ['product', 'finance', 'ops'], '去重 + 形状校验（9bad 不是合法 id）')
+test('#150 role allowlist: default four roles + ops; custom roles can be added, invalid values dropped, duplicates removed', () => {
+  assert.deepEqual(ROLE_IDS, ['product', 'architect', 'dev', 'qa', 'ops'], 'ops must be a default role slot')
+  assert.equal(ROLE_LABELS.ops, 'Operations')
+  assert.deepEqual(sanitizeRoles(undefined), ROLE_IDS, 'defaults apply when unset')
+  assert.deepEqual(sanitizeRoles([]), ROLE_IDS, 'an empty array also falls back to the default (otherwise every role slot would stop working)')
+  assert.deepEqual(sanitizeRoles(['product', 'finance', 'finance', '9bad', 'ops']), ['product', 'finance', 'ops'], 'dedupe + shape check (9bad is not a valid id)')
 })
 
-test('#150 专家的 role 认 config.roles：运营不再被清空，自定义岗位也留得住', () => {
-  const ops = sanitizeExperts([{ id: 'opssettle', name: '运营·结算', role: 'ops', domain: '促销返利结算' }])
-  assert.equal(ops[0].role, 'ops', 'ops 以前不在白名单，会被静默清空成 ""')
+test('#150 the role of an expert follows config.roles: ops is no longer cleared and custom roles survive', () => {
+  const ops = sanitizeExperts([{ id: 'opssettle', name: 'Ops · Settlement', role: 'ops', domain: 'promotion rebate settlement' }])
+  assert.equal(ops[0].role, 'ops', 'ops used to be outside the allowlist and was silently cleared to ""')
 
-  const custom = sanitizeExperts([{ id: 'fin', name: '财务', role: 'finance' }], ['product', 'finance'])
+  const custom = sanitizeExperts([{ id: 'fin', name: 'Finance', role: 'finance' }], ['product', 'finance'])
   assert.equal(custom[0].role, 'finance')
 
-  // 不在给定白名单里的 role 仍然是空（但路由层会先报错，不会静默）
+  // A role outside the given allowlist is still empty (but the route layer errors first, so it is not silent)
   const dropped = sanitizeExperts([{ id: 'x', name: 'x', role: 'finance' }], ['product'])
   assert.equal(dropped[0].role, '')
 })
 
-test('#150 mergeConfig 把 roles 当成白名单：自定义岗位在重启加载后仍然是 role，列负责人也留得住', () => {
+test('#150 mergeConfig treats roles as an allowlist: custom roles are still roles after a restart-load and column owners survive too', () => {
   const merged = mergeConfig({
     roles: ['product', 'dev', 'finance'],
-    experts: [{ id: 'fin', name: '财务', role: 'finance' }],
+    experts: [{ id: 'fin', name: 'Finance', role: 'finance' }],
     columns: { design: { kind: 'role', id: 'finance' } },
   })
   assert.deepEqual(merged.roles, ['product', 'dev', 'finance'])
   assert.equal(merged.experts.find(item => item.id === 'fin').role, 'finance')
   assert.deepEqual(merged.columns.design, { kind: 'role', id: 'finance' })
 
-  // 旧库（schema 7 以前的角色模板对象）不会漏进新白名单
-  const legacy = mergeConfig({ roles: { product: { label: '产品', model: 'm' } } })
-  assert.deepEqual(legacy.roles, ROLE_IDS, '对象形状不是白名单，退回默认')
+  // An old database (pre-schema-7 role-template objects) does not leak into the new allowlist
+  const legacy = mergeConfig({ roles: { product: { label: 'Product', model: 'm' } } })
+  assert.deepEqual(legacy.roles, ROLE_IDS, 'an object shape is not an allowlist; fall back to default')
 
-  // 列里用到的角色能算出来（删角色前的「还在用」检查靠它）
+  // Roles used in columns can be computed (the "still in use" check before deleting a role relies on it)
   assert.deepEqual(rolesInColumns({ design: { kind: 'role', id: 'finance' }, test: { kind: 'pool', members: [{ kind: 'role', id: 'qa' }] } }).sort(), ['finance', 'qa'])
 })
 
-test('#150 卡片 role 校验跟配置走：不认识的岗位直接报错并列出可选值', () => {
-  assert.equal(normalizePatch({ role: 'ops' }).role, 'ops', '默认白名单包含运营')
+test('#150 card role validation follows the config: an unknown role errors directly and lists the options', () => {
+  assert.equal(normalizePatch({ role: 'ops' }).role, 'ops', 'the default allowlist includes ops')
   assert.equal(normalizePatch({ role: 'finance' }, ['finance', 'dev']).role, 'finance')
-  assert.throws(() => normalizePatch({ role: 'nope' }), /unknown role nope（可选：product \/ architect \/ dev \/ qa \/ ops）/)
+  assert.throws(() => normalizePatch({ role: 'nope' }), /unknown role nope \(allowed: product \/ architect \/ dev \/ qa \/ ops\)/)
 })
 
-test('#150 列负责人按角色位解析时也认自定义岗位', () => {
-  const config = { roles: ['product', 'finance'], experts: [{ id: 'fin', name: '财务', role: 'finance', enabled: true }], teams: [] }
+test('#150 column owners resolved by role slot also recognise custom roles', () => {
+  const config = { roles: ['product', 'finance'], experts: [{ id: 'fin', name: 'Finance', role: 'finance', enabled: true }], teams: [] }
   const resolved = resolveOwner(config, { kind: 'role', id: 'finance' })
   assert.equal(resolved?.expert.id, 'fin')
-  assert.equal(resolveOwner(config, { kind: 'role', id: 'qa' }), undefined, '不在白名单的角色位解析不出人')
+  assert.equal(resolveOwner(config, { kind: 'role', id: 'qa' }), undefined, 'a role slot outside the allowlist resolves to nobody')
 })
 
-test('#150 index.js：/state 的 roles 读 state.config（裸 config 是 ReferenceError，node --check 查不出）', () => {
+test('#150 index.js: roles in /state is read from state.config (a bare config is a ReferenceError that node --check cannot catch)', () => {
   const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
   const start = source.indexOf('function publicState(')
-  assert.ok(start > 0, 'index.js 里要有 publicState')
+  assert.ok(start > 0, 'index.js must have publicState')
   const block = source.slice(start, start + 4000)
-  assert.match(block, /roles: state\.config\.roles/, '白名单要从快照里读')
-  assert.doesNotMatch(block, /\broles: config\.roles/, 'publicState 里没有 config 这个变量')
+  assert.match(block, /roles: state\.config\.roles/, 'the allowlist must be read from the snapshot')
+  assert.doesNotMatch(block, /\broles: config\.roles/, 'there is no config variable in publicState')
 })
 
-test('#150 index.js：applyConfig 支持 roles 补丁，且删还在用的角色会报错而不是静默清空', () => {
+test('#150 index.js: applyConfig supports a roles patch, and deleting a role still in use errors instead of silently clearing', () => {
   const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
   assert.match(source, /if \(patch\.roles !== undefined\)/)
-  assert.match(source, /还在用（专家或列负责人）/, '删在用角色要拦下来')
+  assert.match(source, /are still in use \(by experts or column owners\)/, 'deleting a role in use must be stopped')
 })
 
-test('#150 默认列负责人按角色位算：删掉的角色位退回「没人负责」，不指向解析不出的 id', () => {
+test('#150 default column owners are computed by role slot: a removed role slot falls back to "nobody" and does not point at an unresolvable id', () => {
   const base = defaultColumns()
-  assert.deepEqual(base.design, { kind: 'role', id: 'architect' }, '默认挂角色位（按卡的业务领域挑人）')
+  assert.deepEqual(base.design, { kind: 'role', id: 'architect' }, 'defaults to a role slot (people are picked by the card business domain)')
   assert.deepEqual(base.test, { kind: 'role', id: 'qa' })
-  assert.deepEqual(base.clarify, { kind: 'none', id: '' }, '澄清列仍然不默认负责人')
+  assert.deepEqual(base.clarify, { kind: 'none', id: '' }, 'the clarify column still has no default owner')
   const narrowed = defaultColumns(['product', 'dev'])
-  assert.deepEqual(narrowed.design, { kind: 'none', id: '' }, '白名单里没有 architect 就退回没人负责')
-  // 配置里剩下的无效角色位也要退回，而不是留着解析不出人
+  assert.deepEqual(narrowed.design, { kind: 'none', id: '' }, 'without architect in the allowlist it falls back to nobody')
+  // Invalid role slots left in the config must also fall back instead of staying unresolvable
   const merged = mergeConfig({ roles: ['product', 'dev'], columns: { design: { kind: 'role', id: 'architect' } } })
   assert.deepEqual(merged.columns.design, { kind: 'none', id: '' })
 })
 
-test('#150 面板「加候选」的名册按 config.roles 出角色位（运营/自定义岗位选得到）', () => {
+test('#150 the panel "add candidate" roster lists role slots by config.roles (ops / custom roles are selectable)', () => {
   const config = { roles: ['product', 'ops', 'finance'], experts: [], teams: [] }
-  const keys = buildRoster(config).filter(item => item.group === '角色位').map(item => item.key)
+  const keys = buildRoster(config).filter(item => item.group === 'Role slot').map(item => item.key)
   assert.deepEqual(keys, ['r:product', 'r:ops', 'r:finance'])
-  // 没配 roles 时退回默认（含运营）
-  const fallback = buildRoster({ experts: [], teams: [] }).filter(item => item.group === '角色位').map(item => item.key)
+  // Without roles it falls back to the default (including ops)
+  const fallback = buildRoster({ experts: [], teams: [] }).filter(item => item.group === 'Role slot').map(item => item.key)
   assert.ok(fallback.includes('r:ops'))
 })
 
-test('#150 studio_config_get 的 roles 读当前配置；studio_requirement_assist 已注册且只读', async () => {
+test('#150 roles of studio_config_get reads the current config; studio_requirement_assist is registered and read-only', async () => {
   await withStore(async store => {
     await store.mutate(state => { state.config.roles = ['product', 'ops', 'finance'] })
     const registered = []
     const ctx = { tools: { register: tool => { registered.push(tool); return () => {} } }, effect: () => () => {} }
     configureToolHost({
-      toolOperator: () => '自检',
+      toolOperator: () => 'self-check',
       toolLevel: () => 'read',
       checkToolAccess: () => ({ level: 'read', denial: null }),
       recordAudit: async () => {},
@@ -135,24 +135,24 @@ test('#150 studio_config_get 的 roles 读当前配置；studio_requirement_assi
     registerTools(ctx, store)
     const configGet = registered.find(tool => tool.name === 'studio_config_get')
     const out = await configGet.execute({}, {})
-    assert.deepEqual(out.roles, ['product', 'ops', 'finance'], '工具报的白名单要是当前配置，不是写死的默认值')
+    assert.deepEqual(out.roles, ['product', 'ops', 'finance'], 'the allowlist reported by the tool must be the current config, not a hard-coded default')
     assert.deepEqual(out.config.roles, ['product', 'ops', 'finance'])
 
     const assist = registered.find(tool => tool.name === 'studio_requirement_assist')
-    assert.ok(assist !== undefined, '需求对话澄清要有工具入口（issue #148 第 5 条：agent 与人的能力要对等）')
-    assert.equal(toolAccessTable().studio_requirement_assist, 'read', '只读：不写库，和面板的 /requirement/assist 一致')
-    await assert.rejects(() => assist.execute({ message: '做个结算对账' }, {}), /宿主没有可用的 llm 服务/)
+    assert.ok(assist !== undefined, 'requirement conversation clarification needs a tool entry (issue #148 item 5: agent and human capabilities must be equal)')
+    assert.equal(toolAccessTable().studio_requirement_assist, 'read', 'read-only: writes nothing, same as /requirement/assist of the panel')
+    await assert.rejects(() => assist.execute({ message: 'build a settlement reconciliation' }, {}), /The host has no usable llm service/)
   })
 })
 
-// ------------------------------------------------------------------ #149 列负责人
+// ------------------------------------------------------------------ #149 column owners
 
-const TASK = (id, status, extra = {}) => ({ id, code: id.toUpperCase(), title: `卡 ${id}`, status, blocked: null, retryAt: 0, ...extra })
+const TASK = (id, status, extra = {}) => ({ id, code: id.toUpperCase(), title: `Card ${id}`, status, blocked: null, retryAt: 0, ...extra })
 
-test('#149 改列负责人前先算「下一轮会被派走哪些卡」：阻塞 / 在跑 / 已派过 / 退避中都不算', () => {
+test('#149 before changing a column owner compute "which cards the next round will dispatch": blocked / running / already dispatched / backing off do not count', () => {
   const tasks = [
     TASK('t-a', 'test'),
-    TASK('t-b', 'test', { blocked: { reason: '等人', at: 1 } }),
+    TASK('t-b', 'test', { blocked: { reason: 'waiting for a person', at: 1 } }),
     TASK('t-c', 'test'),
     TASK('t-d', 'test', { dispatch: { status: 'test', state: 'running' } }),
     TASK('t-e', 'test', { retryAt: Date.now() + 60_000 }),
@@ -164,37 +164,37 @@ test('#149 改列负责人前先算「下一轮会被派走哪些卡」：阻塞
     autoStatuses: ['design', 'test'],
     running: ['t-c'],
     before: () => undefined,
-    after: task => ({ kind: 'expert', expert: { id: 'qa', name: '测试工程师' } }),
+    after: task => ({ kind: 'expert', expert: { id: 'qa', name: 'QA Engineer' } }),
     now: Date.now(),
   })
   assert.equal(preview.auto, true)
-  assert.deepEqual(preview.cards.map(card => card.id), ['t-a'], '只有既没阻塞、没在跑、没派过、没退避的卡会被带走')
+  assert.deepEqual(preview.cards.map(card => card.id), ['t-a'], 'only cards that are not blocked, not running, not dispatched and not backing off are taken away')
   assert.equal(preview.count, 1)
-  assert.equal(preview.cards[0].wasUnassigned, true, '以前没人负责的卡要标出来（这正是「改配置把卡带走」的那批）')
-  assert.match(previewWarning(preview), /会让 1 张卡在下一轮自动派单里被派出去/)
+  assert.equal(preview.cards[0].wasUnassigned, true, 'cards that had no owner before must be flagged (this is exactly the batch that "a config change takes away")')
+  assert.match(previewWarning(preview), /This change will cause 1 card\(s\) to be dispatched in the next auto-dispatch round/)
 })
 
-test('#149 不是自动列时只提示不派：affected 仍列出候选，但 count=0', () => {
+test('#149 a non-auto column only hints and does not dispatch: affected still lists candidates but count=0', () => {
   const preview = dispatchPreview({
     tasks: [TASK('t-a', 'accept')],
     status: 'accept',
     autoStatuses: ['design'],
     before: () => undefined,
-    after: () => ({ kind: 'expert', expert: { id: 'product', name: '产品经理' } }),
+    after: () => ({ kind: 'expert', expert: { id: 'product', name: 'Product Manager' } }),
   })
   assert.equal(preview.auto, false)
   assert.equal(preview.count, 0)
   assert.equal(previewWarning(preview), '')
 })
 
-test('#149 describeOwner 把 owner 压成面板能显示的形状', () => {
-  assert.deepEqual(describeOwner({ kind: 'team', team: { id: 'team1', name: '结算团' }, expert: { id: 'lead', name: '团长' } }), {
-    kind: 'team', id: 'lead', name: '团长', team: 'team1', teamName: '结算团', role: '',
+test('#149 describeOwner flattens the owner into a shape the panel can display', () => {
+  assert.deepEqual(describeOwner({ kind: 'team', team: { id: 'team1', name: 'Settlement Team' }, expert: { id: 'lead', name: 'Team Lead' } }), {
+    kind: 'team', id: 'lead', name: 'Team Lead', team: 'team1', teamName: 'Settlement Team', role: '',
   })
   assert.equal(describeOwner(undefined), undefined)
 })
 
-// ------------------------------------------------------------------ 路由桩
+// ------------------------------------------------------------------ route stubs
 
 const RES = () => ({})
 
@@ -204,7 +204,7 @@ function stubTaskRoutes(store, { dispatcher } = {}) {
     sendJson: (res, status, payload) => { res.status = status; res.body = payload },
     publicState: () => ({ revision: 1 }),
     getDispatcher: () => dispatcher,
-    // 真实现里 applyConfig 会在 store.mutate 里做同一套 sanitize；这里只落 columns/experts，够验路由的分支。
+    // In the real implementation applyConfig runs the same sanitize inside store.mutate; here only columns/experts are stored, enough to verify the route branches.
     applyConfig: async (target, patch) => {
       await target.mutate(state => {
         if (patch.columns !== undefined) state.config.columns = { ...state.config.columns, ...patch.columns }
@@ -240,29 +240,29 @@ async function withStore(run) {
   }
 }
 
-test('#149 /columns/save 传 kind:role 就落成 role，不再静默降级成 expert', async () => {
+test('#149 /columns/save with kind:role is stored as role and no longer silently downgraded to expert', async () => {
   await withStore(async store => {
     stubTaskRoutes(store)
     const { handled, res } = await callTask(store, '/columns/save', { status: 'design', kind: 'role', id: 'architect' })
     assert.equal(handled, true)
     assert.equal(res.status, 200)
-    assert.deepEqual(res.body.column, { kind: 'role', id: 'architect' }, '返回值要是实际落库的那一列')
+    assert.deepEqual(res.body.column, { kind: 'role', id: 'architect' }, 'the return value must be the column actually stored')
     assert.deepEqual(store.snapshot().config.columns.design, { kind: 'role', id: 'architect' })
   })
 })
 
-test('#149 /columns/save 传不认识的 kind:role / 专家 / 团时直接报错，不静默降级', async () => {
+test('#149 /columns/save with an unknown kind:role / expert / team errors directly, no silent downgrade', async () => {
   await withStore(async store => {
     stubTaskRoutes(store)
-    await assert.rejects(() => callTask(store, '/columns/save', { status: 'design', kind: 'role', id: 'nobody' }), /角色「nobody」不在 config.roles 里/)
-    await assert.rejects(() => callTask(store, '/columns/save', { status: 'design', kind: 'expert', id: 'ghost' }), /专家「ghost」不存在/)
-    await assert.rejects(() => callTask(store, '/columns/save', { status: 'design', kind: 'team', id: 'ghost' }), /专家团「ghost」不存在/)
-    await assert.rejects(() => callTask(store, '/columns/save', { status: 'design', members: [{ kind: 'expert', id: 'ghost' }] }), /1 项的专家「ghost」不存在/)
-    assert.deepEqual(store.snapshot().config.columns.design, { kind: 'role', id: 'architect' }, '报错时不能改坏原配置（默认列按角色位）')
+    await assert.rejects(() => callTask(store, '/columns/save', { status: 'design', kind: 'role', id: 'nobody' }), /Role "nobody" is not in config.roles/)
+    await assert.rejects(() => callTask(store, '/columns/save', { status: 'design', kind: 'expert', id: 'ghost' }), /Expert "ghost" does not exist/)
+    await assert.rejects(() => callTask(store, '/columns/save', { status: 'design', kind: 'team', id: 'ghost' }), /Team "ghost" does not exist/)
+    await assert.rejects(() => callTask(store, '/columns/save', { status: 'design', members: [{ kind: 'expert', id: 'ghost' }] }), /Item 1: expert "ghost" does not exist/)
+    assert.deepEqual(store.snapshot().config.columns.design, { kind: 'role', id: 'architect' }, 'an error must not corrupt the original config (default columns follow role slots)')
   })
 })
 
-test('#149 /columns/save dryRun 只看不写，并把「会被派走的卡」带回来', async () => {
+test('#149 /columns/save dryRun only looks and does not write, and brings back the "cards that would be dispatched"', async () => {
   await withStore(async store => {
     const running = new Map()
     stubTaskRoutes(store, { dispatcher: { running, loadByExpert: () => new Map() } })
@@ -274,14 +274,14 @@ test('#149 /columns/save dryRun 只看不写，并把「会被派走的卡」带
     const { res } = await callTask(store, '/columns/save', { status: 'test', kind: 'expert', id: 'qa', dryRun: true })
     assert.equal(res.body.dryRun, true)
     assert.deepEqual(res.body.column, { kind: 'expert', id: 'qa' })
-    assert.equal(res.body.affected.count, 1, '这张卡以前没人负责，改完会被下一轮 tick 派出去')
+    assert.equal(res.body.affected.count, 1, 'this card had no owner before; after the change the next tick will dispatch it')
     assert.equal(res.body.affected.cards[0].id, 't-0000abcd')
-    assert.deepEqual(store.snapshot().config.columns.test, { kind: 'none', id: '' }, 'dryRun 不许落库')
+    assert.deepEqual(store.snapshot().config.columns.test, { kind: 'none', id: '' }, 'dryRun must not persist')
     assert.equal(store.snapshot().tasks.length, 1)
   })
 })
 
-test('#149 /columns/save 真落库时也带回 affected：面板据此提示「这次会派走 N 张」', async () => {
+test('#149 /columns/save also brings back affected when really persisting: the panel uses it to say "this will dispatch N cards"', async () => {
   await withStore(async store => {
     stubTaskRoutes(store, { dispatcher: { running: new Map(), loadByExpert: () => new Map() } })
     await store.mutate(state => {
@@ -292,26 +292,26 @@ test('#149 /columns/save 真落库时也带回 affected：面板据此提示「�
     const { res } = await callTask(store, '/columns/save', { status: 'test', kind: 'role', id: 'qa' })
     assert.equal(res.status, 200)
     assert.equal(res.body.affected.count, 1)
-    assert.match(res.body.warning, /会让 1 张卡/)
-    assert.deepEqual(store.snapshot().config.columns.test, { kind: 'role', id: 'qa' }, 'role 位真的落库了')
+    assert.match(res.body.warning, /will cause 1 card/)
+    assert.deepEqual(store.snapshot().config.columns.test, { kind: 'role', id: 'qa' }, 'the role slot was really stored')
   })
 })
 
-test('#150 /experts/save 传不认识的 role 直接 400 并列出可选值；ops 能存进去', async () => {
+test('#150 /experts/save with an unknown role gives 400 directly and lists the options; ops can be stored', async () => {
   await withStore(async store => {
     stubTaskRoutes(store)
     await assert.rejects(
-      () => callTask(store, '/experts/save', { expert: { name: '运营·结算', role: 'nobody' } }),
-      /角色「nobody」不在 config.roles 里：可选 product \/ architect \/ dev \/ qa \/ ops/,
+      () => callTask(store, '/experts/save', { expert: { name: 'Ops · Settlement', role: 'nobody' } }),
+      /Role "nobody" is not in config.roles: available product \/ architect \/ dev \/ qa \/ ops/,
     )
-    const { res } = await callTask(store, '/experts/save', { expert: { name: '运营·结算', role: 'ops', domain: '促销返利结算' } })
+    const { res } = await callTask(store, '/experts/save', { expert: { name: 'Ops · Settlement', role: 'ops', domain: 'promotion rebate settlement' } })
     assert.equal(res.status, 200)
-    assert.equal(res.body.expert.role, 'ops', '回读的那条就是落库的那条')
-    assert.ok(store.snapshot().config.experts.some(entry => entry.role === 'ops' && entry.name === '运营·结算'))
+    assert.equal(res.body.expert.role, 'ops', 'the read-back item is the stored item')
+    assert.ok(store.snapshot().config.experts.some(entry => entry.role === 'ops' && entry.name === 'Ops · Settlement'))
   })
 })
 
-test('#148 /agents/run 把 instruction 传下去（以前没有地方传开场白）', async () => {
+test('#148 /agents/run passes instruction down (previously there was nowhere to pass an opening)', async () => {
   await withStore(async store => {
     const calls = []
     const dispatcher = {
@@ -328,64 +328,64 @@ test('#148 /agents/run 把 instruction 传下去（以前没有地方传开场�
     })
     const call = body => handleAgentsRoute({ method: 'POST', route: '/agents/run', req: { body }, res: RES(), store, url: new URL('http://x/agents/run') })
 
-    await call({ id: 't-1ade5b86', expert: 'dev', instruction: '先看下卡片' })
-    assert.deepEqual(calls[0], ['t-1ade5b86', 'dev', '先看下卡片'], 'instruction 要能传下去（以前没有地方传）')
+    await call({ id: 't-1ade5b86', expert: 'dev', instruction: 'Look at the card first' })
+    assert.deepEqual(calls[0], ['t-1ade5b86', 'dev', 'Look at the card first'], 'instruction must be passed down (previously there was nowhere to pass it)')
   })
 })
 
-test('#148 launchNow 的失败分开报：卡不存在与目标不存在不再共用「这一列没人负责」', async () => {
+test('#148 launchNow failures are reported separately: a missing card and a missing target no longer share "nobody owns this column"', async () => {
   await withStore(async store => {
     const dispatcher = new Dispatcher({}, store)
-    await assert.rejects(() => dispatcher.launchNow('t-nosuch', 'dev'), /卡 t-nosuch 不存在：看板里没有这张卡/)
+    await assert.rejects(() => dispatcher.launchNow('t-nosuch', 'dev'), /Card t-nosuch does not exist: the board has no such card/)
     await store.mutate(state => { state.tasks.push(TASK('t-0000abcd', 'dev')) })
-    await assert.rejects(() => dispatcher.launchNow('t-0000abcd', 'nosuch'), /没有 id 为「nosuch」的专家或专家团/)
-    await assert.rejects(() => dispatcher.launchNow('t-0000abcd', 'team-nope'), /没有 id 为「team-nope」的专家或专家团/)
+    await assert.rejects(() => dispatcher.launchNow('t-0000abcd', 'nosuch'), /No expert or team has the id "nosuch"/)
+    await assert.rejects(() => dispatcher.launchNow('t-0000abcd', 'team-nope'), /No expert or team has the id "team-nope"/)
   })
 })
 
-test('#148 resolveDispatchTarget 分得清专家 / 专家团 / 停用 / 团没成员 / 不存在', () => {
+test('#148 resolveDispatchTarget tells apart expert / team / disabled / team without members / missing', () => {
   const config = {
     experts: [
-      { id: 'dev', name: '开发工程师', enabled: true },
-      { id: 'off', name: '停用的专家', enabled: false },
+      { id: 'dev', name: 'Developer', enabled: true },
+      { id: 'off', name: 'Disabled Expert', enabled: false },
     ],
     teams: [
-      { id: 'team1', name: '结算团', lead: 'dev', members: ['dev'], enabled: true },
-      { id: 'team0', name: '空团', lead: '', members: [], enabled: true },
+      { id: 'team1', name: 'Settlement Team', lead: 'dev', members: ['dev'], enabled: true },
+      { id: 'team0', name: 'Empty Team', lead: '', members: [], enabled: true },
     ],
   }
   assert.deepEqual(resolveDispatchTarget(config, 'dev').owner, { kind: 'expert', id: 'dev' })
   assert.deepEqual(resolveDispatchTarget(config, 'team1').owner, { kind: 'team', id: 'team1' })
-  assert.match(resolveDispatchTarget(config, 'off').error, /已停用/)
-  assert.match(resolveDispatchTarget(config, 'team0').error, /没有成员/)
-  assert.match(resolveDispatchTarget(config, 'nosuch').error, /没有 id 为「nosuch」的专家或专家团/)
-  assert.match(resolveDispatchTarget(config, 'nosuch').error, /现有专家：dev/, '要给出可用的 id，别只说找不到')
+  assert.match(resolveDispatchTarget(config, 'off').error, /is disabled/)
+  assert.match(resolveDispatchTarget(config, 'team0').error, /has no members/)
+  assert.match(resolveDispatchTarget(config, 'nosuch').error, /No expert or team has the id "nosuch"/)
+  assert.match(resolveDispatchTarget(config, 'nosuch').error, /existing experts: dev/, 'must give the usable ids, not just say not found')
 })
 
-test('#148 无卡会话的提示词是「对话模式」：不派工、不改代码、不往看板写评论', () => {
+test('#148 the card-less session prompt is "chat mode": no dispatching, no code changes, no board comments', () => {
   const prompt = buildChatPrompt({
-    expert: { id: 'dev', name: '开发工程师', description: '按方案实现', domain: '结算', skills: ['gitlab-mr-review'] },
-    team: { id: 'team1', name: '结算团', members: ['dev', 'qa'] },
-    topic: '下个版本先做哪几张卡？',
-    instruction: '预算只有两个人周',
-    config: { experts: [{ id: 'dev', name: '开发工程师' }, { id: 'qa', name: '测试工程师', description: '验证' }] },
+    expert: { id: 'dev', name: 'Developer', description: 'implements according to the plan', domain: 'settlement', skills: ['gitlab-mr-review'] },
+    team: { id: 'team1', name: 'Settlement Team', members: ['dev', 'qa'] },
+    topic: 'Which cards should we do first in the next version?',
+    instruction: 'The budget is only two person-weeks',
+    config: { experts: [{ id: 'dev', name: 'Developer' }, { id: 'qa', name: 'QA Engineer', description: 'verifies' }] },
   })
-  assert.match(prompt, /现在是在和人对话，不是在接工单/)
-  assert.match(prompt, /不要改代码、不要建卡、不要往看板写评论/)
-  assert.match(prompt, /话题：下个版本先做哪几张卡？/)
-  assert.match(prompt, /补充说明：预算只有两个人周/)
-  assert.match(prompt, /你在「结算团」专家团里/, '团要说明由团长接话 + 成员名单')
-  assert.doesNotMatch(prompt, /studio_task_update/, '对话模式不该出现派单那套「推进卡片」要求')
+  assert.match(prompt, /You are now talking with a human, not picking up a work order/)
+  assert.match(prompt, /do not change code, do not create cards, and do not write comments on the board/)
+  assert.match(prompt, /Topic: Which cards should we do first in the next version\?/)
+  assert.match(prompt, /Additional notes: The budget is only two person-weeks/)
+  assert.match(prompt, /You are in the team "Settlement Team"/, 'the team must say the lead answers first + the member list')
+  assert.doesNotMatch(prompt, /studio_task_update/, 'chat mode must not contain the dispatch "advance the card" requirements')
 })
 
-test('#148 会话名：chat 会话不是派单会话，但用量统计认得出它是哪个专家', () => {
-  assert.equal(parseStudioSession('studio-chat-dev-ab12cd34'), null, '没有卡，执行播报不能往一张叫 chat 的卡上灌评论')
-  assert.deepEqual(parseStudioSession('studio-t-1ade5b86-dev'), { taskId: 't-1ade5b86', expertId: 'dev' }, '卡派单会话照旧')
+test('#148 session name: a chat session is not a dispatch session, but usage stats can tell which expert it is', () => {
+  assert.equal(parseStudioSession('studio-chat-dev-ab12cd34'), null, 'no card, so the execution feed must not pour comments onto a card called chat')
+  assert.deepEqual(parseStudioSession('studio-t-1ade5b86-dev'), { taskId: 't-1ade5b86', expertId: 'dev' }, 'card dispatch sessions stay as they were')
   assert.deepEqual(parseSessionName('studio-chat-dev-ab12cd34'), { taskId: '', expert: 'dev', adHoc: true })
   assert.deepEqual(parseSessionName('studio-t-1ade5b86-dev'), { taskId: 't-1ade5b86', expert: 'dev' })
 })
 
-test('#148 会话出口：/agents/chat 认 expert 或 team，缺话题时报错，参数原样交给 startChat', async () => {
+test('#148 session entry: /agents/chat accepts expert or team, errors on a missing topic, and hands the parameters to startChat unchanged', async () => {
   await withStore(async store => {
     const calls = []
     const dispatcher = {
@@ -393,7 +393,7 @@ test('#148 会话出口：/agents/chat 认 expert 或 team，缺话题时报错�
       loadByExpert: () => new Map(),
       startChat: async args => {
         calls.push(args)
-        return { ok: true, sessionId: 'studio-chat-dev-ab12cd34', expert: { id: 'dev', name: '开发工程师' }, team: null, workdir: '/tmp', topic: args.topic, hint: '去侧栏接着聊' }
+        return { ok: true, sessionId: 'studio-chat-dev-ab12cd34', expert: { id: 'dev', name: 'Developer' }, team: null, workdir: '/tmp', topic: args.topic, hint: 'continue in the sidebar' }
       },
     }
     configureAgentsRoutes({
@@ -408,39 +408,39 @@ test('#148 会话出口：/agents/chat 认 expert 或 team，缺话题时报错�
       return { handled, res }
     }
 
-    const { res } = await call({ team: 'team1', topic: '先聊下个版本', workdir: '/tmp/x' })
+    const { res } = await call({ team: 'team1', topic: 'Chat about the next version first', workdir: '/tmp/x' })
     assert.equal(res.status, 200)
     assert.equal(res.body.sessionId, 'studio-chat-dev-ab12cd34')
-    assert.deepEqual(calls[0], { expert: 'team1', member: '', topic: '先聊下个版本', instruction: '', workdir: '/tmp/x' }, 'team 也能开局（默认团长），workdir 要传下去')
-    await call({ expert: 'team1', member: 'qa', topic: '找测试聊' })
-    assert.equal(calls[1].member, 'qa', '专家团可以指定成员接话')
+    assert.deepEqual(calls[0], { expert: 'team1', member: '', topic: 'Chat about the next version first', instruction: '', workdir: '/tmp/x' }, 'a team can also start the chat (team lead by default); workdir must be passed down')
+    await call({ expert: 'team1', member: 'qa', topic: 'talk to QA' })
+    assert.equal(calls[1].member, 'qa', 'a team may name the member who answers')
   })
 })
 
-test('#148 resolveChatSpeaker：专家就是本人，团默认团长，指定成员要在团里', () => {
+test('#148 resolveChatSpeaker: an expert is themselves, a team defaults to its lead, a named member must be in the team', () => {
   const config = {
-    experts: [{ id: 'lead', name: '团长' }, { id: 'qa', name: '测试' }],
-    teams: [{ id: 'team1', name: '结算团', lead: 'lead', members: ['lead', 'qa'] }],
+    experts: [{ id: 'lead', name: 'Team Lead' }, { id: 'qa', name: 'QA' }],
+    teams: [{ id: 'team1', name: 'Settlement Team', lead: 'lead', members: ['lead', 'qa'] }],
   }
   const expertTarget = resolveDispatchTarget(config, 'qa')
   assert.equal(resolveChatSpeaker(config, expertTarget, '').expert.id, 'qa')
-  assert.match(resolveChatSpeaker(config, expertTarget, 'lead').error, /是专家不是专家团/, 'member 只对专家团有意义')
+  assert.match(resolveChatSpeaker(config, expertTarget, 'lead').error, /is an expert, not a team/, 'member only makes sense for a team')
 
   const teamTarget = resolveDispatchTarget(config, 'team1')
-  assert.equal(resolveChatSpeaker(config, teamTarget, '').expert.id, 'lead', '默认团长')
-  assert.equal(resolveChatSpeaker(config, teamTarget, 'qa').expert.id, 'qa', '指定成员')
+  assert.equal(resolveChatSpeaker(config, teamTarget, '').expert.id, 'lead', 'default team lead')
+  assert.equal(resolveChatSpeaker(config, teamTarget, 'qa').expert.id, 'qa', 'named member')
   const bad = resolveChatSpeaker(config, teamTarget, 'ghost')
-  assert.match(bad.error, /不在专家团「结算团」的成员里/)
-  assert.match(bad.error, /团长 \/ 测试/, '要列出成员，别只说找不到')
+  assert.match(bad.error, /is not among the members of team "Settlement Team"/)
+  assert.match(bad.error, /Team Lead \/ QA/, 'must list the members, not just say not found')
 })
 
-test('#148 无卡会话进运行态、能被 /agents/stop 按 sessionId 停掉', async () => {
+test('#148 a card-less session enters the running state and can be stopped by sessionId via /agents/stop', async () => {
   await withStore(async store => {
     const aborted = []
     const dispatcher = new Dispatcher({ agents: { get: id => ({ abort: () => { aborted.push(id) } }) } }, store)
-    dispatcher.chats.set('studio-chat-dev-ab12cd34', { sessionId: 'studio-chat-dev-ab12cd34', expert: 'dev', expertName: '开发工程师', team: '', topic: '聊两句', workdir: '/tmp', at: Date.now() })
-    assert.equal(dispatcher.status().chats.length, 1, '/agents 要能看见无卡会话')
-    assert.equal(dispatcher.status().running.length, 0, '但不能占卡的派单槽位')
+    dispatcher.chats.set('studio-chat-dev-ab12cd34', { sessionId: 'studio-chat-dev-ab12cd34', expert: 'dev', expertName: 'Developer', team: '', topic: 'a quick chat', workdir: '/tmp', at: Date.now() })
+    assert.equal(dispatcher.status().chats.length, 1, '/agents must be able to see card-less sessions')
+    assert.equal(dispatcher.status().running.length, 0, 'but they must not take a card dispatch slot')
 
     configureAgentsRoutes({
       readJsonBody: async req => req.body ?? {},
@@ -452,34 +452,34 @@ test('#148 无卡会话进运行态、能被 /agents/stop 按 sessionId 停掉',
     await handleAgentsRoute({ method: 'POST', route: '/agents/stop', req: { body: { sessionId: 'studio-chat-dev-ab12cd34' } }, res, store, url: new URL('http://x/agents/stop') })
     assert.equal(res.status, 200)
     assert.equal(res.body.stopped, true)
-    assert.deepEqual(aborted, ['studio-chat-dev-ab12cd34'], '要真的 abort 那个会话')
-    assert.equal(dispatcher.status().chats.length, 0, '停掉后运行态里不再有它')
-    assert.equal(dispatcher.abortSession('studio-chat-nope-000000'), false, '不存在的会话返回 false，不抛')
+    assert.deepEqual(aborted, ['studio-chat-dev-ab12cd34'], 'must really abort that session')
+    assert.equal(dispatcher.status().chats.length, 0, 'once stopped it is no longer in the running state')
+    assert.equal(dispatcher.abortSession('studio-chat-nope-000000'), false, 'a non-existent session returns false and does not throw')
   })
 })
 
-// ------------------------------------------------------------------ #148 评论补充：mention 入口
+// ------------------------------------------------------------------ #148 comment addendum: mention entry
 
-test('#148 resolveMentionTarget：按名字或 id 认专家/团，role 走白名单，找不到列出可选项', () => {
+test('#148 resolveMentionTarget: experts/teams are recognised by name or id, role goes through the allowlist, and options are listed when nothing is found', () => {
   const config = {
     roles: ['product', 'dev'],
     experts: [
-      { id: 'dev', name: '开发工程师', enabled: true },
-      { id: 'qa1', name: '测试工程师', enabled: true },
-      { id: 'off', name: '停用的专家', enabled: false },
+      { id: 'dev', name: 'Developer', enabled: true },
+      { id: 'qa1', name: 'QA Engineer', enabled: true },
+      { id: 'off', name: 'Disabled Expert', enabled: false },
     ],
-    teams: [{ id: 'team1', name: '结算团', enabled: true }],
+    teams: [{ id: 'team1', name: 'Settlement Team', enabled: true }],
   }
-  assert.deepEqual(resolveMentionTarget(config, '开发工程师').mention, { kind: 'expert', id: 'dev' })
-  assert.deepEqual(resolveMentionTarget(config, '@qa1').mention, { kind: 'expert', id: 'qa1' }, '首位的 @ 要忽略')
-  assert.deepEqual(resolveMentionTarget(config, '结算团', 'team').mention, { kind: 'team', id: 'team1' })
+  assert.deepEqual(resolveMentionTarget(config, 'Developer').mention, { kind: 'expert', id: 'dev' })
+  assert.deepEqual(resolveMentionTarget(config, '@qa1').mention, { kind: 'expert', id: 'qa1' }, 'a leading @ must be ignored')
+  assert.deepEqual(resolveMentionTarget(config, 'Settlement Team', 'team').mention, { kind: 'team', id: 'team1' })
   assert.deepEqual(resolveMentionTarget(config, 'dev', 'role').mention, { kind: 'role', id: 'dev' })
-  assert.match(resolveMentionTarget(config, 'qa1', 'team').error, /没有名字或 id 为「qa1」的专家团/, 'kind 限定时另一个类型不算命中')
-  assert.match(resolveMentionTarget(config, 'off').error, /没有名字或 id 为「off」/, '停用的专家不参与')
-  assert.match(resolveMentionTarget(config, 'ghost').error, /现有：开发工程师/, '要列出可选项')
+  assert.match(resolveMentionTarget(config, 'qa1', 'team').error, /No team has the name or id "qa1"/, 'with kind restricted, the other type is not a hit')
+  assert.match(resolveMentionTarget(config, 'off').error, /No expert\/team has the name or id "off"/, 'disabled experts do not take part')
+  assert.match(resolveMentionTarget(config, 'ghost').error, /available: Developer/, 'must list the options')
 })
 
-test('#148 /mention 认 kind:role（不再降级成 expert），目标不存在直接 400', async () => {
+test('#148 /mention accepts kind:role (no longer downgraded to expert) and errors directly when the target does not exist', async () => {
   await withStore(async store => {
     const calls = []
     stubTaskRoutes(store, {
@@ -491,21 +491,21 @@ test('#148 /mention 认 kind:role（不再降级成 expert），目标不存在�
         abortTask: () => 0,
       },
     })
-    const { res } = await callTask(store, '/mention', { taskId: 't-1ade5b86', kind: 'role', id: 'dev', instruction: '先看边界' })
+    const { res } = await callTask(store, '/mention', { taskId: 't-1ade5b86', kind: 'role', id: 'dev', instruction: 'Check the boundaries first' })
     assert.equal(res.status, 200)
-    assert.deepEqual(calls[0], ['t-1ade5b86', { kind: 'role', id: 'dev' }, '先看边界'], 'role 要原样传下去')
-    await assert.rejects(() => callTask(store, '/mention', { taskId: 't-1ade5b86', kind: 'role', id: 'nobody' }), /不在 config.roles 里/)
-    await assert.rejects(() => callTask(store, '/mention', { taskId: 't-1ade5b86', kind: 'expert', id: 'ghost' }), /没有 id 为「ghost」/)
+    assert.deepEqual(calls[0], ['t-1ade5b86', { kind: 'role', id: 'dev' }, 'Check the boundaries first'], 'role must be passed down unchanged')
+    await assert.rejects(() => callTask(store, '/mention', { taskId: 't-1ade5b86', kind: 'role', id: 'nobody' }), /is not in config.roles/)
+    await assert.rejects(() => callTask(store, '/mention', { taskId: 't-1ade5b86', kind: 'expert', id: 'ghost' }), /ghost/)
   })
 })
 
-test('#148 工具层有 studio_task_mention：按名字派出并把 instruction 传下去', async () => {
+test('#148 the tool layer has studio_task_mention: dispatches by name and passes instruction down', async () => {
   await withStore(async store => {
     const calls = []
     const registered = []
     const ctx = { tools: { register: tool => { registered.push(tool); return () => {} } }, effect: () => () => {} }
     configureToolHost({
-      toolOperator: () => '自检',
+      toolOperator: () => 'self-check',
       toolLevel: () => 'write',
       checkToolAccess: () => ({ level: 'write', denial: null }),
       recordAudit: async () => {},
@@ -517,46 +517,46 @@ test('#148 工具层有 studio_task_mention：按名字派出并把 instruction 
     })
     registerTools(ctx, store)
     const mention = registered.find(tool => tool.name === 'studio_task_mention')
-    assert.ok(mention !== undefined, 'agent 要能直接派活，不用写评论碰运气')
+    assert.ok(mention !== undefined, 'an agent must be able to dispatch work directly, without writing a comment and hoping')
     assert.equal(toolAccessTable().studio_task_mention, 'write')
-    const out = await mention.execute({ id: 't-1ade5b86', target: '开发工程师', instruction: '只改路由' }, {})
-    assert.match(out, /派给 开发工程师/)
-    const expert = store.snapshot().config.experts.find(item => item.name === '开发工程师')
-    assert.deepEqual(calls[0], ['t-1ade5b86', { kind: 'expert', id: expert?.id }, '只改路由'])
-    await assert.rejects(() => mention.execute({ id: 't-1ade5b86', target: '不存在的人' }, {}), /没有名字或 id 为「不存在的人」/)
+    const out = await mention.execute({ id: 't-1ade5b86', target: 'Developer', instruction: 'Only change the routes' }, {})
+    assert.match(out, /Dispatched t-1ade5b86 to Developer/)
+    const expert = store.snapshot().config.experts.find(item => item.name === 'Developer')
+    assert.deepEqual(calls[0], ['t-1ade5b86', { kind: 'expert', id: expert?.id }, 'Only change the routes'])
+    await assert.rejects(() => mention.execute({ id: 't-1ade5b86', target: 'Nobody Here' }, {}), /No expert\/team has the name or id "Nobody Here"/)
   })
 })
 
 // ------------------------------------------------------------------ #155 / #156 / #157
 
-/* issue #155 的口径不一致：展开候选池用「有效领域」（含需求继承），打分只看卡自己的 domain。
-   注意触发面：拆卡出来的卡由 createTask 回填了 domain，正常链路不受影响；
-   会暴露的是「需求 domain 后补 / 卡没挂需求 / 卡被清空 domain」——这里用「卡没写、需求上有」这条形状断言契约。 */
-test('#155 best_match 按「有效领域」打分（卡没写 domain 时继承需求的），不再退化成取第一个', () => {
+/* issue #155 inconsistent criteria: expanding the candidate pool uses the "effective domain" (including requirement inheritance), while scoring looks only at the card's own domain.
+   Note the trigger surface: cards split out get their domain back-filled by createTask, so the normal path is unaffected;
+   what it exposes is "requirement domain added later / card not attached to a requirement / card domain cleared" -- here the shape "card has none, requirement has it" asserts the contract. */
+test('#155 best_match scores by the "effective domain" (inheriting the one of the requirement when the card has none) and no longer degrades to taking the first', () => {
   const config = {
     roles: ['dev'],
     experts: [
-      { id: 'general', name: '通用开发', role: 'dev', domain: '', enabled: true },
-      { id: 'settle', name: '结算开发', role: 'dev', domain: '促销返利结算', enabled: true },
+      { id: 'general', name: 'General Dev', role: 'dev', domain: '', enabled: true },
+      { id: 'settle', name: 'Settlement Dev', role: 'dev', domain: 'promotion rebate settlement', enabled: true },
     ],
     teams: [],
   }
-  const column = { id: 'dev', label: '开发中', role: 'dev' }
+  const column = { id: 'dev', label: 'In Development', role: 'dev' }
   const pool = { kind: 'pool', id: '', strategy: 'best_match', members: [{ kind: 'expert', id: 'general' }, { kind: 'expert', id: 'settle' }] }
   const configWithPool = { ...config, columns: { dev: pool } }
-  const task = { id: 't-syn', title: '结算补差', domain: '', requirementId: 'r1' }
-  const st = { config: configWithPool, requirements: [{ id: 'r1', domain: '促销返利结算' }], tasks: [task] }
+  const task = { id: 't-syn', title: 'Settlement top-up', domain: '', requirementId: 'r1' }
+  const st = { config: configWithPool, requirements: [{ id: 'r1', domain: 'promotion rebate settlement' }], tasks: [task] }
   const domain = taskDomain(task, st)
-  assert.equal(domain, '促销返利结算', '卡没写 domain 时继承需求的')
+  assert.equal(domain, 'promotion rebate settlement', 'inherits the requirement\'s when the card has no domain')
   const candidates = columnCandidates(configWithPool, column, domain)
   const picked = pickFromPool(candidates, pool, task, column, new Map(), domain)
-  assert.equal(picked?.expert?.id, 'settle', '有效领域要参与打分（以前只看 task.domain，永远 0 分 → 取第一个）')
-  // 不传 domain 的老调用方式保持兼容：退回卡自己的 domain
-  assert.equal(matchScore({ expert: config.experts[1] }, task, column, ''), 20, '只有角色位那 20 分')
-  assert.equal(matchScore({ expert: config.experts[1] }, task, column, domain), 70, '角色位 20 + 领域 50')
+  assert.equal(picked?.expert?.id, 'settle', 'the effective domain must take part in scoring (it used to look only at task.domain: always 0 -> take the first)')
+  // The old calling style without domain stays compatible: fall back to the card's own domain
+  assert.equal(matchScore({ expert: config.experts[1] }, task, column, ''), 20, 'only the 20 points for the role slot')
+  assert.equal(matchScore({ expert: config.experts[1] }, task, column, domain), 70, 'role slot 20 + domain 50')
 })
 
-test('#156 评论里的 @ 认全角 ＠；@dev 不会被 @developer 命中', () => {
+test('#156 @ in comments recognises the full-width ＠; @dev is not hit by @developer', () => {
   const config = {
     experts: [
       { id: 'dev', name: '开发工程师', enabled: true },
@@ -566,14 +566,14 @@ test('#156 评论里的 @ 认全角 ＠；@dev 不会被 @developer 命中', () 
     ],
     teams: [],
   }
-  assert.equal(parseMentions('＠架构师 看一下', config).length, 1, '中文输入法的全角 ＠ 也要生效')
+  assert.equal(parseMentions('＠架构师 看一下', config).length, 1, 'the full-width ＠ of Chinese input methods must also work')
   assert.deepEqual(parseMentions('＠架构师 看一下', config).map(hit => hit.name), ['架构师'])
-  assert.deepEqual(parseMentions('@dev 看一下', config).map(hit => hit.id), ['dev'], '@dev 不该顺带命中 developer')
+  assert.deepEqual(parseMentions('@dev 看一下', config).map(hit => hit.id), ['dev'], '@dev must not also hit developer')
   assert.deepEqual(parseMentions('@developer 看一下', config).map(hit => hit.id), ['developer-2'])
-  assert.deepEqual(parseMentions('@架构师助理 看一下', config).map(hit => hit.name), ['架构师助理'], '长名字优先，短的不要重复命中')
-  assert.equal(parseMentions('`@架构师` 只是引用', config).length, 0, '行内代码里的不算')
+  assert.deepEqual(parseMentions('@架构师助理 看一下', config).map(hit => hit.name), ['架构师助理'], 'the long name wins; the short one must not hit again')
+  assert.equal(parseMentions('`@架构师` 只是引用', config).length, 0, 'inside inline code does not count')
 
-  /* 真机：专家叫「支付产品经理」，人写「@产品经理」静默没派。唯一包含才算，多个就视为歧义。 */
+  /* Real machine: the expert is named "支付产品经理" (Payment Product Manager), a person writes "@产品经理" (@Product Manager) and nothing is dispatched silently. Only a unique containment counts; several are ambiguous. (CJK fixtures are deliberate: this exercises CJK substring matching.) */
   const partial = {
     experts: [
       { id: 'pm-pay', name: '支付产品经理', enabled: true },
@@ -581,8 +581,8 @@ test('#156 评论里的 @ 认全角 ＠；@dev 不会被 @developer 命中', () 
     ],
     teams: [],
   }
-  assert.deepEqual(parseMentions('@产品经理 请收口', partial).map(hit => hit.id), ['pm-pay'], '名字写不全：唯一包含就算命中')
-  assert.deepEqual(parseMentions('@支付产品经理 请收口', partial).map(hit => hit.id), ['pm-pay'], '写全仍然命中')
+  assert.deepEqual(parseMentions('@产品经理 请收口', partial).map(hit => hit.id), ['pm-pay'], 'incomplete name: a unique containment counts as a hit')
+  assert.deepEqual(parseMentions('@支付产品经理 请收口', partial).map(hit => hit.id), ['pm-pay'], 'a full name still hits')
   const ambiguous = {
     experts: [
       { id: 'pm-pay', name: '支付产品经理', enabled: true },
@@ -590,11 +590,11 @@ test('#156 评论里的 @ 认全角 ＠；@dev 不会被 @developer 命中', () 
     ],
     teams: [],
   }
-  assert.deepEqual(parseMentions('@产品经理 请收口', ambiguous).map(hit => hit.id), [], '命中多个就当歧义，不派')
-  assert.equal(parseMentions('`@产品经理` 只是引用', partial).length, 0, '行内代码里的仍不算')
+  assert.deepEqual(parseMentions('@产品经理 请收口', ambiguous).map(hit => hit.id), [], 'several hits count as ambiguous: do not dispatch')
+  assert.equal(parseMentions('`@产品经理` 只是引用', partial).length, 0, 'inside inline code still does not count')
 })
 
-test('#157 tick 收回「state=running 但会话早没了」的派单印记，下一轮重派', async () => {
+test('#157 tick reclaims the dispatch mark of "state=running but the session is long gone" and re-dispatches next round', async () => {
   await withStore(async store => {
     configureDispatcher({ bugSla: () => null })
     const qa = store.snapshot().config.experts.find(expert => expert.role === 'qa')
@@ -604,7 +604,7 @@ test('#157 tick 收回「state=running 但会话早没了」的派单印记，�
       state.config.agents.autoStatuses = ['test']
       if (qa !== undefined) state.config.columns.test = owner
       state.tasks.push({
-        id: 't-stale001', code: 'DEV-STALE', title: '印记没回收的卡', status: 'test', type: 'dev', role: 'qa',
+        id: 't-stale001', code: 'DEV-STALE', title: 'Card whose mark was not reclaimed', status: 'test', type: 'dev', role: 'qa',
         comments: [], history: [], checklist: [], cases: [], artifacts: [], blocked: null, retryAt: 0,
         dispatch: { state: 'running', status: 'test', expert: String(qa?.id ?? ''), sessionId: 'studio-t-stale001-dev', key: 'k', at: Date.now() - 20 * 60 * 1000 },
       })
@@ -614,11 +614,11 @@ test('#157 tick 收回「state=running 但会话早没了」的派单印记，�
     dispatcher.launch = async task => { launched.push(task.id) }
     await dispatcher.tick()
     const after = store.snapshot().tasks.find(task => task.id === 't-stale001')
-    assert.equal(after.dispatch.state, 'stopped', '挂死的 running 印记要收回来')
-    assert.equal(after.dispatch.status, '', '清掉 status，下一轮才会重派')
-    assert.ok((after.history ?? []).some(item => String(item.note ?? '').includes('派单印记已收回')), '历史里要说明发生了什么')
-    assert.deepEqual(launched, [], '收回的这一轮不急着重派')
+    assert.equal(after.dispatch.state, 'stopped', 'a hung running mark must be reclaimed')
+    assert.equal(after.dispatch.status, '', 'status cleared so that the next round re-dispatches')
+    assert.ok((after.history ?? []).some(item => String(item.note ?? '').includes('Dispatch mark reclaimed')), 'history must say what happened')
+    assert.deepEqual(launched, [], 'the round that reclaims does not rush to re-dispatch')
     await dispatcher.tick()
-    assert.deepEqual(launched, ['t-stale001'], '下一轮重新派出去')
+    assert.deepEqual(launched, ['t-stale001'], 'dispatched again next round')
   })
 })

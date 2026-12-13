@@ -1,4 +1,4 @@
-// 设计评审打回 = 回到「待评审」（2026-12-01 用户拍板）：卡退回设计列，方案状态不能停在「要求修改」。
+// Design review rejection = back to "pending review" (owner decision 2026-12-01): the card returns to the design column, and the design status must not stay at "changes requested".
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -15,9 +15,9 @@ const withStore = async fn => {
     await store.ready
     await store.mutate(state => {
       state.tasks.push({
-        id: 't-1', code: 'DEV-001', title: '带方案的卡', status: 'dev', type: 'dev',
+        id: 't-1', code: 'DEV-001', title: 'Card with a design', status: 'dev', type: 'dev',
         createdAt: Date.now(), updatedAt: Date.now(), history: [], cases: [], checklist: [], artifacts: [],
-        design: { status: 'approved', drafts: [{ id: 'd1', name: 'A 稿', link: 'https://example.com/a' }], chosenId: 'd1', note: '' },
+        design: { status: 'approved', drafts: [{ id: 'd1', name: 'Draft A', link: 'https://example.com/a' }], chosenId: 'd1', note: '' },
       })
     })
     await fn(store)
@@ -27,33 +27,33 @@ const withStore = async fn => {
   }
 }
 
-test('设计评审打回：状态回到「待评审」，理由留在 note 与历史里，卡退回设计列', async () => {
+test('design review rejection: status returns to "pending review", the reason stays in note and history, the card returns to the design column', async () => {
   await withStore(async store => {
-    await saveTaskDesign(store, 't-1', { status: 'changes_requested', note: '间距和栅格对不上，改完再看' }, '架构师')
+    await saveTaskDesign(store, 't-1', { status: 'changes_requested', note: 'Spacing and grid do not match, review again after fixing' }, 'Architect')
     const task = store.snapshot().tasks.find(item => item.id === 't-1')
-    assert.equal(task.design.status, 'pending', '打回后回到待评审，不再停在「要求修改」')
-    assert.match(String(task.design.note ?? ''), /间距和栅格/, '打回理由要留在 design.note')
-    assert.equal(task.status, 'design', '卡退回设计列（复用设计退回规则）')
+    assert.equal(task.design.status, 'pending', 'after rejection it goes back to pending review, no longer stuck at "changes requested"')
+    assert.match(String(task.design.note ?? ''), /Spacing and grid/, 'the rejection reason must stay in design.note')
+    assert.equal(task.status, 'design', 'the card returns to the design column (reusing the design send-back rule)')
     const notes = (task.history ?? []).map(entry => String(entry.note ?? ''))
-    assert.ok(notes.some(note => note.includes('设计评审打回')), '历史里要有一条打回记录：' + notes.join(' / '))
-    assert.ok(notes.some(note => note.includes('设计退回')), '历史里要有退回设计列那条')
+    assert.ok(notes.some(note => note.includes('Design review rejected')), 'history must have a rejection entry: ' + notes.join(' / '))
+    assert.ok(notes.some(note => note.includes('Design sent back')), 'history must have the entry for returning to the design column')
   })
 })
 
-test('设计闸门关着时，显式打回同样把卡退回设计列（闸门关≠打回了还能进开发）', async () => {
+test('with the design gate off, an explicit rejection also returns the card to the design column (gate off ≠ a rejected design may still enter development)', async () => {
   await withStore(async store => {
     await store.mutate(state => { state.config.design = { ...(state.config.design ?? {}), enabled: false } })
-    await saveTaskDesign(store, 't-1', { status: 'changes_requested', note: '方案要改' }, '架构师')
+    await saveTaskDesign(store, 't-1', { status: 'changes_requested', note: 'The design needs changes' }, 'Architect')
     const task = store.snapshot().tasks.find(item => item.id === 't-1')
     assert.equal(task.design.status, 'pending')
-    assert.equal(task.status, 'design', '闸门关着也要退回设计列')
+    assert.equal(task.status, 'design', 'must return to the design column even with the gate off')
   })
 })
 
-test('设计评审通过：状态保持 approved，卡不动', async () => {
+test('design review approved: status stays approved, the card does not move', async () => {
   await withStore(async store => {
     await store.mutate(state => { state.tasks[0].status = 'design' })
-    await saveTaskDesign(store, 't-1', { status: 'approved' }, '架构师')
+    await saveTaskDesign(store, 't-1', { status: 'approved' }, 'Architect')
     const task = store.snapshot().tasks.find(item => item.id === 't-1')
     assert.equal(task.design.status, 'approved')
     assert.equal(task.status, 'design')

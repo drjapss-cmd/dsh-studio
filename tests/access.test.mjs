@@ -1,4 +1,4 @@
-// 成员权限（issue #241）：超管身份对齐、自锁配置的识别与兜底、文案不再指向不存在的控件。
+// Member access (issue #241): super-admin identity alignment, detection and fallback of self-locking config, wording no longer points at a control that does not exist.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -6,48 +6,48 @@ import { SUPER_ADMIN_NAMES, accessAdmins, accessLockedOut, checkAccess, withAdmi
 
 const config = (access) => ({ access })
 
-test('关掉成员权限时一律放行（单机用法）', () => {
-  assert.equal(checkAccess(config({ enabled: false, members: [] }), '任何人', 'admin', false), null)
-  assert.equal(checkAccess({}, '任何人', 'admin', true), null)
+test('everything is allowed when member access is off (single-machine use)', () => {
+  assert.equal(checkAccess(config({ enabled: false, members: [] }), 'anyone', 'admin', false), null)
+  assert.equal(checkAccess({}, 'anyone', 'admin', true), null)
 })
 
-test('名单外的人只能读；成员能写不能管；管理员全放行', () => {
-  const cfg = config({ enabled: true, members: [{ name: '架构师', role: 'member' }, { name: '老板', role: 'admin' }] })
-  assert.equal(checkAccess(cfg, '路人', 'read', true), null, '名单外的人还能看')
-  assert.match(String(checkAccess(cfg, '路人', 'write', true)), /不在成员名单里/)
-  assert.equal(checkAccess(cfg, '架构师', 'write', true), null)
-  assert.match(String(checkAccess(cfg, '架构师', 'admin', true)), /需要管理员权限/)
-  assert.equal(checkAccess(cfg, '老板', 'admin', true), null)
+test('people off the list can only read; members can write but not manage; admins are allowed everything', () => {
+  const cfg = config({ enabled: true, members: [{ name: 'Architect', role: 'member' }, { name: 'Boss', role: 'admin' }] })
+  assert.equal(checkAccess(cfg, 'Stranger', 'read', true), null, 'People off the list can still view')
+  assert.match(String(checkAccess(cfg, 'Stranger', 'write', true)), /is not on the member list/)
+  assert.equal(checkAccess(cfg, 'Architect', 'write', true), null)
+  assert.match(String(checkAccess(cfg, 'Architect', 'admin', true)), /requires Admin permission/)
+  assert.equal(checkAccess(cfg, 'Boss', 'admin', true), null)
 })
 
-test('本地超管的两个名字都豁免，但只认服务端认定的身份', () => {
+test('both local super-admin names are exempt, but only for the identity the server established', () => {
   const cfg = config({ enabled: true, members: [] })
   for (const name of SUPER_ADMIN_NAMES) {
-    assert.equal(checkAccess(cfg, name, 'admin', true), null, name + ' 应豁免')
-    assert.match(String(checkAccess(cfg, name, 'admin', false)), /不在成员名单里/, name + ' 不可信时不能豁免')
+    assert.equal(checkAccess(cfg, name, 'admin', true), null, name + ' should be exempt')
+    assert.match(String(checkAccess(cfg, name, 'admin', false)), /is not on the member list/, name + ' must not be exempt when untrusted')
   }
-  assert.ok(SUPER_ADMIN_NAMES.has('超管 admin'), '未锁门时的默认身份要认得出来（issue #241 的根因之一）')
+  assert.ok(SUPER_ADMIN_NAMES.has('超管 admin'), 'The default identity when not locked must be recognised (one root cause of issue #241)')
 })
 
-test('自锁判定：启用 + 没有任何管理员', () => {
+test('lock-out detection: enabled + no admin at all', () => {
   assert.equal(accessLockedOut(config({ enabled: true, members: [{ name: 'a', role: 'member' }] })), true)
   assert.equal(accessLockedOut(config({ enabled: true, members: [] })), true)
   assert.equal(accessLockedOut(config({ enabled: true, members: [{ name: 'a', role: 'admin' }] })), false)
-  assert.equal(accessLockedOut(config({ enabled: false, members: [] })), false, '没启用不算自锁')
+  assert.equal(accessLockedOut(config({ enabled: false, members: [] })), false, 'Not enabled does not count as locked out')
   assert.deepEqual(accessAdmins({ members: [{ role: 'admin' }, { role: 'member' }] }).length, 1)
 })
 
-test('开启时兜一个管理员：没有管理员就把操作者放进去', () => {
-  const filled = withAdminFallback([{ name: '架构师', role: 'member' }], '超管 admin')
+test('admin fallback on enabling: with no admin, put the operator in', () => {
+  const filled = withAdminFallback([{ name: 'Architect', role: 'member' }], '超管 admin')
   assert.equal(filled.length, 2)
   assert.deepEqual(filled[1], { name: '超管 admin', role: 'admin' })
-  const withAdmin = [{ name: '老板', role: 'admin' }]
-  assert.equal(withAdminFallback(withAdmin, '超管 admin'), withAdmin, '已有管理员就不动（返回同一份）')
-  assert.deepEqual(withAdminFallback([], ''), [{ name: '超级管理员', role: 'admin' }], '没有身份时用兜底名字')
+  const withAdmin = [{ name: 'Boss', role: 'admin' }]
+  assert.equal(withAdminFallback(withAdmin, '超管 admin'), withAdmin, 'With an admin already present, leave it untouched (return the same list)')
+  assert.deepEqual(withAdminFallback([], ''), [{ name: 'Super Admin', role: 'admin' }], 'With no identity, use the fallback name')
 })
 
-test('403 文案不再指向产品里不存在的「我是…」', () => {
-  const denied = String(checkAccess(config({ enabled: true, members: [] }), '路人', 'write', false))
-  assert.ok(!denied.includes('我是'), denied)
-  assert.match(denied, /本机打开面板可以直接关闭/)
+test('403 message no longer points at an "I am…" control that does not exist in the product', () => {
+  const denied = String(checkAccess(config({ enabled: true, members: [] }), 'Stranger', 'write', false))
+  assert.ok(!denied.includes('I am'), denied)
+  assert.match(denied, /open the panel on the host machine to turn off "Member access" directly/)
 })

@@ -36,7 +36,7 @@ const withStore = async fn => {
   }
 }
 
-test('#115 需求评论：增 / 改（旧版进 edits）/ 删', () => {
+test('#115 requirement comments: add / edit (old version goes to edits) / delete', () => {
   let list = appendRequirementComment([], { body: '产品：这里还要考虑退货', by: '产品经理', at: 1 })
   assert.equal(list.length, 1)
   assert.equal(list[0].by, '产品经理')
@@ -47,7 +47,7 @@ test('#115 需求评论：增 / 改（旧版进 edits）/ 删', () => {
   assert.equal(list[0].edits[0].body, '产品：这里还要考虑退货')
   list = removeRequirementComment(list, id)
   assert.equal(list.length, 0)
-  assert.throws(() => appendRequirementComment([], { body: '   ' }), /不能为空/)
+  assert.throws(() => appendRequirementComment([], { body: '   ' }), /cannot be empty/)
   assert.deepEqual(sanitizeRequirementComments(null), [])
   assert.equal(sanitizeRequirementComments([{ body: '' }]).length, 0, '空正文不入库')
 })
@@ -66,7 +66,7 @@ test('#115 工具 studio_requirement_comment 能写进需求并读回', async ()
   })
 })
 
-test('#116 改功能点/文档链接会写进 history，by 用调用方给的名字', async () => {
+test('#116 changing feature points / document links is written to history, with by set to the name the caller gave', async () => {
   await withStore(async ({ store }) => {
     const created = await saveRequirement(store, { title: '（自检）历史', description: '初版', by: '产品' })
     await saveRequirement(store, {
@@ -77,9 +77,9 @@ test('#116 改功能点/文档链接会写进 history，by 用调用方给的名
     })
     const requirement = store.snapshot().requirements.find(item => item.id === created.id)
     const fields = (requirement.history ?? []).map(item => item.field)
-    assert.ok(fields.includes('功能点'), `history 要有「功能点」：${JSON.stringify(fields)}`)
-    assert.ok(fields.includes('文档链接'), `history 要有「文档链接」：${JSON.stringify(fields)}`)
-    const row = requirement.history.find(item => item.field === '功能点')
+    assert.ok(fields.includes('Feature points'), `history must have "Feature points": ${JSON.stringify(fields)}`)
+    assert.ok(fields.includes('Document links'), `history must have "Document links": ${JSON.stringify(fields)}`)
+    const row = requirement.history.find(item => item.field === 'Feature points')
     assert.equal(row.by, '架构师', 'agent 改需求，历史里不能记成「人」')
     assert.ok(String(row.to).length > 0, '要留下改成了什么')
   })
@@ -111,7 +111,7 @@ test('#117 文档工具能把 PRD 正文写进 requirement.docs', async () => {
     assert.match(String(requirement.docs[0].content ?? ''), /要解决的问题/)
   })
 })
-test('issue #223：更新已有需求时 pool（RICE）不能静默丢弃', () => withStore(async ({ store }) => {
+test('issue #223: updating an existing requirement must not silently drop pool (RICE)', () => withStore(async ({ store }) => {
   const created = await saveRequirement(store, { title: '（自检）RICE 打分', description: '初版', by: '产品' })
   const before = store.snapshot().requirements.find(item => item.id === created.id)
   assert.equal(before.pool.score, 0, '新建时没给打分就是 0')
@@ -136,5 +136,5 @@ test('issue #223：更新已有需求时 pool（RICE）不能静默丢弃', () =
 
   // 变更历史里要能看到这次打分（issue #116 的口径：改了要留痕）
   const history = (kept.history ?? []).map(row => String(row.field ?? ''))
-  assert.ok(history.includes('RICE 打分'), '历史里应该有一条 RICE 打分变更：' + history.join(','))
+  assert.ok(history.includes('RICE score'), 'history should have a RICE score change: ' + history.join(','))
 }))

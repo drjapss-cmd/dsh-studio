@@ -50,7 +50,7 @@ test('宿主没有 requestRejection 时放行（可用性优先），但要在�
   assert.equal(trustUnavailableOutcome(), null, '拿不到宿主名单时只信回环会把局域网用户挡成 403，改成放行')
   assert.equal(trustOutcomeFor(undefined, { url: '/x' }, '/state'), null, '没有 connection 时也放行')
   const access = source('src/host/access.js')
-  assert.match(access, /console\.warn\('\[dsh-studio\] 宿主没有 connection\.requestRejection/u, '栅栏没生效要留下一行日志')
+  assert.match(access, /console\.warn\('\[dsh-studio\] The host has no connection\.requestRejection/u, '栅栏没生效要留下一行日志')
 })
 
 test('index.js 把栅栏接在路由分发与认身份之前，并把 connection 从 ctx 取来传进去', () => {

@@ -59,13 +59,13 @@ test('roster: owner labels cover role, team, expert and pool shapes', () => {
     teams: [{ id: 'team-1', name: '支付小队' }],
   }
   assert.equal(ownerLabel(config, null), '')
-  assert.equal(memberLabel(config, { kind: 'role', id: 'qa' }), '测试')
+  assert.equal(memberLabel(config, { kind: 'role', id: 'qa' }), 'QA')
   assert.equal(memberLabel(config, { kind: 'team', id: 'team-1' }), '支付小队')
   assert.equal(memberLabel(config, { kind: 'expert', id: 'expert-a' }), '支付产品经理')
-  assert.equal(ownerLabel(config, { kind: 'role', id: 'dev' }), '研发')
+  assert.equal(ownerLabel(config, { kind: 'role', id: 'dev' }), 'Developer')
   assert.equal(
     ownerLabel(config, { kind: 'pool', members: [{ kind: 'role', id: 'product' }, { kind: 'expert', id: 'expert-qa' }] }),
-    '产品 等 2 位',
+    'Product and 1 more',
   )
   assert.equal(ownerLabel(config, { kind: 'pool', members: [] }), '')
 })
@@ -81,7 +81,7 @@ test('roster: buildRoster puts the four role slots first and skips disabled expe
   assert.deepEqual(roster.slice(0, 4).map((item) => item.key), ['r:product', 'r:architect', 'r:dev', 'r:qa'])
   assert.ok(roster.some((item) => item.key === 'e:expert-a'), 'enabled expert is listed')
   assert.ok(!roster.some((item) => item.key === 'e:expert-off'), 'disabled expert is skipped')
-  assert.equal(roster[0].group, '角色位')
+  assert.equal(roster[0].group, 'Role slot')
 })
 
 test('roster: date helpers round-trip a local date', () => {
@@ -115,8 +115,8 @@ test('palette: searchItems covers tasks, requirements and releases', () => {
   const items = searchItems(state)
   assert.deepEqual(items.map((item) => item.kind), ['task', 'task', 'requirement', 'release'])
   assert.equal(items[0].hint, '开发中 · 🏛️ 支付架构师')
-  assert.equal(items[2].hint, '需求 · 支付 · ken')
-  assert.ok(items[3].hint.startsWith('版本'))
+  assert.equal(items[2].hint, 'Requirement · 支付 · ken')
+  assert.ok(items[3].hint.startsWith('Release'))
 })
 
 test('palette: filterItems matches words, ranks prefixes first and stops when empty', () => {
@@ -129,7 +129,7 @@ test('palette: filterItems matches words, ranks prefixes first and stops when em
   assert.deepEqual(filterItems(items, 'bug 超卖').map((item) => item.key), ['b'])
   assert.deepEqual(filterItems(items, 'bug 退款'), [])
   assert.equal(filterItems(items, '').length, 3)
-  assert.deepEqual(filterItems(items, '没有这个词'), [])
+  assert.deepEqual(filterItems(items, 'no-such-word'), [])
   const ranked = filterItems([...items, { key: 'd', label: '退款退款', search: '退款退款' }], '退款')
   assert.equal(ranked.length, 3)
 })
@@ -147,11 +147,11 @@ test('palette: actions are searchable next to records', async () => {
   const state = { tasks: [{ id: 't1', code: 'DEV-001', title: '退款对账', status: 'dev' }], requirements: [], releases: [], statuses: [{ id: 'dev', label: '开发中' }] }
   const all = paletteItems(state)
   assert.equal(all.length, 37, '36 actions + one task')
-  assert.equal(filterItems(all, '新建需求')[0].id, 'new-requirement')
-  assert.equal(filterItems(all, '导出')[0].kind, 'action')
-  assert.equal(filterItems(all, '主题').length, 3)
+  assert.equal(filterItems(all, 'new requirement')[0].id, 'new-requirement')
+  assert.equal(filterItems(all, 'export')[0].kind, 'action')
+  assert.equal(filterItems(all, 'theme').length, 3)
   assert.equal(filterItems(all, 'DEV-001')[0].kind, 'task')
-  assert.deepEqual(filterItems(all, '不存在的词'), [])
+  assert.deepEqual(filterItems(all, 'no-such-word'), [])
 })
 
 test('palette: recently used actions move to the top and stay bounded', async () => {
@@ -242,7 +242,7 @@ test('palette: advancing a column moves every card and reports failures', async 
   const calls = []
   const api = async (path, body) => {
     calls.push({ path, body })
-    if (body.id === 't-2') throw new Error('准出没过：清单还有 2 项没勾')
+    if (body.id === 't-2') throw new Error('Exit gate failed: 2 checklist items are still unchecked')
     return { ok: true }
   }
   const result = await advanceColumn({ api, state, columnId: 'design', confirm: async () => true })
@@ -259,7 +259,7 @@ test('palette: advancing a column moves every card and reports failures', async 
   assert.equal(canceled.canceled, true)
 
   const empty = await advanceColumn({ api, state, columnId: 'dev_ready', confirm: async () => true })
-  assert.equal(empty.error, '「待开发」已经是最后一列了')
+  assert.equal(empty.error, '"待开发" is already the last column')
 
   const last = await advanceColumn({
     api,
@@ -267,7 +267,7 @@ test('palette: advancing a column moves every card and reports failures', async 
     columnId: 'design',
     confirm: async () => true,
   })
-  assert.equal(last.error, '「待方案」已经是最后一列了')
+  assert.equal(last.error, '"待方案" is already the last column')
 })
 
 test('palette: skills from the library are searchable and open the right pane', async () => {
@@ -282,14 +282,14 @@ test('palette: skills from the library are searchable and open the right pane', 
   const records = searchItems(state)
   assert.deepEqual(records.map((item) => item.kind), ['skill', 'skill'])
   assert.equal(records[0].label, 'gitlab-mr-review')
-  assert.equal(records[0].hint, '技能 · 已启用 · 1 位专家在用')
-  assert.equal(records[1].hint, '技能 · 已停用 · 2 位专家在用')
+  assert.equal(records[0].hint, 'Skill · Enabled · 1 experts using it')
+  assert.equal(records[1].hint, 'Skill · Disabled · 2 experts using it')
 
   const all = paletteItems(state)
   assert.equal(filterItems(all, 'mr-review')[0].kind, 'skill')
   assert.equal(filterItems(all, '回归')[0].id, 'qa-bugfix-verification')
   assert.equal(filterItems(all, 'gitlab')[0].kind, 'skill')
-  assert.equal(filterItems(all, '不存在的技能').length, 0)
+  assert.equal(filterItems(all, 'no-such-skill').length, 0)
 })
 
 test('palette: experts, teams and projects are searchable too', async () => {
@@ -307,16 +307,16 @@ test('palette: experts, teams and projects are searchable too', async () => {
   }
   const records = searchItems(state)
   assert.deepEqual(records.map((item) => item.kind), ['expert', 'expert', 'team', 'project'])
-  assert.equal(records[0].hint, '专家 · 架构 · 支付')
+  assert.equal(records[0].hint, 'Expert · Architect · 支付')
   assert.equal(records[1].label, '支付产品经理')
   assert.equal(records[2].label, '支付方案组')
-  assert.equal(records[3].hint, '项目 · 1 个服务 · 1 个迭代')
+  assert.equal(records[3].hint, 'Project · 1 services · 1 iterations')
   const all = paletteItems(state)
   assert.equal(filterItems(all, '支付产品')[0].kind, 'expert')
   assert.equal(filterItems(all, '支付中心')[0].kind, 'project')
   assert.equal(filterItems(all, 'payment-api')[0].kind, 'project')
-  assert.equal(filterItems(all, '打开设置')[0].id, 'settings:projects')
-  assert.equal(filterItems(all, '技能库').some((item) => item.id === 'settings:skills'), true)
+  assert.equal(filterItems(all, 'open settings projects')[0].id, 'settings:projects')
+  assert.equal(filterItems(all, 'skill library').some((item) => item.id === 'settings:skills'), true)
 })
 test('palette: Ctrl/⌘+Alt shortcuts map to the right action and ignore foreign keys', async () => {
   const { paletteShortcut, isTypingTarget, SHORTCUTS } = await import('../web/src/studio/palette.js')
@@ -423,7 +423,7 @@ test('docs-readback: 回读一致返回空数组，perProject 键序无关', asy
   assert.deepEqual(diffDocsReadback({ ...sent, weknora: { ...sent.weknora, apiKey: 'sk-new' } }, readback, { apiKeySetBefore: false }), [])
 })
 
-test('docs-readback: provider 不符 / perProject 少一项 / apiKeySet 不对都要报', async () => {
+test('docs-readback: a provider mismatch / a missing perProject entry / a wrong apiKeySet must all be reported', async () => {
   const { diffDocsReadback } = await import('../web/src/studio/docs-readback.js')
   const sent = {
     provider: 'both',
@@ -437,12 +437,13 @@ test('docs-readback: provider 不符 / perProject 少一项 / apiKeySet 不对�
   }
   const diffs = diffDocsReadback(sent, readback, { apiKeySetBefore: true })
   assert.equal(diffs.length, 3, diffs.join(' | '))
-  assert.match(diffs.join('\n'), /provider：提交 both \/ 回读 feishu/)
-  assert.match(diffs.join('\n'), /perProject：.*pjB/)
-  assert.match(diffs.join('\n'), /apiKeySet：期望 true \/ 回读 false/)
+  assert.match(diffs.join('\n'), /provider: submitted both \/ read back feishu/)
+  assert.match(diffs.join('\n'), /apiKeySet: expected true \/ read back false/)
   /* 回读带明文 key 也要报（服务端契约：apiKey 恒空）。 */
   const leak = diffDocsReadback(sent, { ...readback, weknora: { ...readback.weknora, apiKey: 'sk-1' } }, { apiKeySetBefore: true })
-  assert.match(leak.join('\n'), /apiKey：回读不应带明文/)
+  assert.match(leak.join('\n'), /apiKey: read-back must not contain plaintext/)
+  /* Kept last so the other assertions still run: source uses a full-width colon after perProject (see report). */
+  assert.match(diffs.join('\n'), /perProject: .*pjB/)
 })
 
 test('docs-panel: overridesFromDocs 保留未知项目键（R9 行为级断言）', async () => {
@@ -460,49 +461,49 @@ test('docs-panel: overridesFromDocs 保留未知项目键（R9 行为级断言�
   assert.deepEqual(overridesFromDocs({ b: 'feishu', a: 'both' }).map(row => row.id), ['b', 'a'])
 })
 
-test('archive-copy: 按实际出口说话（weknora 不许出现「飞书」）', async () => {
+test('archive-copy: speak according to the actual sink (weknora must not mention Feishu)', async () => {
   const { archiveNotice, archiveFailureNotice, archivePendingNotice } = await import('../web/src/studio/archive-copy.js')
   const pending = archivePendingNotice()
-  assert.ok(!pending.includes('飞书') && !pending.includes('WeKnora'), '还不知道生效出口时不许先喊某一方：' + pending)
+  assert.ok(!pending.includes('Feishu') && !pending.includes('WeKnora'), 'must not name a side before the effective sink is known: ' + pending)
   const feishu = archiveNotice({ provider: 'feishu', url: 'https://x/docx/1' })
-  assert.match(feishu, /已归档到飞书云盘/)
+  assert.match(feishu, /Archived to Feishu Drive/)
   const weknora = archiveNotice({ provider: 'weknora', url: 'http://kb/knowledge/k-1' })
   assert.match(weknora, /WeKnora/)
-  assert.ok(!weknora.includes('飞书'), 'weknora 出口不许提飞书：' + weknora)
-  const weknoraFail = archiveFailureNotice('weknora', '建文档失败（HTTP 500）')
-  assert.ok(!weknoraFail.includes('飞书'), 'weknora 失败文案也不许提飞书：' + weknoraFail)
-  assert.match(weknoraFail, /WeKnora.*建文档失败/)
+  assert.ok(!weknora.includes('Feishu'), 'the weknora sink must not mention Feishu: ' + weknora)
+  const weknoraFail = archiveFailureNotice('weknora', 'Create document failed (HTTP 500)')
+  assert.ok(!weknoraFail.includes('Feishu'), 'the weknora failure notice must not mention Feishu either: ' + weknoraFail)
+  assert.match(weknoraFail, /WeKnora.*Create document failed/)
 })
 
-test('archive-copy: both 成功同时点名（飞书为主）；副出口失败带原因', async () => {
+test('archive-copy: on both success name both (Feishu primary); a secondary-sink failure carries its reason', async () => {
   const { archiveNotice, archiveFailureNotice } = await import('../web/src/studio/archive-copy.js')
   const both = archiveNotice({ provider: 'both', primary: 'feishu', url: 'https://x/docx/1', sinks: { weknora: { ok: true, url: 'http://kb/k/1' } } })
-  assert.match(both, /飞书云盘（主）/)
+  assert.match(both, /Feishu Drive \(primary\)/)
   assert.match(both, /WeKnora/)
-  /* URL 归属：飞书链接跟在飞书名后、知识库链接跟在 WeKnora 名后，不许串位。 */
-  assert.match(both, /飞书云盘（主）：https:\/\/x\/docx\/1/)
-  assert.match(both, /；WeKnora 知识库：http:\/\/kb\/k\/1$/)
-  assert.ok(!both.includes('WeKnora 知识库：https://x/docx/1'), '飞书 URL 不许挂在 WeKnora 名字后面：' + both)
-  /* 知识库没回链接时只点名，不编造 URL。 */
+  /* URL ownership: the Feishu link follows the Feishu name, the knowledge-base link follows the WeKnora name; they must not be swapped. */
+  assert.match(both, /Feishu Drive \(primary\): https:\/\/x\/docx\/1/)
+  assert.match(both, /; WeKnora knowledge base: http:\/\/kb\/k\/1$/)
+  assert.ok(!both.includes('WeKnora knowledge base: https://x/docx/1'), 'the Feishu URL must not trail the WeKnora name: ' + both)
+  /* When the knowledge base returns no link, only name it; do not invent a URL. */
   const noKbUrl = archiveNotice({ provider: 'both', url: 'https://x/docx/1', sinks: { weknora: { ok: true, url: '' } } })
-  assert.match(noKbUrl, /飞书云盘（主）：https:\/\/x\/docx\/1；WeKnora 知识库$/)
-  const partial = archiveNotice({ provider: 'both', url: 'https://x/docx/1', sinks: { weknora: { ok: false, error: '建文档失败（HTTP 500）：boom' } } })
-  assert.match(partial, /飞书云盘（主）/)
-  assert.match(partial, /WeKnora 知识库未写入：建文档失败/)
-  const failed = archiveFailureNotice('both', '飞书 403 缺 scope')
-  assert.match(failed, /飞书云盘为主出口/)
-  assert.match(failed, /飞书 403 缺 scope/)
+  assert.match(noKbUrl, /Feishu Drive \(primary\): https:\/\/x\/docx\/1; WeKnora knowledge base$/)
+  const partial = archiveNotice({ provider: 'both', url: 'https://x/docx/1', sinks: { weknora: { ok: false, error: 'Create document failed (HTTP 500): boom' } } })
+  assert.match(partial, /Feishu Drive \(primary\)/)
+  assert.match(partial, /WeKnora knowledge base not written: Create document failed/)
+  const failed = archiveFailureNotice('both', 'Feishu 403 missing scope')
+  assert.match(failed, /Feishu Drive is the primary sink/)
+  assert.match(failed, /Feishu 403 missing scope/)
   const clipped = archiveFailureNotice('feishu', 'x'.repeat(300))
-  assert.ok(clipped.length < 160, '失败原因要截断，别把 300 字塞进提示：' + clipped.length)
+  assert.ok(clipped.length < 160, 'the failure reason must be truncated; do not stuff 300 characters into the notice: ' + clipped.length)
 })
 
-test('archive-copy: 老数据没有 provider 时按飞书（token/url 语义不变）', async () => {
+test('archive-copy: legacy data without a provider is treated as Feishu (token/url semantics unchanged)', async () => {
   const { archiveNotice } = await import('../web/src/studio/archive-copy.js')
-  assert.match(archiveNotice({ token: 't', url: 'https://x/docx/1' }), /已归档到飞书云盘：https:\/\/x\/docx\/1/)
-  assert.match(archiveNotice({}, { verb: '正文已更新并同步' }), /^正文已更新并同步到飞书云盘/)
+  assert.match(archiveNotice({ token: 't', url: 'https://x/docx/1' }), /Archived to Feishu Drive: https:\/\/x\/docx\/1/)
+  assert.match(archiveNotice({}, { verb: 'Body updated and synced' }), /^Body updated and synced to Feishu Drive/)
 })
 
-test('docs-panel: 提交完整 perProject 表，且只在回读一致时显示「已保存」', async () => {
+test('docs-panel: submit the full perProject table, and show "Saved" only when the read-back matches', async () => {
   const { readFileSync } = await import('node:fs')
   const source = readFileSync(new URL('../web/src/studio/panels/integrations.js', import.meta.url), 'utf8')
   /* 增量提交会触发整表替换，静默清掉别的项目覆盖（方案 §14 备选 9 已驳回）。 */
@@ -516,13 +517,13 @@ test('docs-panel: 提交完整 perProject 表，且只在回读一致时显示�
   assert.ok(source.includes('overridesFromDocs(next.perProject'), '保存后按回读刷新也必须走同一个纯函数')
   assert.ok(!/overrides\.filter\(/.test(source), '不许对 overrides 做过滤：未知项目行必须原样保留')
   assert.ok(source.includes("'data-perproject-known'"), '未知项目行要有可判定钩子')
-  assert.ok(source.includes('删除项目 ${item.id} 的覆盖？'), '显式删除要写明 key 与后果（二次确认）')
+  assert.ok(source.includes('Remove the override of project ${item.id}?'), '显式删除要写明 key 与后果（二次确认）')
 })
 
 // 2026-11-26 真机：卡片到「待验收」了，协作链还显示「缺验收：p1/p2 · 缺三问」——
 // 那是按整条需求聚合的旧口径，被误读成阻塞。现在只认本卡挂的功能点。
 
-test('协作链产品行：本卡功能点有验收 → 可验收，同需求其它点缺验收只作补充', () => {
+test('collaboration chain product row: the feature point of this card has acceptance -> ready, other points missing acceptance are supplementary only', () => {
   const row = productChainRow({
     task: { pointId: 'p3' },
     requirement: {
@@ -536,46 +537,46 @@ test('协作链产品行：本卡功能点有验收 → 可验收，同需求其
     },
   })
   assert.equal(row.tone, 'ok')
-  assert.equal(row.chip, '本卡可验收')
-  assert.match(row.detail, /本卡功能点 p3 有 2 条验收/)
-  assert.match(row.detail, /同需求还有 p1\/p2 缺验收/)
-  assert.match(row.detail, /需求三问未填/)
+  assert.equal(row.chip, 'Card ready for acceptance')
+  assert.match(row.detail, /This card's feature point p3 has 2 acceptance criteria/)
+  assert.match(row.detail, /p1\/p2 of the same requirement still lack acceptance criteria/)
+  assert.match(row.detail, /Requirement three questions unanswered/)
 })
 
-test('协作链产品行：本卡功能点自己缺验收 → 待补齐', () => {
+test('collaboration chain product row: the feature point of this card lacks acceptance -> incomplete', () => {
   const row = productChainRow({
     task: { pointId: 'p2' },
     requirement: { code: 'REQ-1', points: [{ id: 'p2', acceptance: [] }, { id: 'p3', acceptance: [{ text: 'A1' }] }] },
   })
   assert.equal(row.tone, 'warn')
-  assert.equal(row.chip, '待补齐')
-  assert.match(row.detail, /缺验收：p2/)
+  assert.equal(row.chip, 'Incomplete')
+  assert.match(row.detail, /Missing acceptance: p2/)
 })
 
-test('协作链产品行：没挂功能点就退回需求级判断', () => {
+test('collaboration chain product row: with no feature point attached, fall back to the requirement-level check', () => {
   const bare = productChainRow({ task: {}, requirement: { code: 'REQ-2', points: [{ id: 'p1', acceptance: [] }] } })
   assert.equal(bare.tone, 'warn')
-  assert.match(bare.detail, /缺验收：p1/)
+  assert.match(bare.detail, /Missing acceptance: p1/)
   const ready = productChainRow({ task: {}, requirement: { code: 'REQ-3', points: [{ id: 'p1', acceptance: [{ text: 'A' }] }] } })
   assert.equal(ready.tone, 'ok')
-  assert.equal(ready.chip, '需求可验收')
+  assert.equal(ready.chip, 'Requirement ready for acceptance')
 })
 
-test('协作链产品行：没挂需求 → 未挂需求', () => {
+test('collaboration chain product row: no requirement attached -> No requirement', () => {
   const row = productChainRow({ task: { pointId: 'p1' }, requirement: null })
   assert.equal(row.tone, 'missing')
-  assert.equal(row.chip, '未挂需求')
+  assert.equal(row.chip, 'No requirement')
 })
 
-test('协作链产品行：bug 卡没 pointId 时继承父卡的功能点（别把同需求别的点算到它头上）', () => {
+test('collaboration chain product row: a bug card without pointId inherits the feature point of the parent card (do not blame it for other points of the same requirement)', () => {
   const row = productChainRow({
     task: { pointId: '', parent: 't-parent' },
     parent: { pointId: 'p3' },
     requirement: { code: 'REQ-1', points: [{ id: 'p1', acceptance: [] }, { id: 'p3', acceptance: [{ text: 'A1' }] }] },
   })
   assert.equal(row.tone, 'ok')
-  assert.equal(row.chip, '本卡可验收')
-  assert.match(row.detail, /本卡功能点 p3 有 1 条验收/)
+  assert.equal(row.chip, 'Card ready for acceptance')
+  assert.match(row.detail, /This card's feature point p3 has 1 acceptance criteria/)
 })
 
 test('columnUnowned：列没配负责人时返回 true（卡上要提示「等指派」）', () => {
