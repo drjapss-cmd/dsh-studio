@@ -1,27 +1,27 @@
 /**
- * 保存后回读核对（REQ-2026-003 p3 / R7）。
+ * Read-back verification after saving (REQ-2026-003 p3 / R7).
  *
- * 面板保存 `docs` 之后，用 /config 返回的 `state.config.docs`（或再 GET 一次 /state）跟提交值比对：
- * 一致才显示「已保存」，不一致必须报错——否则「回 200 但项目覆盖少了一项」这类半配置看不出来。
+ * After the panel saves `docs`, compare the submitted value with `state.config.docs` returned by /config (or GET /state again):
+ * show "Saved" only when they match and report an error otherwise -- otherwise half-applied configs such as "200 returned but a project override is missing" go unnoticed.
  *
- * 零依赖纯函数：tests/client-units.test.mjs 直接 import，不依赖 DOM / 组件。
+ * Zero-dependency pure functions: imported directly by tests/client-units.test.mjs, no DOM / components needed.
  *
- * 比对口径：
- *   · provider 相等；
- *   · perProject 深等（键序无关）；
- *   · weknora.{baseUrl,tenantId,knowledgeBaseId} 相等；
- *   · apiKey 不参与比对（回读恒为 ''），只判 apiKeySet === (保存前已配置 || 本次输入了新 key)。
+ * Comparison rules:
+ *   · provider equal;
+ *   · perProject deep-equal (key order irrelevant);
+ *   · weknora.{baseUrl,tenantId,knowledgeBaseId} equal;
+ *   · apiKey is not compared (read-back is always ''), only apiKeySet === (configured before saving || a new key was entered this time).
  */
 const asText = value => (value === undefined || value === null ? '' : String(value))
 const asTable = value => (value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {})
 
-/** 面板「项目级覆盖」区的初值：docs.perProject → overrides 数组。
-    这里不做任何「项目还在不在列表里」的过滤 —— 不在 /state.projects 里的历史键默认保留（R9 禁止静默剔除）。 */
+/** Initial value of the panel's "Project-level overrides" section: docs.perProject → overrides array.
+    No "is the project still in the list" filtering here -- historical keys missing from /state.projects are kept (R9 forbids silent removal). */
 export function overridesFromDocs(perProject) {
   return Object.entries(asTable(perProject)).map(([id, provider]) => ({ id, provider }))
 }
 
-/** 返回空数组 = 回读一致；否则每项一行「字段：提交 X / 回读 Y」。 */
+/** An empty array means the read-back matches; otherwise one line per item: "field: submitted X / read back Y". */
 export function diffDocsReadback(sent, readback, { apiKeySetBefore = false } = {}) {
   const diffs = []
   const outbound = asTable(sent)
@@ -30,7 +30,7 @@ export function diffDocsReadback(sent, readback, { apiKeySetBefore = false } = {
   const sentProvider = asText(outbound.provider)
   const readProvider = asText(inbound.provider)
   if (sentProvider !== readProvider) {
-    diffs.push(`provider：提交 ${sentProvider === '' ? '（空）' : sentProvider} / 回读 ${readProvider === '' ? '（空）' : readProvider}`)
+    diffs.push(`provider: submitted ${sentProvider === '' ? '(empty)' : sentProvider} / read back ${readProvider === '' ? '(empty)' : readProvider}`)
   }
 
   const sentTable = asTable(outbound.perProject)
@@ -39,7 +39,7 @@ export function diffDocsReadback(sent, readback, { apiKeySetBefore = false } = {
   const changed = keys.filter(key => asText(sentTable[key]) !== asText(readTable[key]))
   if (changed.length > 0) {
     const detail = changed
-      .map(key => `${key} 提交 ${asText(sentTable[key]) === '' ? '（无）' : asText(sentTable[key])} / 回读 ${asText(readTable[key]) === '' ? '（无）' : asText(readTable[key])}`)
+      .map(key => `${key} submitted ${asText(sentTable[key]) === '' ? '(none)' : asText(sentTable[key])} / read back ${asText(readTable[key]) === '' ? '(none)' : asText(readTable[key])}`)
       .join('；')
     diffs.push('perProject：' + detail)
   }
@@ -48,13 +48,13 @@ export function diffDocsReadback(sent, readback, { apiKeySetBefore = false } = {
   const readSink = asTable(inbound.weknora)
   for (const field of ['baseUrl', 'tenantId', 'knowledgeBaseId']) {
     if (asText(sentSink[field]) !== asText(readSink[field])) {
-      diffs.push(`weknora.${field}：提交 ${asText(sentSink[field]) === '' ? '（空）' : asText(sentSink[field])} / 回读 ${asText(readSink[field]) === '' ? '（空）' : asText(readSink[field])}`)
+      diffs.push(`weknora.${field}: submitted ${asText(sentSink[field]) === '' ? '(empty)' : asText(sentSink[field])} / read back ${asText(readSink[field]) === '' ? '(empty)' : asText(readSink[field])}`)
     }
   }
-  if (asText(readSink.apiKey) !== '') diffs.push('weknora.apiKey：回读不应带明文')
+  if (asText(readSink.apiKey) !== '') diffs.push('weknora.apiKey: read-back must not contain plaintext')
   const expectSet = apiKeySetBefore === true || asText(sentSink.apiKey) !== ''
   if (inbound.weknora === undefined || readSink.apiKeySet !== expectSet) {
-    diffs.push(`weknora.apiKeySet：期望 ${expectSet} / 回读 ${String(readSink.apiKeySet)}`)
+    diffs.push(`weknora.apiKeySet: expected ${expectSet} / read back ${String(readSink.apiKeySet)}`)
   }
   return diffs
 }

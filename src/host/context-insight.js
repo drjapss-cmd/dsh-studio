@@ -57,11 +57,11 @@ export function charsToTokens(chars) {
 export function breakdownContext(session, promptChars) {
   const volume = session?.volume ?? {}
   const parts = [
-    { key: 'prompt', label: '系统提示（平台拼的）', chars: Number(promptChars ?? 0) },
-    { key: 'tool', label: '工具调用与结果', chars: Number(volume.tool ?? 0) },
-    { key: 'assistant', label: '助手输出', chars: Number(volume.assistant ?? 0) },
-    { key: 'user', label: '输入与人机往返', chars: Number(volume.user ?? 0) },
-    { key: 'other', label: '事件与会话元数据', chars: Number(volume.other ?? 0) },
+    { key: 'prompt', label: 'System prompt (assembled by the platform)', chars: Number(promptChars ?? 0) },
+    { key: 'tool', label: 'Tool calls and results', chars: Number(volume.tool ?? 0) },
+    { key: 'assistant', label: 'Assistant output', chars: Number(volume.assistant ?? 0) },
+    { key: 'user', label: 'Input and human-agent exchanges', chars: Number(volume.user ?? 0) },
+    { key: 'other', label: 'Events and session metadata', chars: Number(volume.other ?? 0) },
   ]
   const total = parts.reduce((sum, part) => sum + part.chars, 0)
   const peak = contextOfUsage(session?.usage).peak
@@ -95,14 +95,14 @@ export function toolHeavyWarning(breakdown, threshold = TOOL_HEAVY_THRESHOLD) {
   const tool = parts.find(part => part.key === 'tool')
   if (tool === undefined) return null
   if (tool.percent < threshold) return null
-  return '最近一次会话里工具结果占了 ' + tool.percent + '%（' + Math.round(tool.chars / 1000) + 'k 字），上下文主要是被工具输出撑满的'
+  return 'In the most recent session, tool results took up ' + tool.percent + '% (' + Math.round(tool.chars / 1000) + 'k chars); the context was filled mainly by tool output'
 }
 
 /** 按专家汇总；sessions 每项 { expert, taskId, at, usage, counts }。 */
 export function aggregateContext(sessions, threshold = TOOL_HEAVY_THRESHOLD) {
   const byExpert = new Map()
   for (const session of Array.isArray(sessions) ? sessions : []) {
-    const key = String(session.expert ?? '').trim() || '(未知)'
+    const key = String(session.expert ?? '').trim() || '(unknown)'
     const stats = contextOfUsage(session.usage)
     const counts = session.counts ?? {}
     const row = byExpert.get(key) ?? { expert: key, sessions: 0, peak: 0, calls: 0, turns: 0, toolCalls: 0, retries: 0, lastAt: 0, model: '', toolShare: 0, latestTaskId: '', latestTitle: '', alert: '', window: 0, percent: 0 }

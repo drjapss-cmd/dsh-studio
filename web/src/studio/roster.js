@@ -34,7 +34,7 @@ export function ownerLabel(config, owner) {
   if (owner.kind === 'pool') {
     const names = (owner.members ?? []).map(member => memberLabel(config, member)).filter(name => name !== '')
     if (names.length === 0) return ''
-    return names.length === 1 ? names[0] : `${names[0]} 等 ${names.length} 位`
+    return names.length === 1 ? names[0] : `${names[0]} and ${names.length - 1} more`
   }
   return memberLabel(config, owner)
 }
@@ -58,10 +58,10 @@ export function buildRoster(config) {
   for (const role of knownRoles(config)) {
     items.push({
       key: 'r:' + role,
-      name: '角色 · ' + (ROLE_LABEL[role] ?? role),
+      name: 'Role · ' + (ROLE_LABEL[role] ?? role),
       icon: 'role',
-      hint: '按角色位派单，具体人按卡片业务领域挑',
-      group: '角色位',
+      hint: 'Dispatches by role slot; the specific expert is picked by the card business domain',
+      group: 'Role slot',
     })
   }
   for (const expert of config?.experts ?? []) {
@@ -71,7 +71,7 @@ export function buildRoster(config) {
       name: expert.name,
       icon: expertIconName(expert),
       hint: [expert.description, expert.domain ? `${expert.domain} · ${ROLE_LABEL[expert.role] ?? expert.role}` : ROLE_LABEL[expert.role] ?? expert.role].filter(Boolean).join(' · '),
-      group: '专家',
+      group: 'Expert',
     })
   }
   for (const team of config?.teams ?? []) {
@@ -79,8 +79,8 @@ export function buildRoster(config) {
       key: 't:' + team.id,
       name: team.name,
       icon: 'team',
-      hint: `团长 ${config?.experts?.find(expert => expert.id === team.lead)?.name ?? '未设'} · ${(team.members ?? []).length} 位成员`,
-      group: '专家团',
+      hint: `Lead ${config?.experts?.find(expert => expert.id === team.lead)?.name ?? 'not set'} · ${(team.members ?? []).length} members`,
+      group: 'Team',
     })
   }
   return items
@@ -96,10 +96,10 @@ export function cardOwner(task, config) {
   const experts = config.experts ?? []
   if (task.dispatch?.state === 'running' && task.dispatch?.expert) {
     const running = experts.find(expert => expert.id === task.dispatch.expert)
-    if (running !== undefined) return { label: running.name, note: '正在处理', expert: running }
+    if (running !== undefined) return { label: running.name, note: 'In progress', expert: running }
   }
   const assigned = experts.find(expert => expert.id === task.expert)
-  if (assigned !== undefined) return { label: assigned.name, note: '卡上指派', expert: assigned }
+  if (assigned !== undefined) return { label: assigned.name, note: 'Assigned on card', expert: assigned }
   const owner = config.columns?.[task.status]
   if (owner !== undefined && Array.isArray(owner.members) && owner.members.length > 0) {
     if (owner.members.length === 1) {
@@ -107,20 +107,20 @@ export function cardOwner(task, config) {
       const text = ownerLabel(config, { ...only, kind: only.kind })
       if (text !== '') {
         const expert = only.kind === 'expert' ? experts.find(entry => entry.id === only.id) : undefined
-        return { label: text, note: '本列候选人', expert }
+        return { label: text, note: 'Candidate for this column', expert }
       }
     }
-    const strategy = STRATEGY_LABEL[owner.strategy ?? 'round_robin'] ?? '轮询'
-    return { label: `候选池 ${owner.members.length} 人`, note: `本列候选：${owner.members.map(member => ownerLabel(config, member)).join('、')}（${strategy}）`, expert: undefined }
+    const strategy = STRATEGY_LABEL[owner.strategy ?? 'round_robin'] ?? 'Round-robin'
+    return { label: `Candidate pool: ${owner.members.length}`, note: `Candidates for this column: ${owner.members.map(member => ownerLabel(config, member)).join(', ')} (${strategy})`, expert: undefined }
   }
   if (owner !== undefined && owner.kind !== 'none') {
     const text = ownerLabel(config, owner)
     if (text !== '') {
       const expert = owner.kind === 'expert' ? experts.find(entry => entry.id === owner.id) : undefined
-      return { label: text, note: '本列负责人', expert }
+      return { label: text, note: 'Owner of this column', expert }
     }
   }
-  return { label: '未指派', note: '等人认领', expert: undefined }
+  return { label: 'Unassigned', note: 'Waiting to be claimed', expert: undefined }
 }
 
 /** 用例/清单也按需取：轮询给计数，老数据给数组，两种形状都要能算。 */

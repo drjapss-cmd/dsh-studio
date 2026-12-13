@@ -40,7 +40,7 @@ class Boundary extends React.Component {
             fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
           },
         },
-        '工作空间渲染失败：\n' + String(this.state.error?.message ?? this.state.error),
+        'Workspace failed to render:\n' + String(this.state.error?.message ?? this.state.error),
       )
     }
     return this.props.children
@@ -65,10 +65,10 @@ export function createBridge(studio, hostReact, options = {}) {
         React.createElement(
           Boundary,
           null,
-          // react-aria 的 Popover / Modal 默认 portal 到 document.body，落在
-          // [data-dsh-studio] 之外，作用域化的 Tailwind 类全部失效（下拉菜单
-          // 会变成没有样式的裸列表）。用官方的 UNSAFE_PortalProvider 把它们
-          // 收进 Radix 那个带 data-dsh-studio-portal 的容器，两边共用一套样式。
+          // react-aria Popover / Modal portal to document.body by default, landing
+          // outside [data-dsh-studio], so scoped Tailwind classes all stop working (dropdown menus
+          // turn into unstyled bare lists). Use the official UNSAFE_PortalProvider to put them
+          // into the Radix container carrying data-dsh-studio-portal, so both share one set of styles.
           React.createElement(
             UNSAFE_PortalProvider,
             { getContainer: portalRoot },

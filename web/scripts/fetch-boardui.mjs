@@ -14,7 +14,7 @@ import { dirname, join, posix } from 'node:path'
 const RAW = 'https://raw.githubusercontent.com/BoardUI/boardui/main/'
 const force = process.argv.includes('--force')
 const seeds = process.argv.slice(2).filter(arg => !arg.startsWith('--'))
-if (seeds.length === 0) { console.error('用法：node web/scripts/fetch-boardui.mjs <repo/path.tsx> [...]'); process.exit(2) }
+if (seeds.length === 0) { console.error('Usage: node web/scripts/fetch-boardui.mjs <repo/path.tsx> [...]'); process.exit(2) }
 
 const fetched = []
 const skipped = []
@@ -86,7 +86,7 @@ async function pull(path) {
 
 for (const seed of seeds) await pull(seed)
 
-console.log(`抓到 ${fetched.length} 个文件：`)
+console.log(`Fetched ${fetched.length} files:`)
 for (const path of fetched) console.log(`  + ${path}`)
-if (skipped.length > 0) console.log(`已存在跳过 ${skipped.length} 个：${skipped.join(', ')}`)
-if (missing.length > 0) { console.log(`找不到 ${missing.length} 个（可能要手工处理）：`); for (const item of missing) console.log(`  ! ${item}`) }
+if (skipped.length > 0) console.log(`Skipped ${skipped.length} existing: ${skipped.join(', ')}`)
+if (missing.length > 0) { console.log(`Not found: ${missing.length} (may need manual handling):`); for (const item of missing) console.log(`  ! ${item}`) }

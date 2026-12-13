@@ -1,12 +1,12 @@
-// 选项卡：按 BoardUI `Tabs` 的视觉与语义自己实现（role=tablist/tab、aria-selected、
-// 方向键 + Home/End、下划线指示器）。
+// Tabs: implemented in-house to match BoardUI `Tabs` look and semantics (role=tablist/tab, aria-selected,
+// arrow keys + Home/End, underline indicator).
 //
-// 为什么不用他们那份 `components/base/tabs/tabs.tsx`：在宿主页里一挂载就抛
-// `TypeError: Cannot read properties of undefined (reading 'title')`（试过精简 props、
-// 加 I18nProvider 都不行）。但**语义必须对**——之前用的胶囊（PillTabList）是「视图切换」
-// 的组件，没有 role=tab、没有方向键、也没有 aria-selected，放在选项卡的位置上是错的。
+// Why not their `components/base/tabs/tabs.tsx`: mounting it in the host page throws
+// `TypeError: Cannot read properties of undefined (reading 'title')`(trimming props,
+// adding I18nProvider did not help). But the **semantics must be right** — the earlier pill (PillTabList) is a "view switch"
+// component with no role=tab, no arrow keys and no aria-selected, which is wrong in a tabs position.
 //
-// 契约不变：{ items: [{ id, label, count?, hint? }], value, onChange, className }
+// Contract unchanged:{ items: [{ id, label, count?, hint? }], value, onChange, className }
 import * as React from 'react'
 import { cn } from '../lib/utils.js'
 

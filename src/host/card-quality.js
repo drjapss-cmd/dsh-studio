@@ -1,19 +1,19 @@
-// 项目检查（本地质量命令）的数据形状与命令解析。纯函数，不碰子进程 —— 执行在 quality-runner.js。
+// Data shape and command resolution for project checks (local quality commands). Pure functions, no child processes - execution is in quality-runner.js.
 //
-// 为什么单独一个模块：domain.js 已经贴着 2000 行上限（repo 契约测试硬性要求），
-// 而这块是「卡上的检查结果 + 卡该跑哪条命令」的独立责任，放这里既好测也好改。
+// Why a separate module: domain.js is already right at the 2000-line limit (enforced by the repo contract test),
+// and this is an independent responsibility - "check results on a card + which command the card should run" - so putting it here is easier to test and change.
 //
-// 一条链路的三个点：
-//   配置：项目/服务的 qualityCmd（qualityFields 负责清洗）
-//   解析：qualityTargetFor —— 服务优先、项目兜底、cwd 优先卡的 worktree
-//   结果：sanitizeQuality —— 退出码/耗时/输出尾部，截断规则只有一个地方
+// Three points of one chain:
+//   Config: qualityCmd of a project/service (qualityFields sanitizes it)
+//   Resolution: qualityTargetFor - service first, project as fallback, cwd prefers the card's worktree
+//   Result: sanitizeQuality - exit code / duration / output tail; the truncation rule lives in only one place
 
 import { projectContext } from './dispatch-cwd.js'
 
-/** 检查输出只留尾部这么多字：整段日志塞进 state 会让轮询和快照都变慢。 */
+/** Keep only this many characters of the tail of check output: stuffing whole logs into state slows down polling and snapshots. */
 export const QUALITY_OUTPUT_LIMIT = 4000
 
-/** 项目/服务上的检查配置：清洗后只留这两个键，写库与读库形状一致。 */
+/** Check config on a project/service: after sanitizing keep only these two keys, so write and read shapes match. */
 export function qualityFields(raw) {
   const input = raw !== null && raw !== undefined && typeof raw === 'object' ? raw : {}
   return {
@@ -23,8 +23,8 @@ export function qualityFields(raw) {
 }
 
 /**
- * 一次项目检查的结果：谁跑的、跑在哪、哪条命令、退出码、耗时、输出尾部。
- * 没跑过就是 null —— 「没配」和「跑过没记」是两件事，别混成一个。
+ * Result of one project check: who ran it, where, which command, exit code, duration, output tail.
+ * Never run is null - "not configured" and "ran but not recorded" are two different things, do not conflate them.
  */
 export function sanitizeQuality(raw) {
   if (raw === null || raw === undefined || typeof raw !== 'object') return null
@@ -45,13 +45,13 @@ export function sanitizeQuality(raw) {
 }
 
 /**
- * 这张卡该跑哪条项目检查命令：服务优先，项目级兜底。
- * 返回 null 表示没配（不是失败）。`cwd` 优先用卡的 worktree —— 检查的应该是这次要交的代码，
- * 不是主目录上的代码。
+ * Which project check command this card should run: service first, project-level fallback.
+ * Returns null if not configured (not a failure). `cwd` prefers the card's worktree - the check should cover the code about to be delivered,
+ * not the code in the main directory.
  */
 export function qualityTargetFor(config, task, requirements = []) {
-  // 项目/服务的解析与「派单会话跑在哪个目录」共用一份（dispatch-cwd.js）：
-  // 两处各写一遍，迟早会出现「检查跑在 A 仓库、会话跑在 B 目录」。
+  // Resolution of project/service and "which directory the dispatch session runs in" share one copy (dispatch-cwd.js):
+  // writing it twice would sooner or later give "check runs in repo A, session runs in directory B".
   const { project, service, repoPath } = projectContext(config, task, requirements)
   const cmd = String(service?.qualityCmd ?? '').trim() || String(project?.qualityCmd ?? '').trim()
   if (cmd === '') return null

@@ -7,8 +7,8 @@
 export function larkUploadArgs({ dir, name, existing = '', folderToken = '' }) {
   const cwd = String(dir ?? '').trim()
   const fileName = String(name ?? '').trim().split(/[\\/]/).pop() ?? ''
-  if (cwd === '') throw new Error('上传需要一个临时目录（cwd）：lark-cli 只认当前工作目录子树里的文件')
-  if (fileName === '') throw new Error('上传需要一个文件名')
+  if (cwd === '') throw new Error('Upload needs a temporary directory (cwd): lark-cli only accepts files under the current working directory tree')
+  if (fileName === '') throw new Error('Upload needs a file name')
   const args = String(existing).trim() === ''
     ? ['markdown', '+create', '--folder-token', String(folderToken), '--file', fileName, '--name', fileName]
     : ['markdown', '+overwrite', '--file-token', String(existing), '--file', fileName]

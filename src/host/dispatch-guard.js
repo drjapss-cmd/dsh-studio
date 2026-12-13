@@ -17,7 +17,7 @@ export async function pullBackUnapprovedDesign(store, task, config) {
     moved = target
     entry.status = target
     entry.updatedAt = Date.now()
-    entry.history = [...(entry.history ?? []), { at: entry.updatedAt, by: '系统', status: target, note: '设计退回：方案没定案，先把方案定案再进开发' }]
+    entry.history = [...(entry.history ?? []), { at: entry.updatedAt, by: 'System', status: target, note: 'Design pulled back: the design is not finalized; finalize the design before moving into development' }]
   })
   return moved
 }

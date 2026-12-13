@@ -132,12 +132,12 @@ export function boundPatch(patch, limits = {}) {
   let text = String(patch ?? '')
   let truncated = false
   if (text.length > cfg.perFileBytes) {
-    text = text.slice(0, cfg.perFileBytes) + '\n…（这个文件的 diff 太长，已截断）'
+    text = text.slice(0, cfg.perFileBytes) + '\n… (the diff of this file is too long and was truncated)'
     truncated = true
   }
   const lines = text.split('\n')
   if (lines.length > cfg.perFileLines) {
-    text = lines.slice(0, cfg.perFileLines).join('\n') + '\n…（这个文件的 diff 太长，已截断）'
+    text = lines.slice(0, cfg.perFileLines).join('\n') + '\n… (the diff of this file is too long and was truncated)'
     truncated = true
   }
   return { patch: text, truncated }
@@ -161,7 +161,7 @@ export function buildDiffView({ numstat, patch, nameStatus, limits } = {}) {
     const bounded = boundPatch(patchFor(chunks, row.path), cfg)
     let text = bounded.patch
     if (text.length > budget) {
-      text = text.slice(0, Math.max(0, budget)) + '\n…（改动太多，后面的文件不再展开）'
+      text = text.slice(0, Math.max(0, budget)) + '\n… (too many changes; the remaining files are not expanded)'
       truncated = true
     }
     budget -= text.length
@@ -187,8 +187,8 @@ export function buildDiffView({ numstat, patch, nameStatus, limits } = {}) {
 /** 一句话概括，给卡面 / 日志用：`3 个文件 +42 −7`。 */
 export function diffSummaryLine(view) {
   const totals = view?.totals ?? { files: 0, additions: 0, deletions: 0 }
-  if (totals.files === 0) return '没有代码改动'
-  return `${totals.files} 个文件 +${totals.additions} −${totals.deletions}${view?.truncated === true ? '（已截断）' : ''}`
+  if (totals.files === 0) return 'No code changes'
+  return `${totals.files} files +${totals.additions} −${totals.deletions}${view?.truncated === true ? ' (truncated)' : ''}`
 }
 
 /** 从 worktree 读 git 事实：分支、基线、提交、改动文件。读不到就返回 null（不猜）。 */
@@ -244,8 +244,8 @@ export async function collectCodingFromWorktree(store, taskId, deps = {}) {
   const facts = await readWorktreeFacts({ git, dir, base: info?.base })
   if (facts === null) return null
   const note = existing === null
-    ? `平台从 git 自动采集执行记录：分支 ${facts.branch}（基线 ${facts.base}）· ${facts.commits.length} 提交 · ${facts.files.length} 个文件`
-    : `平台从 git 补全执行记录：分支 ${facts.branch}（基线 ${facts.base}）· ${facts.commits.length} 提交 · ${facts.files.length} 个文件`
+    ? `Platform auto-collected the run record from git: branch ${facts.branch} (base ${facts.base}) · ${facts.commits.length} commits · ${facts.files.length} files`
+    : `Platform completed the run record from git: branch ${facts.branch} (base ${facts.base}) · ${facts.commits.length} commits · ${facts.files.length} files`
   await store.mutate(draft => {
     const target = draft.tasks.find(entry => entry.id === taskId)
     if (target === undefined) return
@@ -253,16 +253,16 @@ export async function collectCodingFromWorktree(store, taskId, deps = {}) {
     target.coding = sanitizeCoding({
       ...current,
       branch: String(current.branch ?? '').trim() || facts.branch,
-      context: String(current.context ?? '').trim() || `基线 ${facts.base}（平台从 git 采集）`,
-      agent: String(current.agent ?? '').trim() || 'git 自动采集（研发没登记执行记录）',
+      context: String(current.context ?? '').trim() || `Base ${facts.base} (collected from git by the platform)`,
+      agent: String(current.agent ?? '').trim() || 'Auto-collected from git (the developer did not register a run record)',
       commits: (current.commits ?? []).length > 0 ? current.commits : facts.commits,
       files: (current.files ?? []).length > 0 ? current.files : facts.files,
     })
-    target.history = [...(target.history ?? []), { at: Date.now(), by: '系统', status: target.status, note }]
+    target.history = [...(target.history ?? []), { at: Date.now(), by: 'System', status: target.status, note }]
   })
   if (typeof addComment === 'function') {
     try {
-      await addComment(store, taskId, `**${note}**\n\n研发没登记 studio_task_coding，平台从这张卡的 worktree 直接读了分支与改动文件补上；数字来自 git，不是猜的。`, '系统', 'agent')
+      await addComment(store, taskId, `**${note}**\n\nThe developer did not register studio_task_coding; the platform read the branch and changed files directly from this card's worktree to fill it in. The numbers come from git, not guesses.`, 'System', 'agent')
     } catch { /* 自动采集的评论失败不影响推进 */ }
   }
   return { branch: facts.branch, base: facts.base, commits: facts.commits.length, files: facts.files.length }
@@ -273,12 +273,12 @@ export async function collectCodingFromWorktree(store, taskId, deps = {}) {
 export function codingVerifyLine(report) {
   if (report === null || report === undefined) return ''
   if (String(report.skipped ?? '') !== '') return String(report.skipped)
-  const bits = [`分支 ${report.branch}`]
-  if (report.branchOk !== true) bits.push(`记录里写的是 ${report.declaredBranch}`)
+  const bits = [`Branch ${report.branch}`]
+  if (report.branchOk !== true) bits.push(`the record says ${report.declaredBranch}`)
   const base = String(report.baseUsed ?? '')
-  bits.push(`提交 ${report.commitCount.actual} 个、改动 ${report.fileCount.actual} 个文件${base === '' ? '' : `（基线 ${base}）`}`)
-  if ((report.missingCommits ?? []).length > 0) bits.push(`${report.missingCommits.length} 个记录的提交在分支上找不到`)
-  if ((report.missingFiles ?? []).length > 0) bits.push(`${report.missingFiles.length} 个记录的文件没有实际改动`)
-  if ((report.dirty ?? []).length > 0) bits.push(`还有 ${report.dirty.length} 处未提交的改动`)
-  return bits.join('；')
+  bits.push(`${report.commitCount.actual} commits, ${report.fileCount.actual} files changed${base === '' ? '' : ` (base ${base})`}`)
+  if ((report.missingCommits ?? []).length > 0) bits.push(`${report.missingCommits.length} recorded commits not found on the branch`)
+  if ((report.missingFiles ?? []).length > 0) bits.push(`${report.missingFiles.length} recorded files have no actual changes`)
+  if ((report.dirty ?? []).length > 0) bits.push(`${report.dirty.length} uncommitted changes remain`)
+  return bits.join('; ')
 }

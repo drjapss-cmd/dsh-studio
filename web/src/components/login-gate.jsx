@@ -20,7 +20,7 @@ function put(key, value) {
   try {
     if (value === null || value === undefined || value === '') window.localStorage.removeItem(key)
     else window.localStorage.setItem(key, value)
-  } catch { /* 隐私模式 */ }
+  } catch { /* private mode */ }
 }
 
 async function postLogin(payload) {
@@ -31,7 +31,7 @@ async function postLogin(payload) {
   })
   const data = await response.json().catch(() => ({}))
   if (!response.ok || data.ok !== true) {
-    throw new Error(String(data.error ?? `登录失败（HTTP ${response.status}）`))
+    throw new Error(String(data.error ?? `Sign-in failed (HTTP ${response.status})`))
   }
   return data
 }
@@ -53,7 +53,7 @@ export function ShadcnLoginGate({ config, theme, message, onDone, onClose, overl
     // Radix Tabs moves focus to the trigger after a switch; focus the field on the
     // next frame so the user can just start typing.
     const id = window.setTimeout(() => {
-      // BoardUI 的 Input 不收 ref，直接按 id 聚焦（同一屏只有一个登录卡）
+      // BoardUI Input does not accept a ref; focus by id directly (only one login card per screen)
       if (mode === 'local') document.getElementById('studio-pass')?.focus()
       else document.getElementById('studio-account')?.focus()
     }, 30)
@@ -72,13 +72,13 @@ export function ShadcnLoginGate({ config, theme, message, onDone, onClose, overl
     if (event) event.preventDefault()
     if (busy) return
     if (username.trim() === '' || password === '') {
-      setError(mode === 'local' ? '本地账号和密码都要填' : '域账号和密码都要填')
+      setError(mode === 'local' ? 'Enter both the local account and password' : 'Enter both the directory account and password')
       return
     }
     setBusy(true)
     setError('')
     try {
-      // 中文输入法可能把 admin 打成全角 ａｄｍｉｎ；先归一，服务端也会再归一一次。
+      // An IME may type admin as full-width ａｄｍｉｎ; normalize first, the server normalizes again.
       const payload = await postLogin({ username: username.trim().normalize('NFKC'), password: password.normalize('NFKC'), mode })
       put(SESSION_KEY, payload.token)
       put(AUTH_USER_KEY, JSON.stringify(payload.user ?? null))
@@ -92,8 +92,8 @@ export function ShadcnLoginGate({ config, theme, message, onDone, onClose, overl
     }
   }
 
-  const title = String(config?.board?.title ?? '工作空间')
-  const ldapHint = /LDAP|域|目录|连不上/.test(error)
+  const title = String(config?.board?.title ?? 'Workspace')
+  const ldapHint = /LDAP|域|目录|连不上|domain|directory|unreachable|cannot connect|can't connect|connection/i.test(error)
 
   const card = (
     <div className="w-[380px] shrink-0 overflow-hidden rounded-2xl border border-separator-border bg-background-primary-default py-0 shadow-dropdown">
@@ -107,7 +107,7 @@ export function ShadcnLoginGate({ config, theme, message, onDone, onClose, overl
           </span>
           <div className="min-w-0">
             <div className="truncate text-[15px] font-semibold leading-tight text-text-primary">{title}</div>
-            <div className="text-[12px] leading-tight text-muted-foreground">需求与任务工作空间</div>
+            <div className="text-[12px] leading-tight text-muted-foreground">Requirements & tasks workspace</div>
           </div>
         </div>
       </div>
@@ -116,26 +116,26 @@ export function ShadcnLoginGate({ config, theme, message, onDone, onClose, overl
         <PillTabList className="w-full">
           {ldapReady ? (
             <PillTab isSelected={mode === 'ldap'} onSelect={() => switchMode('ldap')}>
-              LDAP 账号
+              LDAP account
             </PillTab>
           ) : null}
           {localReady ? (
             <PillTab isSelected={mode === 'local'} onSelect={() => switchMode('local')}>
-              本地超管
+              Local super admin
             </PillTab>
           ) : null}
         </PillTabList>
 
         <p className="mb-3 mt-3 text-[12px] leading-relaxed text-muted-foreground">
           {mode === 'ldap'
-            ? '用公司目录账号登录，登录后写操作与审计都记在这个名字下。'
-            : `用平台自带的超管账号登录。默认 ${localName} / admin，改过之后用新口令。`}
+            ? 'Sign in with your company directory account; write actions and audit logs are recorded under this name.'
+            : `Sign in with the built-in super admin account. Default: ${localName} / admin; use the new password if you changed it.`}
         </p>
 
         <form className="grid w-full max-w-full gap-3" onSubmit={submit}>
           <div className="grid min-w-0 gap-2">
             <Label htmlFor="studio-account" className="text-[12px] text-muted-foreground">
-              {mode === 'local' ? '超管账号' : '域账号'}
+              {mode === 'local' ? 'Super admin account' : 'Directory account'}
             </Label>
             <BoarduiInput
               id="studio-account"
@@ -143,14 +143,14 @@ export function ShadcnLoginGate({ config, theme, message, onDone, onClose, overl
               autoComplete="off"
               spellCheck={false}
               value={username}
-              placeholder={mode === 'local' ? localName : '域账号'}
+              placeholder={mode === 'local' ? localName : 'Directory account'}
               onChange={(event) => setUsername(event.target.value)}
             />
           </div>
 
           <div className="grid min-w-0 gap-2">
             <Label htmlFor="studio-pass" className="text-[12px] text-muted-foreground">
-              密码
+              Password
             </Label>
             <div className="relative min-w-0">
               <BoarduiInput
@@ -159,13 +159,13 @@ export function ShadcnLoginGate({ config, theme, message, onDone, onClose, overl
                 name="studio-pass"
                 autoComplete="new-password"
                 value={password}
-                placeholder={mode === 'local' ? '默认口令 admin' : '域密码'}
+                placeholder={mode === 'local' ? 'Default password: admin' : 'Directory password'}
                 onChange={(event) => setPassword(event.target.value)}
               />
               <button
                 type="button"
-                aria-label={showPass ? '隐藏密码' : '显示密码'}
-                title={showPass ? '隐藏密码' : '显示密码（看清是不是被输入法打成了全角）'}
+                aria-label={showPass ? 'Hide password' : 'Show password'}
+                title={showPass ? 'Hide password' : 'Show password (check the IME did not type full-width characters)'}
                 onClick={() => setShowPass((prev) => !prev)}
                 className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
               >
@@ -182,12 +182,12 @@ export function ShadcnLoginGate({ config, theme, message, onDone, onClose, overl
           )}
           {ldapHint ? (
             <div className="text-[12px] leading-relaxed text-muted-foreground">
-              连不上目录服务时，切到「本地超管」用平台账号进来；网络打通后再用域账号。
+              If the directory service is unreachable, switch to "Local super admin" and use the platform account; use the directory account once the network is back.
             </div>
           ) : null}
 
           <BoarduiButton type="submit" disabled={busy} className="w-full">
-            {busy ? '登录中…' : (mode === 'local' ? '登录（本地超管）' : '登录（LDAP）')}
+            {busy ? 'Signing in…' : (mode === 'local' ? 'Sign in (local super admin)' : 'Sign in (LDAP)')}
           </BoarduiButton>
         </form>
       </div>
@@ -198,15 +198,15 @@ export function ShadcnLoginGate({ config, theme, message, onDone, onClose, overl
         }>
           {mode === 'ldap'
             ? `${config?.ldap?.url ?? '—'} · BASE ${config?.ldap?.baseDN ?? '—'}`
-            : '口令以 scrypt 哈希存在服务端，改密码在「设置 → 统一登录（LDAP）」'}
+            : 'Passwords are stored as scrypt hashes on the server; change the password in "Settings → Unified sign-in (LDAP)"'}
         </div>
         <div className="flex items-center justify-between">
           <span className="text-[12px] text-muted-foreground">
-            {mode === 'local' ? '回车即登录' : '账号是域账号，不是邮箱'}
+            {mode === 'local' ? 'Press Enter to sign in' : 'Use your directory account, not your email'}
           </span>
           {typeof onClose === 'function' ? (
             <BoarduiButton type="button" variant="ghost" size="sm" onClick={() => onClose()}>
-              先不登录
+              Not now
             </BoarduiButton>
           ) : null}
         </div>

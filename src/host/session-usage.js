@@ -170,7 +170,7 @@ export function aggregateUsage(sessions, tasks, prices, costOf, priceOf) {
     const money = costOf(prices, session.usage)
     // 哪些模型还没配价目：直接告诉用户要补哪几行，比只说「719 次未知」有用
     for (const item of session.usage) {
-      const model = String(item.model ?? '(未记录模型)')
+      const model = String(item.model ?? '(model not recorded)')
       if (priceOfModel(prices, item.model) !== null) continue
       if (isSubscriptionModel(item.model)) continue
       unpriced.set(model, (unpriced.get(model) ?? 0) + 1)

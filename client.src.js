@@ -51,11 +51,11 @@ window.__ModuleLoader__.load({
       const text = String(value ?? '')
       return h('div', { className: 'md-field' },
         h('div', { className: 'md-editor-bar' },
-          h('span', { className: C1 }, '支持 Markdown：标题 / 列表 / 粗体 / 代码块 / 表格'),
-          h(Button, { variant: 'ghost', size: 'xs', type: 'button', 'data-md-toggle': preview ? 'preview' : 'edit', onClick: () => setPreview(!preview) }, preview ? '回到编辑' : '预览渲染'),
+          h('span', { className: C1 }, 'Markdown supported: headings / lists / bold / code blocks / tables'),
+          h(Button, { variant: 'ghost', size: 'xs', type: 'button', 'data-md-toggle': preview ? 'preview' : 'edit', onClick: () => setPreview(!preview) }, preview ? 'Back to edit' : 'Preview'),
         ),
         preview
-          ? h('div', { className: 'md-preview md-content mt-3' }, text.trim() === '' ? h('span', { className: C1 }, '还没写内容。') : renderMarkdown(text))
+          ? h('div', { className: 'md-preview md-content mt-3' }, text.trim() === '' ? h('span', { className: C1 }, 'Nothing written yet.') : renderMarkdown(text))
           : h(TextAreaField, { className, rows, value, onChange, placeholder, ...rest }),
       )
     }
@@ -97,11 +97,11 @@ window.__ModuleLoader__.load({
       return new Promise(resolve => {
         dialogEmit({
           kind: 'confirm',
-          title: opts.title ?? '确认操作',
+          title: opts.title ?? 'Confirm action',
           message: String(message ?? ''),
           danger: opts.danger === true,
-          okText: opts.okText ?? '确定',
-          cancelText: opts.cancelText ?? '取消',
+          okText: opts.okText ?? 'OK',
+          cancelText: opts.cancelText ?? 'Cancel',
           resolve,
         })
       })
@@ -114,12 +114,12 @@ window.__ModuleLoader__.load({
       return new Promise(resolve => {
         dialogEmit({
           kind: 'prompt',
-          title: opts.title ?? '需要填写',
+          title: opts.title ?? 'Input required',
           message: String(message ?? ''),
           value: String(opts.defaultValue ?? ''),
           placeholder: opts.placeholder ?? '',
-          okText: opts.okText ?? '确定',
-          cancelText: '取消',
+          okText: opts.okText ?? 'OK',
+          cancelText: 'Cancel',
           resolve,
         })
       })
@@ -215,7 +215,7 @@ window.__ModuleLoader__.load({
       const Toaster = kit('Toaster')
       if (Toaster !== null) {
         const root = typeof kit('portalRoot') === 'function' ? kit('portalRoot')() : undefined
-        return h(Toaster, { container: root, position: 'bottom-end', limit: 3, duration: 3200, closeLabel: '关闭提示' })
+        return h(Toaster, { container: root, position: 'bottom-end', limit: 3, duration: 3200, closeLabel: 'Dismiss notification' })
       }
       if (items.length === 0) return null
       if (Notification === null) {
@@ -232,7 +232,7 @@ window.__ModuleLoader__.load({
             title: item.text,
             status: TOAST_STATUS[item.tone] ?? 'info',
             dismissible: true,
-            closeLabel: '关闭提示',
+            closeLabel: 'Dismiss notification',
             onDismiss: () => dismissToast(item.id),
           }),
         )),
@@ -248,11 +248,11 @@ window.__ModuleLoader__.load({
         const value = window.localStorage.getItem(USER_KEY)
         if (typeof value === 'string' && value.trim() !== '') return value.trim().slice(0, 40)
       } catch { /* 隐私模式 */ }
-      return '人'
+      return 'User'
     }
 
     function setUserName(next) {
-      const name = String(next ?? '').trim().slice(0, 40) || '人'
+      const name = String(next ?? '').trim().slice(0, 40) || 'User'
       try { window.localStorage.setItem(USER_KEY, name) } catch { /* 隐私模式 */ }
       return name
     }
@@ -262,7 +262,7 @@ window.__ModuleLoader__.load({
     // color-mix(currentColor N%, transparent)），所以只要在根元素上定住 color 与 background，
     // 再把 --ds-surface、--ds-accent 换掉，整块面板就会跟着换肤，不用逐条改样式。
     const THEME_KEY = 'dsh-studio:theme'
-    const THEMES = [['light', '明亮'], ['dark', '黑暗'], ['system', '跟随系统']]
+    const THEMES = [['light', 'Light'], ['dark', 'Dark'], ['system', 'System']]
 
     function systemDarkQuery() {
       return typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null
@@ -360,7 +360,7 @@ window.__ModuleLoader__.load({
       try { payload = await response.json() } catch { /* non-JSON error page */ }
       if (!response.ok || payload.ok === false) {
         /* 带上状态码与业务 code：409 版本冲突要能就地刷新重做，不能只靠文案匹配。 */
-        const failure = new Error(payload.error ?? `请求失败（HTTP ${response.status}）`)
+        const failure = new Error(payload.error ?? `Request failed (HTTP ${response.status})`)
         failure.status = response.status
         failure.code = payload.code ?? ''
         failure.payload = payload
@@ -879,8 +879,8 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
         setBusy(item.id); setError(null); setNotice(null)
         try {
           const result = await api(`/market/${action}`, { id: item.id })
-          if (result.ok === false) throw new Error((result.result?.output ?? '').slice(-300) || '安装失败')
-          setNotice(action === 'install' ? '已安装，重启工作空间后生效' : '已移除，重启工作空间后生效')
+          if (result.ok === false) throw new Error((result.result?.output ?? '').slice(-300) || 'Install failed')
+          setNotice(action === 'install' ? 'Installed; takes effect after restarting the workspace' : 'Removed; takes effect after restarting the workspace')
           await load()
         } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(null) }
       }
@@ -901,7 +901,7 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
       }
 
       const removeItem = async (item) => {
-        if (!(await confirmDialog(`从市场列表移除「${item.name}」？不会卸载已安装的插件。`, { title: '移除插件', danger: true, okText: '移除' }))) return
+        if (!(await confirmDialog(`Remove "${item.name}" from the marketplace list? The installed plugin is not uninstalled.`, { title: 'Remove plugin', danger: true, okText: 'Remove' }))) return
         const items = (state.config.market.items ?? []).filter(entry => entry.id !== item.id)
         await api('/config', { market: { items } }).catch(() => undefined)
         await onChanged(); await load()
@@ -918,14 +918,14 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
       return h('div', { className: 'flex min-w-0 flex-col gap-3', 'data-market-list': '' },
         h('div', { className: 'flex flex-wrap items-center gap-3' },
           h('div', { className: 'text-body-2-semibold text-text-primary' }, data?.title ?? state.config.market.title),
-          h('span', { className: C1 }, `${list.length} 个条目 · profile ${state.profile ?? '—'}`),
+          h('span', { className: C1 }, `${list.length} entries · profile ${state.profile ?? '—'}`),
           h('div', { className: 'flex-1' }),
-          h(Button, { variant: 'secondary', size: 'sm', 'data-action': 'toggle-add', onClick: () => setAdding(!adding) }, adding ? '收起' : '＋ 添加条目'),
+          h(Button, { variant: 'secondary', size: 'sm', 'data-action': 'toggle-add', onClick: () => setAdding(!adding) }, adding ? 'Collapse' : '+ Add entry'),
         ),
         error !== null ? h('div', { className: 'text-caption-1-regular text-text-error-primary' }, error) : null,
         notice !== null ? h('div', { className: 'text-caption-1-regular text-state-success-text' }, notice) : null,
         list.length === 0
-          ? h(EmptyState, { title: data?.hint || '还没有条目。把公司内部的插件包加进来，同事就能一键安装。' })
+          ? h(EmptyState, { title: data?.hint || 'No entries yet. Add your company internal plugin packages so colleagues can install them in one click.' })
           : h('div', { className: 'grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3' },
             list.map(item => {
               const name = packageOf(item.spec)
@@ -933,7 +933,7 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
               return h('div', { key: item.id, className: CARD },
                 h('div', { className: 'flex items-center gap-2' },
                   h('span', { className: 'min-w-0 flex-1 truncate text-body-2-semibold text-text-primary' }, item.name),
-                  h(ChipField, { variant: isInstalled ? 'lime' : 'gray', 'data-on': isInstalled ? '1' : '0' }, isInstalled ? '已安装' : '未安装'),
+                  h(ChipField, { variant: isInstalled ? 'lime' : 'gray', 'data-on': isInstalled ? '1' : '0' }, isInstalled ? 'Installed' : 'Not installed'),
                 ),
                 item.description !== '' ? h('div', { className: HINT }, item.description) : null,
                 h('code', { className: 'break-all rounded-md border border-separator-border bg-background-secondary-default px-1 font-mono text-caption-2-regular text-text-tertiary' }, item.spec),
@@ -944,32 +944,32 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
                     'data-action': isInstalled ? 'uninstall' : 'install',
                     disabled: busy === item.id,
                     onClick: async () => {
-                      const ok = await confirmDialog(isInstalled ? `从 profile 移除「${name}」？` : `安装「${name}」到工作空间？`, { title: isInstalled ? '移除插件' : '安装插件', danger: isInstalled, okText: isInstalled ? '移除' : '安装' })
+                      const ok = await confirmDialog(isInstalled ? `Remove "${name}" from the profile?` : `Install "${name}" into the workspace?`, { title: isInstalled ? 'Remove plugin' : 'Install plugin', danger: isInstalled, okText: isInstalled ? 'Remove' : 'Install' })
                       if (ok) void act(item, isInstalled ? 'uninstall' : 'install')
                     },
-                  }, busy === item.id ? '处理中…' : isInstalled ? '移除' : '安装'),
-                  h(Button, { variant: 'ghost', size: 'sm', className: 'ml-auto', 'data-action': 'remove-item', onClick: () => void removeItem(item) }, '删条目'),
+                  }, busy === item.id ? 'Working…' : isInstalled ? 'Remove' : 'Install'),
+                  h(Button, { variant: 'ghost', size: 'sm', className: 'ml-auto', 'data-action': 'remove-item', onClick: () => void removeItem(item) }, 'Delete entry'),
                 ),
               )
             }),
           ),
         adding
           ? h('div', { className: CARD, 'data-market-add': '' },
-            h('div', { className: 'text-title-2-semibold text-text-primary' }, '添加条目'),
+            h('div', { className: 'text-title-2-semibold text-text-primary' }, 'Add entry'),
             h('div', { className: FIELD },
-              h('div', { className: LABEL }, '显示名'),
-              h(TextField, { 'aria-label': '显示名', value: form.name, placeholder: '代码评审助手', onChange: e => setForm({ ...form, name: e.target.value }) }),
+              h('div', { className: LABEL }, 'Display name'),
+              h(TextField, { 'aria-label': 'Display name', value: form.name, placeholder: 'Code review assistant', onChange: e => setForm({ ...form, name: e.target.value }) }),
             ),
             h('div', { className: FIELD },
-              h('div', { className: LABEL }, '包名或路径'),
-              h(TextField, { 'aria-label': '包名或路径', value: form.spec, placeholder: '@company/dsh-reviewer 或 link:~/pkgs/reviewer', onChange: e => setForm({ ...form, spec: e.target.value }) }),
+              h('div', { className: LABEL }, 'Package name or path'),
+              h(TextField, { 'aria-label': 'Package name or path', value: form.spec, placeholder: '@company/dsh-reviewer or link:~/pkgs/reviewer', onChange: e => setForm({ ...form, spec: e.target.value }) }),
             ),
             h('div', { className: FIELD },
-              h('div', { className: LABEL }, '一句话说明'),
-              h(TextField, { 'aria-label': '一句话说明', value: form.description, placeholder: '自动跑 GitLab MR 的评审清单', onChange: e => setForm({ ...form, description: e.target.value }) }),
+              h('div', { className: LABEL }, 'One-line description'),
+              h(TextField, { 'aria-label': 'One-line description', value: form.description, placeholder: 'Automatically runs the review checklist on GitLab MRs', onChange: e => setForm({ ...form, description: e.target.value }) }),
             ),
             h('div', null,
-              h(Button, { variant: 'primary', size: 'sm', 'data-action': 'add-item', disabled: saving || form.name.trim() === '' || form.spec.trim() === '', onClick: () => void addItem() }, saving ? '添加中…' : '加入市场'),
+              h(Button, { variant: 'primary', size: 'sm', 'data-action': 'add-item', disabled: saving || form.name.trim() === '' || form.spec.trim() === '', onClick: () => void addItem() }, saving ? 'Adding…' : 'Add to marketplace'),
             ),
           )
           : null,
@@ -1063,13 +1063,13 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
         if (tag === 'INPUT' && ['checkbox', 'radio', 'file', 'range', 'color', 'search'].includes(String(target.type))) return
         // 搜索/筛选框不是表单字段：在设置页里搜一下再切分区，不该弹「未保存」。
         const label = `${target.getAttribute?.('placeholder') ?? ''} ${target.getAttribute?.('aria-label') ?? ''}`
-        if (/搜|筛/.test(label)) return
+        if (/搜|筛|search|filter/i.test(label)) return
         setDirty(true)
       }
       const clearDirtyOnSave = event => {
         const button = event.target?.closest?.('button')
         if (button === null || button === undefined) return
-        if (/^保存/.test(String(button.textContent ?? '').trim())) setDirty(false)
+        if (/^(保存|save)/i.test(String(button.textContent ?? '').trim())) setDirty(false)
       }
 
       const save = async () => {
@@ -1102,7 +1102,7 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
                 : {}),
             },
           })
-          setStatus('已保存')
+          setStatus('Saved')
           setDirty(false)
           await onChanged()
         } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
@@ -1119,55 +1119,55 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
 
       const pickSection = async next => {
         if (next === section) return
-        if (dirty === true && !(await confirmDialog('这一页还有未保存的修改，切走就丢了。继续？', { title: '未保存的修改', danger: true, okText: '丢弃并切换' }))) return
+        if (dirty === true && !(await confirmDialog('This page has unsaved changes that will be lost if you leave. Continue?', { title: 'Unsaved changes', danger: true, okText: 'Discard and switch' }))) return
         setDirty(false)
         setSection(next)
         onSection?.(next)
       }
 
       const PANE_META = {
-        projects: ['项目与迭代', '项目是看板的第一层分组：卡片挂项目、项目下面划迭代，之后按项目/迭代筛选和考核。'],
-        experts: ['专家', '每个专家是一个能独立接活的工作单元。角色位决定它接哪一列，业务领域决定它懂哪块业务，角色提示词和技能决定它怎么做。'],
-        teams: ['专家团', '团长负责拆活和汇总，成员各自干活；评论里 @团名 就交给团长。'],
-        skills: ['技能库', '技能是一段可复用的做法。写进技能库后会落成 SKILL.md，专家在需要时自己加载，也可以自己新增。'],
-        columns: ['列的负责人', '看板每一列默认派给谁。选「默认」用系统自带的那一位。'],
-        gitlab: ['代码仓库', '一个仓库一条记录：地址、路径、令牌各自独立，同步时互不干扰。'],
-        feishu: ['飞书机器人', '卡片状态变化时往群里发消息。可以按团队或项目建多个机器人。'],
-        agents: ['自动派单', '卡片进入勾选的列时，自动把活派给该列的负责人；默认除「已完成」外全勾，列上没人负责的会跳过。'],
-        testing: ['测试执行', '接口用例跑在哪、能访问哪些域名、超时多少。执行器就跑在这台机器上（.218），不依赖外部 CI。'],
-        costs: ['成本与预算', '一个月允许派多少次活、跑多少小时，超了在效能页亮黄亮红。'],
-        environments: ['部署环境', '版本可以登记「上过哪个环境」，只留痕：平台不接 CD，不会触发任何部署。'],
-        board: ['看板外观', '看板顶部显示的标题。'],
-        access: ['权限与审计', '启用成员名单后，每个写操作都要认人：只读不能改，成员能推进卡，管理员才能改配置、删数据、发布版本。所有写操作都会进下面的审计日志。'],
-        ldap: ['统一登录（LDAP）', '用公司账号登录平台：登录成功后服务端记住这个人，写操作和审计都挂在他的名字下。密码只存服务端密钥文件，不回显。'],
-        storage: ['数据与备份', '台账存在哪、密钥存在哪，以及每次写操作留下的快照。改坏了可以回滚到上一版。'],
-        health: ['集成健康', '飞书通知、GitLab、飞书云盘、代码隔离四条外部通道最近一次是成功还是失败。以前这些失败只写进日志，现在会在这里亮出来，坏了能看见、能补一次。'],
+        projects: ['Projects & Iterations', 'Projects are the top-level grouping of the board: cards belong to a project, iterations are cut within a project, and you can then filter and assess by project/iteration.'],
+        experts: ['Experts', 'Each Expert is a work unit that can take work independently. The role slot decides which column it takes, the business domain decides which business area it knows, and the role prompt and Skills decide how it works.'],
+        teams: ['Teams', 'The lead splits and summarizes the work and members do their parts; @TeamName in a comment hands it to the lead.'],
+        skills: ['Skill Library', 'A Skill is a reusable way of doing something. Once added to the library it is saved as SKILL.md; Experts load it themselves when needed and can also add new ones.'],
+        columns: ['Column Owners', 'Who each board column is dispatched to by default. Choose "Default" to use the built-in one.'],
+        gitlab: ['Code Repositories', 'One record per repository: URL, path and token are independent and do not interfere during sync.'],
+        feishu: ['Feishu Bots', 'Sends a message to the group when a card status changes. You can create multiple bots per team or project.'],
+        agents: ['Auto-dispatch', 'When a card enters a checked column, the work is automatically dispatched to that column owner; all columns except "Done" are checked by default, and columns with no owner are skipped.'],
+        testing: ['Test Execution', 'Where API test cases run, which domains they can access, and the timeout. The executor runs on this machine (.218) and does not depend on external CI.'],
+        costs: ['Cost & Budget', 'How many dispatches and how many hours are allowed per month; exceeding them lights up yellow and red on the Insights page.'],
+        environments: ['Deployment Environments', 'Releases can record "which environment they went to", as a trace only: the platform has no CD integration and never triggers any deployment.'],
+        board: ['Board Appearance', 'The title shown at the top of the board.'],
+        access: ['Permissions & Audit', 'Once the member list is enabled, every write action requires an identified user: Read-only cannot change anything, Members can advance cards, and only Admins can change configuration, delete data and publish releases. All write actions go into the audit log below.'],
+        ldap: ['Unified Sign-in (LDAP)', 'Sign in to the platform with a company account: after a successful sign-in the server remembers the person, and write actions and audit logs are attributed to their name. Passwords are stored only in the server secrets file and are never shown again.'],
+        storage: ['Data & Backup', 'Where the ledger and the secrets are stored, and the snapshot left by each write action. If something breaks you can roll back to the previous version.'],
+        health: ['Integration Health', 'Whether the latest call on each of the four external channels (Feishu notifications, GitLab, Feishu Drive, code isolation) succeeded or failed. These failures used to go only into logs; now they show up here so a broken channel is visible and can be retried once.'],
       }
 
       const saveBar = h(SettingsSaveBar, { busy, status, error, dirty, onSave: save })
 
       const nav = [
-        { group: '团队' },
-        { id: 'projects', label: '项目与迭代', count: (config.projects ?? []).length },
-        { id: 'experts', label: '专家', count: (config.experts ?? []).length },
-        { id: 'teams', label: '专家团', count: (config.teams ?? []).length },
-        { id: 'skills', label: '技能库' },
-        { id: 'columns', label: '列的负责人' },
-        { group: '接入' },
-        { id: 'gitlab', label: '代码仓库', count: (config.gitlab.projects ?? []).length },
-        { id: 'feishu', label: '飞书机器人', count: (config.feishu.bots ?? []).length },
-      { id: 'docs', label: '文档出口', count: (config.docs?.provider ?? 'feishu') !== 'feishu' || Object.keys(config.docs?.perProject ?? {}).length > 0 ? 1 : 0 },
-        { id: 'health', label: '集成健康', count: state.integrations?.broken ?? 0 },
-        { group: '运行' },
-        { id: 'agents', label: '自动派单' },
-        { id: 'testing', label: '测试执行', count: (config.testing?.envs ?? []).length },
-        { id: 'costs', label: '成本与预算' },
-        { id: 'environments', label: '部署环境', count: (config.environments ?? []).length },
-        { id: 'board', label: '看板外观' },
-        { group: '安全' },
-        { id: 'ldap', label: '统一登录（LDAP）', count: config.ldap?.enabled === true ? (config.ldap?.requireLogin === true ? '必须' : '开') : 0 },
-        { id: 'access', label: '权限与审计', count: (config.access?.members ?? []).length },
-        { id: 'storage', label: '数据与备份', count: state.storage?.snapshots ?? 0 },
+        { group: 'Team' },
+        { id: 'projects', label: 'Projects & Iterations', count: (config.projects ?? []).length },
+        { id: 'experts', label: 'Experts', count: (config.experts ?? []).length },
+        { id: 'teams', label: 'Teams', count: (config.teams ?? []).length },
+        { id: 'skills', label: 'Skill Library' },
+        { id: 'columns', label: 'Column Owners' },
+        { group: 'Integrations' },
+        { id: 'gitlab', label: 'Code Repositories', count: (config.gitlab.projects ?? []).length },
+        { id: 'feishu', label: 'Feishu Bots', count: (config.feishu.bots ?? []).length },
+      { id: 'docs', label: 'Document Destination', count: (config.docs?.provider ?? 'feishu') !== 'feishu' || Object.keys(config.docs?.perProject ?? {}).length > 0 ? 1 : 0 },
+        { id: 'health', label: 'Integration Health', count: state.integrations?.broken ?? 0 },
+        { group: 'Operations' },
+        { id: 'agents', label: 'Auto-dispatch' },
+        { id: 'testing', label: 'Test Execution', count: (config.testing?.envs ?? []).length },
+        { id: 'costs', label: 'Cost & Budget' },
+        { id: 'environments', label: 'Deployment Environments', count: (config.environments ?? []).length },
+        { id: 'board', label: 'Board Appearance' },
+        { group: 'Security' },
+        { id: 'ldap', label: 'Unified Sign-in (LDAP)', count: config.ldap?.enabled === true ? (config.ldap?.requireLogin === true ? 'Required' : 'On') : 0 },
+        { id: 'access', label: 'Permissions & Audit', count: (config.access?.members ?? []).length },
+        { id: 'storage', label: 'Data & Backup', count: state.storage?.snapshots ?? 0 },
       ]
 
       const paneFor = id => {
@@ -1228,13 +1228,13 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
           onClick: clearDirtyOnSave,
         },
           h('div', { className: 'flex flex-col gap-1' },
-            h('div', { className: 'text-title-2-semibold text-text-primary' }, (PANE_META[section] ?? ['设置'])[0]),
+            h('div', { className: 'text-title-2-semibold text-text-primary' }, (PANE_META[section] ?? ['Settings'])[0]),
             h('div', { className: C1 }, (PANE_META[section] ?? ['', ''])[1]),
           ),
           dirty
             ? h('div', { className: 'flex flex-wrap items-center gap-2 rounded-xl bg-status-yellow-background px-3 py-2 text-caption-1-regular text-status-yellow-text', 'data-settings-dirty-banner': '' },
-              h('span', { className: 'font-medium' }, '有未保存的修改'),
-              h('span', null, '改完点本页的「保存」；切到别的分区会先问你'))
+              h('span', { className: 'font-medium' }, 'Unsaved changes'),
+              h('span', null, 'Click "Save" on this page when done; switching to another section will ask you first'))
             : null,
           paneFor(section)),
       )
@@ -1438,7 +1438,7 @@ function installKeyboardActivation() {
       const submit = async () => {
         if (busy) return
         if (username.trim() === '' || password === '') {
-          setError(mode === 'local' ? '本地账号和密码都要填' : '域账号和密码都要填')
+          setError(mode === 'local' ? 'Enter both the local account and password' : 'Enter both the directory account and password')
           return
         }
         setBusy(true)
@@ -1464,50 +1464,50 @@ function installKeyboardActivation() {
           'data-on': mode === 'ldap' ? '1' : '0',
           'data-login-mode': 'ldap',
           disabled: !ldapReady,
-          title: ldapReady ? '用公司目录（LDAP）的账号登录' : 'LDAP 还没启用，先在设置里配好再用',
+          title: ldapReady ? 'Sign in with a company directory (LDAP) account' : 'LDAP is not enabled yet; configure it in Settings first',
           onClick: () => switchMode('ldap'),
-        }, 'LDAP 账号'),
+        }, 'LDAP account'),
         h('button', {
           type: 'button',
           className: LOGIN_MODE(mode === 'local'),
           'data-on': mode === 'local' ? '1' : '0',
           'data-login-mode': 'local',
           disabled: !localReady,
-          title: '用平台自带的超管账号登录',
+          title: 'Sign in with the built-in super admin account',
           onClick: () => switchMode('local'),
-        }, '本地超管'),
+        }, 'Local super admin'),
       )
 
       const hint = mode === 'ldap'
         ? h('div', { className: LOGIN_HINT },
-            '用公司账号登录（LDAP）。登录后会记下你的名字，写操作和审计都挂在这个名字下。')
+            'Sign in with a company account (LDAP). Your name is recorded after sign-in, and write actions and audit logs are attributed to it.')
         : h('div', { className: LOGIN_HINT },
-            `用平台自带的超管账号登录。默认账号 ${localName}，默认口令 admin（改过之后就用新口令）。`)
+            `Sign in with the built-in super admin account. Default account ${localName}, default password admin (use the new password if you changed it).`)
 
       /* 用 <label> 包住控件：读屏与 login-probe 都靠它拿字段名（以前是 span，
          控件只有 placeholder 当名字）。 */
       const card = h('div', { className: LOGIN_CARD, 'data-login': '' },
-            h('div', { className: 'text-title-3-semibold text-text-primary' }, '◈ ', config?.board?.title ?? '工作空间'),
+            h('div', { className: 'text-title-3-semibold text-text-primary' }, '◈ ', config?.board?.title ?? 'Workspace'),
             tabs,
             hint,
             h('label', { className: LOGIN_FIELD },
-              h('span', { className: LABEL }, mode === 'local' ? '超管账号' : '域账号'),
+              h('span', { className: LABEL }, mode === 'local' ? 'Super admin account' : 'Directory account'),
               h(TextField, {
-                'aria-label': mode === 'local' ? '超管账号' : '域账号',
+                'aria-label': mode === 'local' ? 'Super admin account' : 'Directory account',
                 value: username,
                 autoFocus: mode === 'ldap',
                 name: 'studio-account',
                 autoComplete: 'off',
                 spellCheck: false,
-                placeholder: mode === 'local' ? localName : '域账号',
+                placeholder: mode === 'local' ? localName : 'Directory account',
                 onChange: event => setUsername(event.target.value),
                 onKeyDown: event => { if (event.key === 'Enter') void submit() },
               }),
             ),
             h('label', { className: LOGIN_FIELD },
-              h('span', { className: LABEL }, '密码'),
+              h('span', { className: LABEL }, 'Password'),
               h(TextField, {
-                'aria-label': '密码',
+                'aria-label': 'Password',
                 type: 'password',
                 value: password,
                 autoFocus: mode === 'local',
@@ -1515,14 +1515,14 @@ function installKeyboardActivation() {
                 // 用 new-password 而不是 current-password：浏览器就不会把这里当成「可保存的登录表单」，
                 // 也就不会在每次登录后弹保存密码/微软账户同步窗口（那是浏览器自己的行为，不是平台的）
                 autoComplete: 'new-password',
-                placeholder: mode === 'local' ? '默认口令 admin' : '域密码',
+                placeholder: mode === 'local' ? 'Default password: admin' : 'Directory password',
                 onChange: event => setPassword(event.target.value),
                 onKeyDown: event => { if (event.key === 'Enter') void submit() },
               }),
             ),
             error === '' ? null : h('div', { className: 'text-caption-1-regular text-text-error-primary', 'data-login-error': '' }, error),
-            error !== '' && /LDAP|域|目录|连不上/.test(error)
-              ? h('div', { className: LOGIN_NOTE }, '连不上目录服务时，切到「本地超管」用平台账号进来；等网络打通再用域账号。')
+            error !== '' && /LDAP|域|目录|连不上|domain|directory|unreachable|cannot connect|connection/i.test(error)
+              ? h('div', { className: LOGIN_NOTE }, 'If the directory service is unreachable, switch to "Local super admin" and use the platform account; use the directory account once the network is back.')
               : null,
             h('div', { className: 'flex flex-wrap justify-end gap-2' },
               h(Button, {
@@ -1531,15 +1531,15 @@ function installKeyboardActivation() {
                 'data-action': 'login-submit',
                 disabled: busy,
                 onClick: () => void submit(),
-              }, busy ? '登录中…' : (mode === 'local' ? '登录（本地超管）' : '登录（LDAP）')),
+              }, busy ? 'Signing in…' : (mode === 'local' ? 'Sign in (local super admin)' : 'Sign in (LDAP)')),
               typeof onClose === 'function'
-                ? h(Button, { variant: 'ghost', size: 'sm', 'data-action': 'login-skip', onClick: () => onClose() }, '先不登录')
+                ? h(Button, { variant: 'ghost', size: 'sm', 'data-action': 'login-skip', onClick: () => onClose() }, 'Not now')
                 : null,
             ),
             h('div', { className: LOGIN_NOTE },
               mode === 'ldap'
                 ? `${config?.ldap?.url ?? '—'} · BASE：${config?.ldap?.baseDN ?? '—'}`
-                : '本地账号存在服务端密钥里（scrypt 哈希），改密码在「设置 → 统一登录（LDAP）」'),
+                : 'The local account is stored in the server secrets (scrypt hash); change the password in "Settings → Unified sign-in (LDAP)"'),
         )
 
       const wrap = overlay === true
@@ -1687,7 +1687,7 @@ function installKeyboardActivation() {
       if (state === null) {
         return h('div', { 'data-dsh-studio': '', 'data-theme': resolvedTheme },
           h('style', null, CSS),
-          h('div', { className: 'flex h-full items-center justify-center p-6 text-body-2-regular text-text-secondary', 'data-loading': '' }, error === null ? '正在载入工作空间…' : `载入失败：${error}`),
+          h('div', { className: 'flex h-full items-center justify-center p-6 text-body-2-regular text-text-secondary', 'data-loading': '' }, error === null ? 'Loading workspace…' : `Failed to load: ${error}`),
         )
       }
       /* 说明：/state 从来没有 locked 字段（登录态由宿主 401 + LoginGate 处理），
@@ -1705,18 +1705,18 @@ function installKeyboardActivation() {
           await reload()
         } catch (cause) {
           if (cause?.code === 'version_conflict') {
-            toast('这张卡刚被改过（你看到的是旧版本）：已刷新，请重新拖动', 'warn')
+            toast('This card was just changed (you were looking at an old version): refreshed, please drag again', 'warn')
             await reload(true)
             return
           }
           const message = cause instanceof Error ? cause.message : String(cause)
-          if (!/准出没过|进开发被拦|进测试被拦/.test(message)) { toast(message, 'error'); return }
-          const reason = await promptDialog(`${message}\n\n确实要强推就写原因（会计入 override 统计）：`, { title: '绕过门禁', okText: '强推' })
+          if (!/准出没过|进开发被拦|进测试被拦|exit gate not passed|blocked from entering (development|test)/i.test(message)) { toast(message, 'error'); return }
+          const reason = await promptDialog(`${message}\n\nIf you really want to force it, enter a reason (counted in override statistics):`, { title: 'Bypass gate', okText: 'Force' })
           if (reason === null || String(reason).trim() === '') return
           try {
             await api('/task/update', { id, status, override: String(reason).trim(), ...guard })
             await reload()
-            toast('已强推，原因已记录', 'warn')
+            toast('Forced; reason recorded', 'warn')
           } catch (again) {
             toast(again instanceof Error ? again.message : String(again), 'error')
           }
@@ -1733,7 +1733,7 @@ function installKeyboardActivation() {
               h('span', { className: BRAND_MARK, 'aria-hidden': 'true' }, '◈'),
               h('div', { className: 'flex min-w-0 flex-col' },
                 h('div', { className: TOPBAR_TITLE }, state.config.board.title),
-                h('div', { className: TOPBAR_SUB, title: `数据版本 rev ${state.revision}（每次写操作递增）` }, `${state.tasks.length} 张卡 · ${fmtTime(state.updatedAt)} 更新`),
+                h('div', { className: TOPBAR_SUB, title: `Data version rev ${state.revision} (increments on every write)` }, `${state.tasks.length} cards · updated ${fmtTime(state.updatedAt)}`),
               ),
             ),
             h('div', { className: TOPBAR_ACTIONS, 'data-head-actions': '' },
@@ -1742,30 +1742,30 @@ function installKeyboardActivation() {
                 ? h(ChipField, {
                     variant: 'lime',
                     'data-on': '1',
-                    title: `没配 LDAP 时平台默认以超管身份使用，不需要登录；写操作与审计都记在它名下${state.config.localAuth?.mustChange === true ? '。当前仍是默认口令 admin，请去「设置 → 统一登录」改掉' : ''}`,
-                  }, `超管 ${state.config.localAuth?.username ?? 'admin'}${state.config.localAuth?.mustChange === true ? ' · 默认口令' : ''}`)
-                : h(ChipField, { title: `已登录：${authUser()?.id ?? ''}${authUser()?.source === 'local' && state.config.localAuth?.mustChange === true ? '（仍是默认口令，去「设置 → 统一登录」改掉）' : ''}` }, `${authUser()?.name ?? authUser()?.id}${authUser()?.source === 'local' && state.config.localAuth?.mustChange === true ? ' · 默认口令' : ''}`),
+                    title: `When LDAP is not configured the platform runs as the super admin by default and no sign-in is needed; write actions and audit logs are recorded under it${state.config.localAuth?.mustChange === true ? '. The default password admin is still in use, please change it in "Settings → Unified sign-in"' : ''}`,
+                  }, `Super admin ${state.config.localAuth?.username ?? 'admin'}${state.config.localAuth?.mustChange === true ? ' · default password' : ''}`)
+                : h(ChipField, { title: `Signed in: ${authUser()?.id ?? ''}${authUser()?.source === 'local' && state.config.localAuth?.mustChange === true ? ' (still the default password; change it in "Settings → Unified sign-in")' : ''}` }, `${authUser()?.name ?? authUser()?.id}${authUser()?.source === 'local' && state.config.localAuth?.mustChange === true ? ' · default password' : ''}`),
               authUser() === null
-                ? h(Button, { variant: 'ghost', size: 'sm', title: '用域账号或本地超管账号登录', 'data-action': 'login', onClick: () => setShowLogin(true) }, '登录')
-                : tipOf('退出当前账号（退出后回到超管身份）', h(Button, {
+                ? h(Button, { variant: 'ghost', size: 'sm', title: 'Sign in with a directory account or the local super admin account', 'data-action': 'login', onClick: () => setShowLogin(true) }, 'Sign in')
+                : tipOf('Sign out of the current account (returns to the super admin identity)', h(Button, {
                     variant: 'ghost',
                     size: 'sm',
                     'data-action': 'logout',
                     onClick: async () => {
-                      try { await api('/auth/logout', {}) } catch { /* 会话可能已过期 */ }
+                      try { await api('/auth/logout', {}) } catch { /* session may have expired */ }
                       setSessionToken('')
                       setAuthUser(null)
                       setShowLogin(false)
                       void reload()
                     },
-                  }, '退出登录')),
+                  }, 'Sign out')),
               (() => {
                 const Seg = kit('SegGroup')
                 const options = THEMES.map(([id, label]) => ({ id, label }))
                 if (Seg !== null) {
                   return h(Seg, { value: theme, onChange: next => setTheme(setThemeName(next)), options })
                 }
-                return h('div', { className: SEG_GROUP, 'data-seg': 'theme', title: '显示模式；「跟随系统」会先跟宿主界面的深浅色，宿主没给出信号时再跟操作系统' },
+                return h('div', { className: SEG_GROUP, 'data-seg': 'theme', title: 'Display mode; "System" follows the host UI light/dark first, and falls back to the operating system when the host gives no signal' },
                   THEMES.map(([id, label]) => h('button', {
                     key: id,
                     type: 'button',
@@ -1779,21 +1779,21 @@ function installKeyboardActivation() {
               /* 低频动作收进「⋯」：用原生 <details>，展开/收起与键盘都交给浏览器，
                  不引入状态，也不会和宿主的 Esc / 焦点逻辑打架。 */
               h('details', { className: 'relative', 'data-more': '' },
-                h('summary', { className: 'flex h-8 cursor-pointer list-none items-center rounded-lg px-2 text-body-2-medium text-text-secondary hover:bg-background-secondary-default [&::-webkit-details-marker]:hidden', title: '更多操作' }, '⋯'),
+                h('summary', { className: 'flex h-8 cursor-pointer list-none items-center rounded-lg px-2 text-body-2-medium text-text-secondary hover:bg-background-secondary-default [&::-webkit-details-marker]:hidden', title: 'More actions' }, '⋯'),
                 h('div', { className: MENU_SHELL, role: 'menu' },
-                  h('button', { type: 'button', role: 'menuitem', className: MENU_ROW, 'data-action': 'refresh', onClick: () => void reload() }, '刷新数据'),
+                  h('button', { type: 'button', role: 'menuitem', className: MENU_ROW, 'data-action': 'refresh', onClick: () => void reload() }, 'Refresh data'),
                   h('a', {
                     className: MENU_ROW,
                     role: 'menuitem',
                     href: '/studio-api/export/tasks.csv',
-                    title: '把看板上的卡导出成 CSV（Excel 可直接打开）',
-                  }, '导出卡 CSV'),
+                    title: 'Export the cards on the board as CSV (opens directly in Excel)',
+                  }, 'Export cards CSV'),
                   h('a', {
                     className: MENU_ROW,
                     role: 'menuitem',
                     href: '/studio-api/export/requirements.csv',
-                    title: '把需求与准出情况导出成 CSV',
-                  }, '导出需求 CSV'),
+                    title: 'Export requirements and exit gate status as CSV',
+                  }, 'Export requirements CSV'),
                 )),
               (state.integrations?.broken ?? 0) > 0
                 ? h(Button, {
@@ -1805,7 +1805,7 @@ function installKeyboardActivation() {
                     'data-integration-alert': String(state.integrations.broken),
                     title: (state.integrations.channels ?? []).filter(item => item.state === 'error').map(item => `${item.label}：${item.lastError}`).join('\n'),
                     onClick: () => { setTab('settings'); setSettingsSection('health') },
-                  }, `集成异常 ${state.integrations.broken}`)
+                  }, `Integration errors ${state.integrations.broken}`)
                 : null,
               h('div', { className: 'relative', 'data-new-menu': '' },
                 h(Button, {
@@ -1815,20 +1815,20 @@ function installKeyboardActivation() {
                   'aria-haspopup': 'menu',
                   'aria-expanded': newMenu ? 'true' : 'false',
                   onClick: event => { event.stopPropagation(); setNewMenu(value => !value) },
-                }, '＋ 新建'),
+                }, '+ New'),
                 newMenu
                   ? h('div', {
                     role: 'menu',
                     className: MENU_SHELL,
                     onClick: event => event.stopPropagation(),
                   },
-                    h('button', { type: 'button', role: 'menuitem', className: MENU_BLOCK, title: '先建需求，再按功能点拆卡', onClick: () => { setNewMenu(false); setTab('requirements'); setNewReq(count => count + 1) } },
-                      h('span', { className: MENU_BLOCK_TITLE }, '新建需求'),
-                      h('span', { className: C1 }, '需求 → 功能点 → 拆成卡'),
+                    h('button', { type: 'button', role: 'menuitem', className: MENU_BLOCK, title: 'Create a requirement first, then split cards by feature point', onClick: () => { setNewMenu(false); setTab('requirements'); setNewReq(count => count + 1) } },
+                      h('span', { className: MENU_BLOCK_TITLE }, 'New requirement'),
+                      h('span', { className: C1 }, 'Requirement → feature points → split into cards'),
                     ),
-                    h('button', { type: 'button', role: 'menuitem', className: MENU_BLOCK, title: '直接在看板上建一张卡', onClick: () => { setNewMenu(false); setTab('board'); setCreating(true) } },
-                      h('span', { className: MENU_BLOCK_TITLE }, '新建任务'),
-                      h('span', { className: C1 }, '直接在看板上建一张卡'),
+                    h('button', { type: 'button', role: 'menuitem', className: MENU_BLOCK, title: 'Create a card directly on the board', onClick: () => { setNewMenu(false); setTab('board'); setCreating(true) } },
+                      h('span', { className: MENU_BLOCK_TITLE }, 'New task'),
+                      h('span', { className: C1 }, 'Create a card directly on the board'),
                     ),
                   )
                   : null,
@@ -1839,14 +1839,14 @@ function installKeyboardActivation() {
             (() => {
               const Tabs = kit('TabsBar')
               const items = [
-                { id: 'dashboard', label: '工作台', hint: '今天该看什么：在办、逾期、阻塞、缺陷超时、准出被拦' },
-                { id: 'board', label: '看板', hint: '按列推进卡片；点开卡片能看计划、交付物、测试、讨论' },
-                { id: 'requirements', label: '需求', hint: '需求、功能点、可追溯矩阵与需求级准出' },
-                { id: 'cases', label: '用例', hint: '跨卡用例总览：谁在跑、最近结果、挂在哪条需求' },
-                { id: 'releases', label: '版本', hint: '版本清单、发布门禁、灰度与部署记录' },
-                { id: 'projects', label: '项目', hint: '业务项目、迭代与每个服务对应的代码目录' },
-                { id: 'analytics', label: '效能', hint: '周期分布、每列停留、团队负载、返工与 AI 成本' },
-                { id: 'settings', label: '设置', hint: '列、模型、自动派单、集成、权限、备份' },
+                { id: 'dashboard', label: 'Dashboard', hint: 'What to look at today: in progress, overdue, blocked, bug SLA overdue, blocked at exit gate' },
+                { id: 'board', label: 'Board', hint: 'Advance cards by column; open a card to see the plan, deliverables, tests and discussion' },
+                { id: 'requirements', label: 'Requirements', hint: 'Requirements, feature points, traceability matrix and requirement-level exit gate' },
+                { id: 'cases', label: 'Test Cases', hint: 'Cross-card test case overview: who is running, latest results, which requirement they belong to' },
+                { id: 'releases', label: 'Releases', hint: 'Release list, release gate, staged rollout and deployment records' },
+                { id: 'projects', label: 'Projects', hint: 'Business projects, iterations and the code directory of each service' },
+                { id: 'analytics', label: 'Insights', hint: 'Cycle time distribution, time per column, team load, rework and AI cost' },
+                { id: 'settings', label: 'Settings', hint: 'Columns, models, auto-dispatch, integrations, permissions, backup' },
               ]
               // 有 TabsBar（BoardUI 的 role=tab 实现）就用它；单文件产物走下面的等价降级。
               if (Tabs !== null) {
@@ -1868,24 +1868,24 @@ function installKeyboardActivation() {
             h('div', { className: 'flex-1' }),
             h('span', { className: HEAD_STAT },
               tab === 'dashboard'
-                ? '今天该看什么：风险 · 流程 · 待办'
+                ? 'What to look at today: risks · flow · to-dos'
                 : tab === 'board'
-                ? `${(state.config.experts ?? []).filter(expert => expert.enabled !== false).length} 位专家 · ${(state.config.teams ?? []).length} 个专家团`
+                ? `${(state.config.experts ?? []).filter(expert => expert.enabled !== false).length} Experts · ${(state.config.teams ?? []).length} Teams`
                 : tab === 'requirements'
-                  ? `${(state.requirements ?? []).length} 条需求 · ${state.tasks.filter(task => (task.requirementId ?? '') === '').length} 张卡未挂需求`
+                  ? `${(state.requirements ?? []).length} requirements · ${state.tasks.filter(task => (task.requirementId ?? '') === '').length} cards without a requirement`
                   : tab === 'releases'
-                    ? `${(state.releases ?? []).length} 个版本 · ${state.tasks.filter(task => (task.releaseId ?? '') !== '').length} 张卡已挂版本`
+                    ? `${(state.releases ?? []).length} releases · ${state.tasks.filter(task => (task.releaseId ?? '') !== '').length} cards attached to a release`
                   : tab === 'projects'
-                    ? `${(state.config.projects ?? []).length} 个项目`
+                    ? `${(state.config.projects ?? []).length} projects`
                     : tab === 'cases'
-                      ? `${(state.tasks ?? []).reduce((sum, task) => sum + (task.caseSummary?.total ?? 0), 0)} 条用例 · 点一行跳回卡片`
+                      ? `${(state.tasks ?? []).reduce((sum, task) => sum + (task.caseSummary?.total ?? 0), 0)} test cases · click a row to jump back to the card`
                     : tab === 'analytics'
                       /* 这个位置在别的页签给的是数据事实（N 位专家 / N 条需求），效能页以前给的是一串分类名词，
                          既没有信息量，还会让人以为这页只有通过率/返工/周期（评审 P2-3）。 */
-                      ? `${state.tasks.length} 张卡 · ${state.tasks.filter(task => task.status === 'done').length} 张已完成 · 卡住就看「现在最该看」`
+                      ? `${state.tasks.length} cards · ${state.tasks.filter(task => task.status === 'done').length} done · if stuck, look at "Needs attention now"`
                     : tab === 'settings'
-                      ? '改动即时生效，技能与专家保存在 ~/.dsh'
-                      : '内部插件市场'),
+                      ? 'Changes take effect immediately; Skills and Experts are stored in ~/.dsh'
+                      : 'Internal plugin marketplace'),
           ),
         ),
         error !== null
@@ -1893,7 +1893,7 @@ function installKeyboardActivation() {
           : null,
         tab === 'board'
           ? h('div', { className: 'flex min-h-0 flex-1 flex-col', 'data-board-page': '' },
-              h(Board, { state, initialProject: boardProject, initialIssue: boardIssue, onWip: async (status, current) => { const raw = await promptDialog(`这一列的 WIP 上限（0 = 不限，最多 50）`, { title: 'WIP 上限', defaultValue: String(current) }); if (raw === null) return; const value = Math.min(50, Math.max(0, Math.trunc(Number(String(raw).trim()) || 0))); try { await api('/columns/wip', { status, wip: value }); toast(value === 0 ? '已取消 WIP 上限' : `WIP 上限设为 ${value}`); await reload() } catch (cause) { toast(cause instanceof Error ? cause.message : String(cause), 'error') } }, onCreate: () => setCreating(true), onMove: moveTask, onOpen: setOpenId }),
+              h(Board, { state, initialProject: boardProject, initialIssue: boardIssue, onWip: async (status, current) => { const raw = await promptDialog(`WIP limit for this column (0 = unlimited, max 50)`, { title: 'WIP limit', defaultValue: String(current) }); if (raw === null) return; const value = Math.min(50, Math.max(0, Math.trunc(Number(String(raw).trim()) || 0))); try { await api('/columns/wip', { status, wip: value }); toast(value === 0 ? 'WIP limit removed' : `WIP limit set to ${value}`); await reload() } catch (cause) { toast(cause instanceof Error ? cause.message : String(cause), 'error') } }, onCreate: () => setCreating(true), onMove: moveTask, onOpen: setOpenId }),
             )
           : tab === 'dashboard'
             ? h(DashboardPage, { state, onOpenRequirement: () => setTab('requirements'), onOpenRelease: () => setTab('releases'), onOpenTask: setOpenId, onOpenBoard: filter => { setBoardIssue(String(filter?.issue ?? '')); setBoardProject(''); setTab('board') }, onOpenTarget: target => { if (target?.tab === 'settings') { setSettingsSection(String(target.section ?? 'health')); setTab('settings'); return } switchTab(String(target?.tab ?? 'board')) }, onOpenCases: () => setTab('cases') })
@@ -2006,13 +2006,13 @@ function installKeyboardActivation() {
         // 完整版 dsh-featured 已加载:让位,保证永远只有一个精选 tab。
         return () => { window.__DSH_FEATURED_APPLIED__ = false }
       }
-      let t = (key) => FEATURED_COPY.zh[key]
+      let t = (key) => FEATURED_COPY.en[key]
       let localeNS = null
       try {
         ctx.locale.register(FEATURED_NS, FEATURED_COPY)
         t = ctx.locale.bind(FEATURED_NS)
         localeNS = FEATURED_NS
-      } catch { /* locale 服务不可用时退回内置中文文案 */ }
+      } catch { /* locale service unavailable: fall back to the built-in English copy */ }
       const slotProps = { name: 'plugins.tab', id: FEATURED_NS, label: () => t('tabLabel'), priority: 100 }
       if (localeNS) slotProps.locale = localeNS
       function FeaturedSection(props) {
@@ -2085,7 +2085,7 @@ function installKeyboardActivation() {
           { name: 'main', key: PANEL_ID }, page,
         )))
         disposers.push(ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
-          { name: 'sidebar.panellist', id: PANEL_ID, order: 12, label: () => '需求&任务工作空间' }, StudioIcon,
+          { name: 'sidebar.panellist', id: PANEL_ID, order: 12, label: () => 'Studio' }, StudioIcon,
         )))
         const cleanup = () => { for (const dispose of disposers.splice(0).reverse()) dispose() }
         if (typeof ctx.effect === 'function') ctx.effect(() => cleanup)

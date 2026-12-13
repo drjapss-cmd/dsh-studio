@@ -74,10 +74,10 @@ export function createRunTray({ h, React, api }) {
     const cap = Number(agents?.effectiveMaxConcurrent ?? agents?.maxConcurrent ?? 0) || 0
     const capped = cap > 0 && Number(agents?.maxConcurrent ?? cap) > cap
     const label = failed
-      ? '运行态读取失败'
+      ? 'Failed to read run state'
       : running.length > 0
-        ? 'AI 在跑'
-        : stalled > 0 ? `停摆 ${stalled} 张` : 'AI 空闲'
+        ? 'AI running'
+        : stalled > 0 ? `${stalled} stalled` : 'AI idle'
     /* 红 / 绿 / 灰三态的点：token 直出，暗色主题跟着 BoardUI 走。 */
     const dot = failed || stalled > 0
       ? 'bg-status-rose-text'
@@ -95,17 +95,17 @@ export function createRunTray({ h, React, api }) {
         ...(typeof onOpenTask === 'function' ? {
           role: 'button',
           tabIndex: 0,
-          title: '打开这张卡',
+          title: 'Open this card',
           onClick: open,
           onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open() } },
         } : {}),
       },
         h('div', { className: ROW_TITLE },
-          h('b', { className: 'font-semibold text-text-primary' }, task?.code || String(info.taskId ?? '任务')),
-          h('span', { className: 'min-w-0 truncate' }, task?.title ?? '（卡可能已被删除）'),
+          h('b', { className: 'font-semibold text-text-primary' }, task?.code || String(info.taskId ?? 'task')),
+          h('span', { className: 'min-w-0 truncate' }, task?.title ?? '(card may have been deleted)'),
         ),
         h('div', { className: ROW_META },
-          `${expert?.name ?? info.expert ?? '专家'} · 已跑 ${elapsed(Date.now() - (Number(info.at) || Date.now()))}`),
+          `${expert?.name ?? info.expert ?? 'Expert'} · running for ${elapsed(Date.now() - (Number(info.at) || Date.now()))}`),
       )
     }
 
@@ -116,7 +116,7 @@ export function createRunTray({ h, React, api }) {
     },
       h('summary', {
         className: SUMMARY,
-        title: '运行托盘：谁在跑、有没有卡停摆（1.5 秒刷新；点开看明细）',
+        title: 'Run tray: who is running and whether any card is stalled (refreshes every 1.5 s; click for details)',
       },
         h('span', { className: `${DOT} ${dot}`, 'aria-hidden': 'true' }),
         h('span', {}, label),
@@ -125,25 +125,25 @@ export function createRunTray({ h, React, api }) {
           : null),
       h('div', { className: PANEL, 'data-run-tray-panel': '' },
         agents?.enabled === false
-          ? h('div', { className: ERROR, 'data-run-tray-off': '' }, '自动派单是关的：不会把卡自动派给空闲专家（设置 → 自动派单 打开）。')
+          ? h('div', { className: ERROR, 'data-run-tray-off': '' }, 'Auto-dispatch is off: cards will not be dispatched to idle experts automatically (turn it on under Settings → Auto-dispatch).')
           : null,
         capped
           ? h('div', { className: ERROR, 'data-run-tray-cap': '' },
-            `并发被压到 ${cap}：${String(agents?.isolationWarning ?? '').trim() || '隔离不足（并发 > 1 必须配 worktree）'}。要并行跑，把「隔离」设为 worktree 并给项目配本机代码目录。`)
+            `Concurrency capped at ${cap}: ${String(agents?.isolationWarning ?? '').trim() || 'insufficient isolation (concurrency > 1 requires a worktree)'}. To run in parallel, set "Isolation" to worktree and configure a local code directory for the project.`)
           : null,
         failed
-          ? h('div', { className: ERROR }, '读不到 /agents：可能是派单引擎还没起来，或服务刚重启。')
+          ? h('div', { className: ERROR }, 'Cannot read /agents: the dispatch engine may not be up yet, or the service just restarted.')
           : null,
         running.length === 0 && stalled === 0 && !failed
-          ? h('div', { className: ERROR, 'data-run-tray-empty': '' }, '没有正在跑的专家会话。')
+          ? h('div', { className: ERROR, 'data-run-tray-empty': '' }, 'No expert sessions are running.')
           : null,
         running.map(row),
         stalled > 0 && running.length === 0
           ? h('div', { className: ERROR },
-            `${stalled} 张卡停在「正在跑」但会话已不在：去工作台看「停摆」清单，或打开卡片重试。`)
+            `${stalled} card(s) are stuck in "Running" but their session is gone: check the "Stalled" list on the Dashboard, or open the card and retry.`)
           : null,
         agents?.lastError
-          ? h('div', { className: ERROR }, `最近错误：${String(agents.lastError).slice(0, 160)}`)
+          ? h('div', { className: ERROR }, `Latest error: ${String(agents.lastError).slice(0, 160)}`)
           : null,
       ),
     )

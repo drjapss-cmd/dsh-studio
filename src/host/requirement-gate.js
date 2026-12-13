@@ -120,31 +120,31 @@ export function requirementGate(state, requirement) {
   const blockers = []
   const warnings = []
   const pool = requirement.pool ?? { score: 0 }
-  if (!(pool.score > 0)) warnings.push('还没做需求池打分（RICE）：影响面、影响度、置信度、成本填一下就能排序')
+  if (!(pool.score > 0)) warnings.push('No backlog scoring (RICE) yet: fill in reach, impact, confidence and effort to rank it')
   const openQuestions = (requirement.questions ?? []).filter(item => item.status === 'open')
   const docs = requirement.docs ?? []
   const docOfKind = kind => docs.some(doc => String(doc.kind ?? '') === kind && String(doc.content ?? '').trim() !== '')
   const artifactOfKind = kind => tasks.some(task => (task.artifacts ?? []).some(item => String(item.kind ?? '') === kind))
   if (String(requirement.links?.prd ?? '').trim() === '' && docs.every(doc => String(doc.content ?? '').trim() === '') && requirement.baseline === null && !artifactOfKind('requirement')) {
-    blockers.push('需求还没有产品输出：先补 PRD 链接或正文，再拆卡')
+    blockers.push('The requirement has no Product output yet: add a PRD link or body first, then split cards')
   }
   /* 原型以前**不参与任何判断**（issue #128）：links.proto 填不填对流程毫无影响。
      这里给一条 warning：有前端类的功能点时，提醒补原型（真正的「有没有前端」由澄清三问里的交付边界判断）。 */
   const hasProto = String(requirement.links?.proto ?? '').trim() !== '' || docOfKind('proto') || artifactOfKind('prototype')
   if (!hasProto && requirement.discovery?.boundary !== undefined && String(requirement.discovery.boundary).trim() !== '') {
-    warnings.push('还没有原型：交付边界写了要做界面时，产品应该给原型（links.proto / 需求文档 kind=proto / 卡交付物 kind=prototype 任一处）')
+    warnings.push('No prototype yet: when the delivery scope includes a UI, Product should provide a prototype (any of links.proto / requirement doc kind=proto / card deliverable kind=prototype)')
   }
-  if (openQuestions.length > 0) blockers.push(`还有 ${openQuestions.length} 个待确认问题没回答：${openQuestions.slice(0, 3).map(item => item.text.slice(0, 18)).join('、')}`)
-  if (tasks.length === 0) blockers.push('这条需求下还没有任何任务卡')
-  if ((requirement.points ?? []).length === 0) warnings.push('还没有拆功能点，可追溯矩阵是空的')
+  if (openQuestions.length > 0) blockers.push(`${openQuestions.length} open questions are unanswered: ${openQuestions.slice(0, 3).map(item => item.text.slice(0, 18)).join(', ')}`)
+  if (tasks.length === 0) blockers.push('This requirement has no task cards yet')
+  if ((requirement.points ?? []).length === 0) warnings.push('No feature points split yet; the traceability matrix is empty')
   const open = tasks.filter(task => task.status !== 'done')
   if (open.length > 0) {
-    const names = open.slice(0, 5).map(task => task.code || task.id).join('、')
-    blockers.push(`${open.length} 张卡还没完成：${names}${open.length > 5 ? ' 等' : ''}`)
+    const names = open.slice(0, 5).map(task => task.code || task.id).join(', ')
+    blockers.push(`${open.length} cards are not done yet: ${names}${open.length > 5 ? ' and more' : ''}`)
   }
   /* 已完成的卡即使残留 blocked 标记也不算准出阻塞（老数据里 agent 会在完成后再标阻塞）。 */
   const blocked = tasks.filter(task => task.blocked !== null && task.blocked !== undefined && task.status !== 'done')
-  if (blocked.length > 0) blockers.push(`${blocked.length} 张卡还卡在阻塞：${blocked.slice(0, 3).map(task => task.code || task.id).join('、')}`)
+  if (blocked.length > 0) blockers.push(`${blocked.length} cards are still blocked: ${blocked.slice(0, 3).map(task => task.code || task.id).join(', ')}`)
   // 绕过门禁完成的卡：不拦（override 本来就是有意开的逃生舱），但交付时必须被看见。
   // 协作：光有「测试跑完了」这种自动汇总不算协作过——必须有产品或架构专家在卡上说话。
   const roleOf = new Map((state.config?.experts ?? []).map(expert => [String(expert.name ?? ''), String(expert.role ?? '')]))
@@ -156,40 +156,40 @@ export function requirementGate(state, requirement) {
     }
   }
   if (tasks.length > 0 && !spokenRoles.has('product') && !spokenRoles.has('architect')) {
-    warnings.push('这条需求没有经过澄清与方案：卡上没有产品/架构专家的讨论（只有自动跑用例的汇总）')
+    warnings.push('This requirement did not go through clarification and design: no Product/Architect expert discussion on the cards (only automatic test-run summaries)')
   }
   // 协作：完成的卡上一条评论都没有，说明它多半是被脚本直接推过来的，没过专家。
   const silent = tasks.filter(task => task.status === 'done' && (task.comments ?? []).length === 0)
   if (silent.length > 0) {
-    warnings.push(silent.length + ' 张卡完成的卡上没有任何讨论：' + silent.slice(0, 3).map(task => task.code || task.id).join('、') + (silent.length > 3 ? ' 等' : '') + '（真实需求要派专家做，不是直接改状态）')
+    warnings.push(silent.length + ' done cards have no discussion at all: ' + silent.slice(0, 3).map(task => task.code || task.id).join(', ') + (silent.length > 3 ? ' and more' : '') + ' (real requirements should be dispatched to experts, not moved by changing status directly)')
   }
   const overridden = tasks.filter(task => task.status === 'done' && task.override !== null && task.override !== undefined)
   if (overridden.length > 0) {
-    warnings.push(overridden.length + ' 张卡是绕过准出完成的：' + overridden.slice(0, 3).map(task => (task.code || task.id) + (task.override?.reason ? '（' + String(task.override.reason).slice(0, 40) + '）' : '')).join('、'))
+    warnings.push(overridden.length + ' cards were completed by bypassing the exit gate: ' + overridden.slice(0, 3).map(task => (task.code || task.id) + (task.override?.reason ? ' (' + String(task.override.reason).slice(0, 40) + ')' : '')).join(', '))
   }
   const bugs = tasks.filter(task => task.type === 'bug' && task.status !== 'done')
-  if (bugs.length > 0) blockers.push(`还有 ${bugs.length} 个缺陷没关闭：${bugs.slice(0, 3).map(task => task.code || task.id).join('、')}`)
+  if (bugs.length > 0) blockers.push(`${bugs.length} bugs are still open: ${bugs.slice(0, 3).map(task => task.code || task.id).join(', ')}`)
   const failing = []
   for (const task of tasks) {
     for (const item of task.cases ?? []) {
       if (item.result === 'fail') failing.push(`${task.code || task.id}·${item.title}`)
     }
   }
-  if (failing.length > 0) blockers.push(`${failing.length} 条用例不通过：${failing.slice(0, 3).join('；')}`)
+  if (failing.length > 0) blockers.push(`${failing.length} test cases failed: ${failing.slice(0, 3).join('; ')}`)
   const pendingDeps = (requirement.dependsOn ?? [])
     .map(id => state.requirements.find(item => item.id === id))
     .filter(item => item !== undefined && item.status !== 'delivered' && item.status !== 'closed')
   if (pendingDeps.length > 0) {
-    blockers.push(`依赖的需求还没交付：${pendingDeps.map(item => item.code || item.title).join('、')}`)
+    blockers.push(`Dependent requirements are not delivered yet: ${pendingDeps.map(item => item.code || item.title).join(', ')}`)
   }
   const uncovered = matrix.points.filter(point => !point.covered)
-  if (uncovered.length > 0) warnings.push(`${uncovered.length} 个功能点还没有通过的用例覆盖：${uncovered.slice(0, 3).map(point => point.id).join('、')}`)
-  if (matrix.summary.pointsWithoutCases > 0) warnings.push(`${matrix.summary.pointsWithoutCases} 个功能点还没有任何用例（有用例的功能点占 ${matrix.summary.pointsWithCasesRate}%）`)
-  if (matrix.summary.looseCards > 0) warnings.push(`${matrix.summary.looseCards} 张卡还没归到功能点`)
+  if (uncovered.length > 0) warnings.push(`${uncovered.length} feature points are not covered by a passing test case: ${uncovered.slice(0, 3).map(point => point.id).join(', ')}`)
+  if (matrix.summary.pointsWithoutCases > 0) warnings.push(`${matrix.summary.pointsWithoutCases} feature points have no test case yet (${matrix.summary.pointsWithCasesRate}% of feature points have test cases)`)
+  if (matrix.summary.looseCards > 0) warnings.push(`${matrix.summary.looseCards} cards are not attached to a feature point yet`)
   // 证据：整条需求下**一条跑过的用例都没有**就不许交付——"做完了"和"验过了"是两件事。
   // 只要求"跑过"（pass/fail 都算），不要求全绿：失败会走上面那条 blockers。
   const ranCases = tasks.reduce((sum, task) => sum + (task.cases ?? []).filter(item => item.result === 'pass' || item.result === 'fail').length, 0)
-  if (ranCases === 0) blockers.push('这条需求下没有任何跑过的用例：交付没有可复现的证据')
+  if (ranCases === 0) blockers.push('No test case has been run under this requirement: the delivery has no reproducible evidence')
   // 跑过一条就算有证据，但「一半用例从没跑过」同样不该被当成验过：分开点名 pending 与 skip。
   const unrun = []
   const skipped = []
@@ -200,7 +200,7 @@ export function requirementGate(state, requirement) {
       if (item.result === 'skip') skipped.push(key)
     }
   }
-  if (unrun.length > 0) warnings.push(unrun.length + ' 条用例还没跑过：' + unrun.slice(0, 3).join('、') + (unrun.length > 3 ? ' 等' : ''))
+  if (unrun.length > 0) warnings.push(unrun.length + ' test cases have not been run: ' + unrun.slice(0, 3).join(', ') + (unrun.length > 3 ? ' and more' : ''))
   /* 可执行用例占比（产品定义第 8 条，目标 60%）。
      以前这把尺子只有单测在用：门禁只问「有没有跑过的用例」，不问「跑得起来的有几条」——
      于是 12 条标题式用例 + 1 条真用例也算"验过"。这里把它读出来，数字给到人。
@@ -209,8 +209,8 @@ export function requirementGate(state, requirement) {
   const strength = coverageStrength(allCases)
   if (strength.rate !== null && strength.rate < COVERAGE_TARGET) {
     blockers.push(
-      `可执行用例只有 ${strength.executable}/${strength.total}（${Math.round(strength.rate * 100)}%），低于 ${Math.round(COVERAGE_TARGET * 100)}% 的目标：` +
-      '只有标题的用例跑不起来，也不算验过——把它们改成带断言的（接口 / shell / 数据库 / 浏览器）再签字',
+      `Only ${strength.executable}/${strength.total} test cases are executable (${Math.round(strength.rate * 100)}%), below the ${Math.round(COVERAGE_TARGET * 100)}% target: ` +
+      'cases with only a title cannot run and do not count as verified - turn them into cases with assertions (API / shell / database / browser) before signing',
     )
   }
   // 「通过」有两种来源：跑出来的（有 lastRun）和人手标的（没有）。后者不能当验证证据。
@@ -220,8 +220,8 @@ export function requirementGate(state, requirement) {
       if (item.result === 'pass' && (item.lastRun === null || item.lastRun === undefined)) typed.push((task.code || task.id) + '·' + String(item.title ?? ''))
     }
   }
-  if (typed.length > 0) warnings.push(typed.length + ' 条用例的「通过」是手工标的、没有执行记录：' + typed.slice(0, 3).join('、') + (typed.length > 3 ? ' 等' : '') + '（跑一次才算验证过）')
-  if (skipped.length > 0) warnings.push(skipped.length + ' 条用例被标成跳过：' + skipped.slice(0, 3).join('、') + (skipped.length > 3 ? ' 等' : '') + '（跳过要有理由）')
+  if (typed.length > 0) warnings.push(typed.length + ' test cases were marked "passed" by hand with no run record: ' + typed.slice(0, 3).join(', ') + (typed.length > 3 ? ' and more' : '') + ' (run them once to count as verified)')
+  if (skipped.length > 0) warnings.push(skipped.length + ' test cases were marked as skipped: ' + skipped.slice(0, 3).join(', ') + (skipped.length > 3 ? ' and more' : '') + ' (skipping needs a reason)')
   /* 交付物口径（issue #129）：卡上的 artifacts 与需求级 docs 都是「这一棒产出的文档」。
      以前只数 artifacts，于是「PRD 写在 docs 里」的需求会显示「还没有登记任何交付物」。 */
   const taskArtifacts = tasks.reduce((sum, task) => sum + (task.artifacts ?? []).length, 0)
@@ -232,26 +232,26 @@ export function requirementGate(state, requirement) {
   const acceptanceLines = matrix.points.flatMap(item => item.acceptance ?? [])
   const uncoveredLines = acceptanceLines.filter(item => item.covered !== true)
   if (acceptanceLines.length > 0 && uncoveredLines.length > 0) {
-    warnings.push(`${uncoveredLines.length}/${acceptanceLines.length} 条验收条件没有对应的通过用例：` + uncoveredLines.slice(0, 3).map(item => String(item.text).slice(0, 30)).join('、') + (uncoveredLines.length > 3 ? ' 等' : ''))
+    warnings.push(`${uncoveredLines.length}/${acceptanceLines.length} acceptance criteria have no matching passing test case: ` + uncoveredLines.slice(0, 3).map(item => String(item.text).slice(0, 30)).join(', ') + (uncoveredLines.length > 3 ? ' and more' : ''))
   }
-  if (artifacts === 0) warnings.push('这条需求下还没有登记任何交付物')
+  if (artifacts === 0) warnings.push('No deliverable is registered under this requirement yet')
   else {
     const empty = tasks.reduce((sum, task) => sum + (task.artifacts ?? []).filter(item => String(item.content ?? '').trim() === '').length, 0)
-    if (empty > 0) warnings.push(`${empty} 件交付物还没有正文`)
+    if (empty > 0) warnings.push(`${empty} deliverables have no body yet`)
   }
-  if (requirement.signoff === null || requirement.signoff === undefined) blockers.push('还没有需求级验收签字')
-  else if (isAiSignoff(requirement.signoff, state.config)) blockers.push(`需求验收签字是 AI 写的（${requirement.signoff.by}）：交付前要人签（产品定义第 3 条：AI 只把草稿写好，人做审稿）`)
+  if (requirement.signoff === null || requirement.signoff === undefined) blockers.push('No requirement-level acceptance sign-off yet')
+  else if (isAiSignoff(requirement.signoff, state.config)) blockers.push(`The requirement acceptance sign-off was written by an AI (${requirement.signoff.by}): a person must sign before delivery (product definition item 3: AI only writes the draft, people do the review)`)
   // 评审没通过的草稿/待评审需求不该往下拆卡：先过评审，再干活。
   const review = requirement.review ?? null
   const reviewApproved = review !== null && review.status === 'approved'
   const started = requirement.status === 'active' || requirement.status === 'delivered' || requirement.status === 'closed'
   if (!reviewApproved && !started) {
     blockers.push(requirement.status === 'review'
-      ? '需求还在评审中：等评审人给出结论（通过之后才能拆卡）'
-      : '需求还没评审通过：先点「提交评审」，评审通过后再拆卡')
+      ? 'The requirement is still in review: wait for the reviewer\'s verdict (cards can be split only after approval)'
+      : 'The requirement has not passed review: click "Submit for review" first, then split cards after approval')
   }
   if (review !== null && review.status === 'changes_requested') {
-    blockers.push(`需求评审被打回${review.note === '' ? '' : `：${review.note.slice(0, 80)}`}`)
+    blockers.push(`Requirement review was rejected${review.note === '' ? '' : `: ${review.note.slice(0, 80)}`}`)
   }
   // 需求中途改过内容：已经产出过的卡是按旧版做的，签字作废、必须重新走一遍确认。
   const change = requirement.change ?? null
@@ -262,10 +262,10 @@ export function requirementGate(state, requirement) {
       const live = (state.tasks ?? []).find(task => task.id === item.id)
       return (live !== undefined && String(live.code ?? '') !== '') ? live.code : (item.code || item.id)
     }
-    const names = change.affected.slice(0, 3).map(currentCode).join('、')
-    blockers.push(`需求改过（${change.parts.join('、')}）：${change.affected.length} 张已产出的卡要复核${names === '' ? '' : `（${names}）`}，验收签字已作废`)
+    const names = change.affected.slice(0, 3).map(currentCode).join(', ')
+    blockers.push(`The requirement was changed (${change.parts.join(', ')}): ${change.affected.length} delivered cards need re-checking${names === '' ? '' : ` (${names})`}, and the acceptance sign-off is void`)
   } else if (change !== null && change.affected.length > 0) {
-    warnings.push(`需求上一次变更影响 ${change.affected.length} 张卡，建议逐张复核再签字`)
+    warnings.push(`The last requirement change affected ${change.affected.length} cards; re-check them one by one before signing`)
   }
   return {
     ready: blockers.length === 0,

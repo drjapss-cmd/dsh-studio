@@ -27,8 +27,8 @@ export function effectiveConcurrency(config) {
       configured,
       isolated,
       capped: true,
-      reason: `并发派单要求每张卡一个 worktree：当前隔离是「${String(config?.isolation ?? 'none')}」，`
-        + `已把并发从 ${configured} 降到 1，避免多张卡在同一目录里互相覆盖。要并行请把「隔离」切成 worktree。`,
+      reason: `Concurrent dispatch requires one worktree per card: the current isolation is "${String(config?.isolation ?? 'none')}", `
+        + `so concurrency was reduced from ${configured} to 1 to keep multiple cards from overwriting each other in the same directory. To run in parallel, set "Isolation" to worktree.`,
     }
   }
   return { limit: configured, configured, isolated, capped: false, reason: '' }

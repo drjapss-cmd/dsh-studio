@@ -86,10 +86,10 @@ export function memoryLessons(entries, minHits = 2, limit = 3) {
 export function teamMemoryBlock(entries, limit = IN_PROMPT) {
   const list = Array.isArray(entries) ? entries.slice(0, Math.max(0, limit)) : []
   if (list.length === 0) return ''
-  const lines = list.map(item => `- ${item.outcome || '经手'}：${item.title}${item.note ? `（${item.note}）` : ''}`)
+  const lines = list.map(item => `- ${item.outcome || 'Handled'}: ${item.title}${item.note ? ` (${item.note})` : ''}`)
   const lessons = memoryLessons(entries)
   const lessonText = lessons.length === 0
     ? ''
-    : `\n这个团反复出过的问题（这次先规避）：\n${lessons.map(item => `- ${item.note}（出现 ${item.hits} 次）`).join('\n')}`
-  return `\n这个团最近经手过的卡（先看有没有踩过的坑，别重复犯）：\n${lines.join('\n')}` + lessonText
+    : `\nRecurring problems of this team (avoid them this time):\n${lessons.map(item => `- ${item.note} (seen ${item.hits} times)`).join('\n')}`
+  return `\nCards this team handled recently (check for pitfalls first and do not repeat them):\n${lines.join('\n')}` + lessonText
 }

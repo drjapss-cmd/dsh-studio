@@ -80,7 +80,7 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
   if (method === 'POST' && route === '/requirement/get') {
     const body = await host.readJsonBody(req)
     const rollup = requirementRollup(store.snapshot(), reqRef(store, body.id))
-    if (rollup === undefined) throw new Error('需求不存在')
+    if (rollup === undefined) throw new Error('Requirement not found')
     const matrix = requirementMatrix(store.snapshot(), rollup.requirement)
     const progress = requirementProgress(store.snapshot(), rollup.requirement)
     host.sendJson(res, 200, { ok: true, ...rollup, matrix, progress })
@@ -92,7 +92,7 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
 
     const body = await host.readJsonBody(req)
     const requirement = store.snapshot().requirements.find(item => item.id === reqRef(store, body.id))
-    if (requirement === undefined) throw new Error('需求不存在')
+    if (requirement === undefined) throw new Error('Requirement not found')
     host.sendJson(res, 200, { ok: true, requirement: { id: requirement.id, code: requirement.code, title: requirement.title }, matrix: requirementMatrix(store.snapshot(), requirement) })
     return true
   }
@@ -112,19 +112,19 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
        以前它声明在 if (action === 'sign') 块里，mutate 里引用 → 每次签字都 ReferenceError（400），
        也就是说需求签字从 0.4.0 起就没成功过，而当时没有任何测试覆盖这条路径。 */
     const override = String(body.override ?? '').trim()
-    if (action === 'sign' && note === '') throw new Error('需求验收签字要写一句结论：交付了什么、遗留什么')
+    if (action === 'sign' && note === '') throw new Error('A requirement acceptance sign-off needs a one-line conclusion: what was delivered, what is left over')
     // 准出门禁必须在签字前生效：否则「需求自己说没准备好，人却点了签字」会直接变成已交付。
     if (action === 'sign') {
       // 用「假设这次签字已经生效」的副本算门禁：否则「还没有签字」会把自己挡住，永远签不上。
       const current = store.snapshot().requirements.find(item => item.id === id) ?? {}
       const gate = requirementGate(store.snapshot(), { ...current, signoff: { by, at: Date.now(), note } })
       if (gate.ready !== true && override === '') {
-        throw new Error('这条需求还过不了准出：' + gate.blockers.join('；') + '（确实要提前签，传 override 写一句原因）')
+        throw new Error('This requirement cannot pass the exit gate yet: ' + gate.blockers.join('; ') + ' (to sign early anyway, pass override with a one-line reason)')
       }
     }
     const snapshot = await store.mutate(state => {
       const target = state.requirements.find(item => item.id === id)
-      if (target === undefined) throw new Error('需求不存在')
+      if (target === undefined) throw new Error('Requirement not found')
       if (action === 'sign') {
         target.signoff = { by, at: Date.now(), note, actorKind: signoffActorKind(by, store.snapshot().config), source }
         // 带着 override 强签的，把「谁、为什么」留下来：以前只在这一次请求里生效，事后查不到。
@@ -155,7 +155,7 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
 
     const body = await host.readJsonBody(req)
     const task = store.snapshot().tasks.find(entry => entry.id === String(body.id ?? ''))
-    if (task === undefined) throw new Error('任务不存在')
+    if (task === undefined) throw new Error('Task not found')
     host.sendJson(res, 200, { ok: true, gate: taskExitGate(store.snapshot(), task), signoff: task.signoff ?? null })
     return true
   }
@@ -173,24 +173,24 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
     const note = text(body.note, 600) ?? ''
     const task = await store.mutate(state => {
       const entry = state.tasks.find(item => item.id === id)
-      if (entry === undefined) throw new Error('任务不存在')
+      if (entry === undefined) throw new Error('Task not found')
       /* 子卡（缺陷卡/拆出来的卡）没全部完成并签过字的，主卡不许签收：
          「bug 还开着就让人签主卡」等于在没修完的时候验收（2026-11-23 真机踩到）。 */
       if (action !== 'clear') {
         const childBlockers = childTaskBlockers(state, entry)
-        if (childBlockers.length > 0) throw new Error('先收口子卡再签主卡：' + childBlockers.join('；'))
+        if (childBlockers.length > 0) throw new Error('Close out the child cards before signing the parent card: ' + childBlockers.join('; '))
       }
       if (action === 'clear') {
         entry.signoff = null
         entry.history.push({ at: Date.now(), by, status: entry.status, note: 'signoff-cleared' })
       } else {
-        if (note.length === 0) throw new Error('验收签字要写一句结论：验了什么、遗留什么')
+        if (note.length === 0) throw new Error('An acceptance sign-off needs a one-line conclusion: what was verified, what is left over')
         /* 已经有一条签字（多半是 AI 代签）：人工直接覆盖，不用先「取消签字」——
            前一条写进历史，两条都能追溯（真机 2026-11-26：人签前必须先取消 AI 那条，多一次点击）。 */
         if (entry.signoff !== null && entry.signoff !== undefined) {
           entry.history.push({
             at: Date.now(), by, status: entry.status,
-            note: `signoff-override：覆盖前一次签字（${entry.signoff.by} / ${entry.signoff.actorKind ?? '未知'}）：${String(entry.signoff.note ?? '').slice(0, 40)}`,
+            note: `signoff-override: overrode the previous sign-off (${entry.signoff.by} / ${entry.signoff.actorKind ?? 'unknown'}): ${String(entry.signoff.note ?? '').slice(0, 40)}`,
           })
         }
         entry.signoff = { by, at: Date.now(), note, actorKind: signoffActorKind(by, store.snapshot().config), source }
@@ -205,7 +205,7 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
     const noteOut = action === 'sign'
       ? await publishNoteMentions(
         { store, commentTask: host.commentTask, dispatcher: typeof host.getDispatcher === 'function' ? host.getDispatcher() : undefined, parseMentions },
-        { taskId: id, note, by, commentMode: 'mentions', label: '验收签字' },
+        { taskId: id, note, by, commentMode: 'mentions', label: 'Acceptance sign-off' },
       )
       : { mentions: [], dispatched: [], commented: false }
     host.sendJson(res, 200, { ok: true, task: signed, gate: taskExitGate(store.snapshot(), signed), ...noteOut, state: host.publicState(store) })
@@ -226,7 +226,7 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
     /* 「先聊清楚」生成的新需求：把正文顺手落成一份 PRD 草稿文档，用户不用再手工建。 */
     if (body.intake === true && beforeRecord === undefined && String(requirement.description ?? '').trim() !== '') {
       await mutateReqDoc(store, {
-        id: requirement.id, action: 'add', by: '需求澄清',
+        id: requirement.id, action: 'add', by: 'Requirement clarification',
         doc: { kind: 'prd', title: `${requirement.title} PRD`, version: 'v1.0', content: requirement.description },
       })
     }
@@ -240,12 +240,12 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
     const body = await host.readJsonBody(req)
     const llm = host.getLlm()
     if (llm === undefined || llm === null || typeof llm.stream !== 'function') {
-      host.sendJson(res, 503, { ok: false, error: '宿主没有可用的 llm 服务，先用「直接填写」或问答向导' })
+      host.sendJson(res, 503, { ok: false, error: 'The host has no llm service available; use "Fill in directly" or the Q&A wizard first' })
       return true
     }
     const messages = assistMessages(body.messages)
     if (messages.length === 0) {
-      host.sendJson(res, 400, { ok: false, error: '先说一句你大概想做什么' })
+      host.sendJson(res, 400, { ok: false, error: 'First say roughly what you want to do' })
       return true
     }
     const snapshot = store.snapshot()
@@ -259,13 +259,13 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
     const attachments = []
     for (const url of (lastRawUser === undefined ? [] : feishuLinks(lastRawUser.content)).slice(0, 2)) {
       if (isSheetLink(url)) {
-        attachments.push(`- ${url}：飞书表格暂不支持自动读取正文，请把关键字段 / 行贴进对话`)
+        attachments.push(`- ${url}: Feishu spreadsheets cannot be read automatically yet; please paste the key fields / rows into the conversation`)
         continue
       }
       const pulled = await pullFeishuDoc(url)
       attachments.push(pulled.ok === true
         ? `- ${url}${String(pulled.title ?? '') === '' ? '' : `（${pulled.title}）`}：\n${String(pulled.text ?? '').slice(0, 3000)}`
-        : `- ${url}：读取失败（${String(pulled.error ?? '未知原因').slice(0, 160)}）；不要假装读过，需要时请用户贴关键内容`)
+        : `- ${url}: read failed (${String(pulled.error ?? 'unknown reason').slice(0, 160)}); do not pretend you have read it, and ask the user to paste the key content if needed`)
     }
     const selection = host.getDefaultModel() ?? {}
     const provider = String(body.provider ?? selection.provider ?? 'deepseek-official')
@@ -291,7 +291,7 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
     const { requirement, split, splitSkipped } = await reviewRequirementAndSplit(store, {
       id: body.id,
       decision,
-      by: String(body.by ?? '').trim() || '人',
+      by: String(body.by ?? '').trim() || 'User',
       note: String(body.note ?? ''),
     }, host.createTask)
     const snapshot = store.snapshot()
@@ -316,7 +316,7 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
       const target = state.requirements.find(item => item.id === id)
       if (target !== undefined) { target.pool = pool; target.updatedAt = Date.now(); next = target }
     })
-    if (next === null) throw new Error('没有这条需求')
+    if (next === null) throw new Error('No such requirement')
     host.sendJson(res, 200, { ok: true, requirement: next, gate: requirementGate(store.snapshot(), next), state: host.publicState(store) })
     return true
   }
@@ -331,9 +331,9 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
     const title = String(body.title ?? '').trim().slice(0, 200)
     const description = String(body.description ?? '').trim().slice(0, 20000)
     const requester = String(body.requester ?? '').trim().slice(0, 40)
-    if (title.length === 0) throw new Error('请填写需求标题')
-    if (requester.length === 0) throw new Error('请填写您的姓名')
-    if (description.length < 10) throw new Error('请把需求描述写得具体一些（至少 10 个字）')
+    if (title.length === 0) throw new Error('Please enter the requirement title')
+    if (requester.length === 0) throw new Error('Please enter your name')
+    if (description.length < 10) throw new Error('Please make the requirement description more specific (at least 10 characters)')
     /* 限流键：有联系方式就按联系方式，没有就按来源 IP —— 以前只在"填了联系方式"时
        才限流，省略 contact 就能无限灌需求（会把 /state 和看板一起撑爆）。 */
     const contactKey = String(body.contact ?? '').trim()
@@ -344,7 +344,7 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
         && (String(item.requester?.limitKey ?? '') === limitKey
           || (contactKey.length > 0 && String(item.requester?.contact ?? '').trim() === contactKey))
         && Number(item.requester?.at ?? 0) > since)
-      if (recent.length >= 3) throw new Error('同一联系方式/IP 10 分钟内最多提交 3 条，请稍后再试')
+      if (recent.length >= 3) throw new Error('The same contact/IP can submit at most 3 requirements in 10 minutes; please try again later')
     }
     const requirement = await saveRequirement(store, {
       title,
@@ -372,13 +372,13 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
     const now = Date.now()
     const hits = (INTAKE_MINE_HITS.get(source) ?? []).filter(at => now - at < 10 * 60 * 1000)
     if (hits.length >= 30) {
-      host.sendJson(res, 429, { ok: false, error: '查询太频繁，请 10 分钟后再试' })
+      host.sendJson(res, 429, { ok: false, error: 'Too many lookups; please try again in 10 minutes' })
       return true
     }
     INTAKE_MINE_HITS.set(source, [...hits, now].slice(-60))
     const body = await host.readJsonBody(req)
     const contact = String(body.contact ?? '').trim()
-    if (contact.length < 4) throw new Error('请填写提交时留的联系方式（至少 4 位）')
+    if (contact.length < 4) throw new Error('Please enter the contact you left when submitting (at least 4 characters)')
     const rows = (store.snapshot().requirements ?? [])
       .filter(item => item.source === 'business' && String(item.requester?.contact ?? '').trim() === contact)
       .sort((left, right) => (Number(right.requester?.at ?? 0) - Number(left.requester?.at ?? 0)) || (Number(right.updatedAt ?? 0) - Number(left.updatedAt ?? 0)))
@@ -410,19 +410,19 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
     const now = Date.now()
     const recent = (INTAKE_QUERY_FAILS.get(source) ?? []).filter(at => now - at < 10 * 60 * 1000)
     if (recent.length >= 20) {
-      host.sendJson(res, 429, { ok: false, error: '查询太频繁，请 10 分钟后再试' })
+      host.sendJson(res, 429, { ok: false, error: 'Too many lookups; please try again in 10 minutes' })
       return true
     }
     INTAKE_QUERY_FAILS.set(source, recent)
     const body = await host.readJsonBody(req)
     const code = String(body.code ?? '').trim().toUpperCase()
     const tail = String(body.contact ?? '').trim().replace(/\s+/g, '')
-    if (code.length === 0 || tail.length < 4) throw new Error('请填写需求编号，以及联系方式的后四位')
+    if (code.length === 0 || tail.length < 4) throw new Error('Please enter the requirement ID and the last four characters of the contact')
     const hit = (store.snapshot().requirements ?? []).find(item => String(item.code ?? '').toUpperCase() === code)
     const contact = String(hit?.requester?.contact ?? '').replace(/\s+/g, '')
     if (hit === undefined || contact.length === 0 || !contact.endsWith(tail)) {
       INTAKE_QUERY_FAILS.set(source, [...(INTAKE_QUERY_FAILS.get(source) ?? []), now].slice(-40))
-      throw new Error('没查到：编号或联系方式对不上')
+      throw new Error('Not found: the ID and contact do not match')
     }
     const cards = (store.snapshot().tasks ?? []).filter(item => item.requirementId === hit.id)
     const open = (hit.questions ?? []).filter(item => item.status === 'open').length
@@ -444,15 +444,15 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
   if (method === 'POST' && route === '/requirement/request-prd') {
     const body = await host.readJsonBody(req)
     const id = reqRef(store, body.id).trim()
-    const by = String(body.by ?? body.operator ?? '').trim() || '人'
-    if (id.length === 0) throw new Error('缺少需求 id')
+    const by = String(body.by ?? body.operator ?? '').trim() || 'User'
+    if (id.length === 0) throw new Error('Missing requirement id')
     const now = Date.now()
     await store.mutate(state => {
       const item = state.requirements.find(entry => entry.id === id)
-      if (item === undefined) throw new Error('没有这条需求')
-      item.review = { status: 'pending', by, at: now, note: String(body.note ?? '').trim().slice(0, 600) || '业务提单：等产品补 PRD' }
+      if (item === undefined) throw new Error('No such requirement')
+      item.review = { status: 'pending', by, at: now, note: String(body.note ?? '').trim().slice(0, 600) || 'Business submission: waiting for Product to add the PRD' }
       if (item.status === 'draft') item.status = 'review'
-      item.history = [...(item.history ?? []), { at: now, by, field: 'review', from: '', to: '申请产品补 PRD（待评审）' }].slice(-100)
+      item.history = [...(item.history ?? []), { at: now, by, field: 'review', from: '', to: 'Requested Product to add the PRD (In Review)' }].slice(-100)
       item.updatedAt = now
     })
     const fresh = store.snapshot()
@@ -466,7 +466,7 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
     const body = await host.readJsonBody(req)
     const requirementId = reqRef(store, body.id)
     const action = String(body.action ?? 'add')
-    const by = String(body.by ?? '人').slice(0, 60)
+    const by = String(body.by ?? 'User').slice(0, 60)
     let list = []
     await store.mutate(state => {
       const requirement = state.requirements.find(item => item.id === requirementId)
@@ -474,7 +474,7 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
       if (action === 'update') requirement.comments = updateRequirementComment(requirement.comments, { commentId: body.commentId, body: body.body, by })
       else if (action === 'remove') {
         requirement.comments = removeRequirementComment(requirement.comments, body.commentId)
-        requirement.history = [...(requirement.history ?? []), { at: Date.now(), by, field: '评论', from: String(body.commentId ?? ''), to: '已删除' }]
+        requirement.history = [...(requirement.history ?? []), { at: Date.now(), by, field: 'Comment', from: String(body.commentId ?? ''), to: 'Deleted' }]
       } else requirement.comments = appendRequirementComment(requirement.comments, { body: body.body, by })
       requirement.updatedAt = Date.now()
       list = requirement.comments
@@ -487,18 +487,18 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
     const id = cleanId(body.id, 'req')
     const action = String(body.action ?? 'add')
     const requirement = store.snapshot().requirements.find(item => item.id === id)
-    if (requirement === undefined) throw new Error('没有这条需求')
+    if (requirement === undefined) throw new Error('No such requirement')
     let questions = Array.isArray(requirement.questions) ? requirement.questions.slice() : []
     const now = Date.now()
     if (action === 'add') {
       const text = String(body.text ?? '').trim().slice(0, 300)
-      if (text.length === 0) throw new Error('问题不能为空')
+      if (text.length === 0) throw new Error('The question cannot be empty')
       questions.push({ id: `q-${randomBytes(3).toString('hex')}`, text, status: 'open', owner: String(body.owner ?? '').trim().slice(0, 40), answer: '', at: now, answeredAt: 0 })
     } else if (action === 'answer') {
       const target = questions.find(item => item.id === String(body.questionId ?? ''))
-      if (target === undefined) throw new Error('没有这个问题')
+      if (target === undefined) throw new Error('No such question')
       const answer = String(body.answer ?? '').trim().slice(0, 1000)
-      if (answer.length === 0) throw new Error('回答不能为空')
+      if (answer.length === 0) throw new Error('The answer cannot be empty')
       target.answer = answer
       target.status = String(body.status ?? 'answered') === 'open' ? 'open' : 'answered'
       target.answeredAt = target.status === 'answered' ? now : 0

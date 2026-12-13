@@ -1,8 +1,8 @@
-/* 需求基线对比用的行级 diff。纯函数，不进 React，方便单测。 */
+/* Line-level diff for requirement baseline comparison. Pure functions, no React, easy to unit test. */
 
 const LIMIT = 800
 
-/** 拆行；顺手吃掉文本框末尾多出来的那个空行。 */
+/** Split into lines; also drops the extra trailing blank line left by the textarea. */
 export function splitLines(text) {
   const raw = String(text ?? '').replace(/\r\n?/g, '\n')
   if (raw === '') return []
@@ -12,16 +12,16 @@ export function splitLines(text) {
 }
 
 /**
- * 行级 diff（LCS）。返回 [{ kind: 'same' | 'add' | 'del', text }]。
- * 文件太大就只给个整体说明——O(n*m) 的 DP 在长文上会把页面卡住。
+ * Line-level diff (LCS). Returns [{ kind: 'same' | 'add' | 'del', text }].
+ * Files that are too large get a summary only -- an O(n*m) DP on long text would freeze the page.
  */
 export function diffLines(before, after) {
   const a = splitLines(before)
   const b = splitLines(after)
   if (a.length > LIMIT || b.length > LIMIT) {
     return [
-      { kind: 'del', text: `（原基线 ${a.length} 行，超过 ${LIMIT} 行的对比上限）` },
-      { kind: 'add', text: `（当前文档 ${b.length} 行）` },
+      { kind: 'del', text: `(Original baseline: ${a.length} lines, over the ${LIMIT}-line comparison limit)` },
+      { kind: 'add', text: `(Current document: ${b.length} lines)` },
     ]
   }
   const dp = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0))
@@ -44,7 +44,7 @@ export function diffLines(before, after) {
   return rows
 }
 
-/** 只数增删，给标题行用。 */
+/** Counts additions and deletions only, for the header row. */
 export function diffSummary(rows) {
   const list = Array.isArray(rows) ? rows : []
   return {

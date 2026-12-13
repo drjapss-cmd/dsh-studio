@@ -12,35 +12,35 @@
 
 /** token 统计的类别（顺序照宿主面板：系统提示词 → 工具定义 → … → 模型回复）。 */
 export const TOKEN_PARTS = [
-  { key: 'system', label: '系统提示词' },
-  { key: 'tools', label: '工具定义' },
-  { key: 'user', label: '用户消息' },
-  { key: 'inject', label: '注入内容' },
-  { key: 'skill', label: '技能注入' },
-  { key: 'toolCall', label: '工具调用' },
-  { key: 'reasoning', label: '模型思考' },
-  { key: 'assistant', label: '模型回复' },
+  { key: 'system', label: 'System prompt' },
+  { key: 'tools', label: 'Tool definitions' },
+  { key: 'user', label: 'User messages' },
+  { key: 'inject', label: 'Injected content' },
+  { key: 'skill', label: 'Skill injection' },
+  { key: 'toolCall', label: 'Tool calls' },
+  { key: 'reasoning', label: 'Model reasoning' },
+  { key: 'assistant', label: 'Model replies' },
 ]
 
 /** 当前上下文的类别（助手消息合并思考与回复，和宿主的面板一致）。 */
 export const CONTEXT_PARTS = [
-  { key: 'system', label: '系统提示词' },
-  { key: 'tools', label: '工具定义' },
-  { key: 'user', label: '用户消息' },
-  { key: 'inject', label: '注入内容' },
-  { key: 'skill', label: '技能注入' },
-  { key: 'assistant', label: '助手消息' },
-  { key: 'toolResult', label: '工具结果' },
+  { key: 'system', label: 'System prompt' },
+  { key: 'tools', label: 'Tool definitions' },
+  { key: 'user', label: 'User messages' },
+  { key: 'inject', label: 'Injected content' },
+  { key: 'skill', label: 'Skill injection' },
+  { key: 'assistant', label: 'Assistant messages' },
+  { key: 'toolResult', label: 'Tool results' },
 ]
 
 /** 耗时分解（宿主面板的六段）。 */
 export const TIMING_PARTS = [
-  { key: 'wait', label: '模型等待' },
-  { key: 'think', label: '模型思考' },
-  { key: 'reply', label: '模型回复' },
-  { key: 'params', label: '工具参数' },
-  { key: 'tool', label: '工具执行' },
-  { key: 'other', label: '其他开销' },
+  { key: 'wait', label: 'Model wait' },
+  { key: 'think', label: 'Model reasoning' },
+  { key: 'reply', label: 'Model replies' },
+  { key: 'params', label: 'Tool arguments' },
+  { key: 'tool', label: 'Tool execution' },
+  { key: 'other', label: 'Other overhead' },
 ]
 
 /** 字符 → token 的粗略换算（中英混排约 3 字符/token）；只用于比例与排序。 */
@@ -189,7 +189,7 @@ export function profileSession(entries) {
       } else {
         chars.inject += body
         counts.inject += 1
-        events.push({ at, turn, step, kind: 'inject', key: 'inject', source: kind === '' ? 'system-prompt' : kind, label: '系统提示更新·' + (kind === '' ? 'system' : kind), chars: body })
+        events.push({ at, turn, step, kind: 'inject', key: 'inject', source: kind === '' ? 'system-prompt' : kind, label: 'System prompt update · ' + (kind === '' ? 'system' : kind), chars: body })
       }
       continue
     }
@@ -199,8 +199,8 @@ export function profileSession(entries) {
       const key = userCategoryOf(kind)
       chars[key] += body
       counts[key] += 1
-      if (key === 'skill') events.push({ at, turn, step, kind: 'inject', key: 'skill', source: 'skill-catalog', label: '目录更新·skill-catalog', chars: body })
-      else if (key === 'inject') events.push({ at, turn, step, kind: 'inject', key: 'inject', source: kind === '' ? 'runtime-context' : kind, label: '状态快照·' + (kind === '' ? 'context' : kind), chars: body })
+      if (key === 'skill') events.push({ at, turn, step, kind: 'inject', key: 'skill', source: 'skill-catalog', label: 'Catalog update · skill-catalog', chars: body })
+      else if (key === 'inject') events.push({ at, turn, step, kind: 'inject', key: 'inject', source: kind === '' ? 'runtime-context' : kind, label: 'State snapshot · ' + (kind === '' ? 'context' : kind), chars: body })
       continue
     }
     if (type === 'agent/inbox/spliced') {
@@ -209,7 +209,7 @@ export function profileSession(entries) {
       for (const item of inserted) {
         const kind = String(item?.source?.kind ?? '')
         if (kind === '' || kind === 'user') continue
-        events.push({ at, turn, step, kind: 'inject', key: 'inject', source: kind, label: '注入·' + kind, chars: textChars(item?.content) })
+        events.push({ at, turn, step, kind: 'inject', key: 'inject', source: kind, label: 'Injection · ' + kind, chars: textChars(item?.content) })
       }
       continue
     }
@@ -377,13 +377,13 @@ export function sampleTimeline(points, maxPoints = 40) {
 
 /** 注入来源的固定名字：统计与事件样本共用，前端不用再切 `·` 后面的字符串。 */
 export const INJECT_LABEL = {
-  'skill-catalog': '技能目录',
-  'runtime-context': '状态快照',
-  'time-context': '时间上下文',
-  'tool-jobs': '工具作业',
-  'system-prompt': '系统提示',
-  'system': '系统',
-  context: '上下文注入',
+  'skill-catalog': 'Skill catalog',
+  'runtime-context': 'State snapshot',
+  'time-context': 'Time context',
+  'tool-jobs': 'Tool jobs',
+  'system-prompt': 'System prompt',
+  'system': 'System',
+  context: 'Context injection',
 }
 
 /** 按来源聚合注入：次数 / 字符 / token / 占比。
@@ -434,7 +434,7 @@ export function compactionEvents(timeline) {
   const list = Array.isArray(timeline) ? timeline : []
   for (let index = 1; index < list.length; index += 1) {
     if (list[index]?.compact !== true) continue
-    out.push({ at: Number(list[index].at ?? 0), turn: list[index].turn, step: list[index].step, kind: 'compact', key: 'old', label: '压缩：上下文被裁掉', chars: 0, tokens: 0, from: Number(list[index - 1]?.used ?? 0), to: Number(list[index]?.used ?? 0) })
+    out.push({ at: Number(list[index].at ?? 0), turn: list[index].turn, step: list[index].step, kind: 'compact', key: 'old', label: 'Compaction: context trimmed', chars: 0, tokens: 0, from: Number(list[index - 1]?.used ?? 0), to: Number(list[index]?.used ?? 0) })
   }
   return out
 }

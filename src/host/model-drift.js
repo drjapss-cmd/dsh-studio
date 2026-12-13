@@ -23,10 +23,10 @@ export function isModelDrift(current, wanted) {
 }
 
 /** 漂移时给人看的一句话（写进卡上的评论，不用再翻日志）。 */
-export function driftNote(current, wanted, action = '归档旧会话并按配置重建') {
+export function driftNote(current, wanted, action = 'archived the old session and rebuilt it per the configuration') {
   const got = `${String(current?.provider ?? '?')}/${String(current?.model ?? '?')}`
   const want = `${String(wanted?.provider ?? '')}/${String(wanted?.model ?? '?')}`.replace(/^\//, '')
-  return `模型漂移：这个会话用的是 \`${got}\`，配置要的是 \`${want}\`——会话的模型在创建时固化，改设置不会影响老会话。已${action}。`
+  return `Model drift: this session is using \`${got}\`, but the configuration asks for \`${want}\`. A session's model is fixed at creation, so changing settings does not affect old sessions. The system has ${action}.`
 }
 
 /** DSH 的会话目录名：cwd 里的非字母数字压成 '-'，两端各包 '--'。

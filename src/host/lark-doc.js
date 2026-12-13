@@ -8,7 +8,7 @@
 /** 解析 lark-cli 的 fetch 输出。坏 JSON 按「原样当正文」处理，不抛。 */
 export function parseFeishuDocFetch(raw) {
   const text = String(raw ?? '').trim()
-  if (text === '') return { ok: false, text: '', title: '', error: '拉到了空正文：这个文档可能是空的，或者应用没有阅读权限' }
+  if (text === '') return { ok: false, text: '', title: '', error: 'Fetched an empty body: the document may be empty, or the app lacks read permission' }
   let parsed
   try {
     parsed = JSON.parse(text)
@@ -17,11 +17,11 @@ export function parseFeishuDocFetch(raw) {
     return { ok: true, title: '', text: text.slice(0, 60000), error: '' }
   }
   if (parsed?.ok === false) {
-    const message = parsed?.error?.message ?? '未知错误'
-    return { ok: false, text: '', title: '', error: `lark-cli 报错：${String(message).slice(0, 260)}（可能是这个应用还没被加进文档协作者）` }
+    const message = parsed?.error?.message ?? 'Unknown error'
+    return { ok: false, text: '', title: '', error: `lark-cli error: ${String(message).slice(0, 260)} (the app may not have been added as a document collaborator yet)` }
   }
   const content = String(parsed?.data?.document?.content ?? '')
-  if (content.trim() === '') return { ok: false, text: '', title: '', error: '拉到了空正文：这个文档可能是空的，或者应用没有阅读权限' }
+  if (content.trim() === '') return { ok: false, text: '', title: '', error: 'Fetched an empty body: the document may be empty, or the app lacks read permission' }
   const title = content.match(/<title>([\s\S]*?)<\/title>/)?.[1]?.trim() ?? ''
   const body = content.replace(/<title>[\s\S]*?<\/title>\s*/, '')
   return { ok: true, title, text: body.slice(0, 60000), error: '' }

@@ -19,15 +19,15 @@
 
 /** 产物类型 → 子文件夹名。带序号是为了在云盘里天然按「需求→设计→用例→测试」的顺序排。 */
 export const ARTIFACT_FOLDERS = {
-  requirement: '01 需求文档',
-  design: '02 设计文档',
-  cases: '03 用例',
-  report: '04 测试报告',
-  release: '05 发布',
-  mr: '06 代码评审',
-  doc: '07 其它',
-  screenshot: '07 其它',
-  other: '07 其它',
+  requirement: '01 Requirements',
+  design: '02 Design',
+  cases: '03 Cases',
+  report: '04 Test Reports',
+  release: '05 Releases',
+  mr: '06 Code Review',
+  doc: '07 Other',
+  screenshot: '07 Other',
+  other: '07 Other',
 }
 
 /**
@@ -40,7 +40,7 @@ export const ARTIFACT_FOLDERS = {
 export const ARTIFACT_FOLDER_LIST = Object.freeze([...new Set(Object.values(ARTIFACT_FOLDERS))].sort())
 
 /** 没挂项目的需求落这里（不丢，但要能一眼看出没归属）。 */
-export const UNASSIGNED_PROJECT_FOLDER = '未归属项目'
+export const UNASSIGNED_PROJECT_FOLDER = 'Unassigned'
 
 /** 云盘文件名/文件夹名里不能出现的字符：换成全角或下划线，避免建文件夹直接失败。 */
 export function safeFolderName(raw, max = 120) {
@@ -49,7 +49,7 @@ export function safeFolderName(raw, max = 120) {
     .replace(/\s+/g, ' ')
     .trim()
   const clipped = cleaned.length > max ? `${cleaned.slice(0, max - 1)}…` : cleaned
-  return clipped === '' ? '未命名' : clipped
+  return clipped === '' ? 'Untitled' : clipped
 }
 
 /** 项目文件夹名：`KEY 名称`（没有 key 就只用名称，没有项目就「未归属项目」）。 */
@@ -82,9 +82,9 @@ export function artifactFolderName(kind) {
 export function kindFolderLine(folder) {
   const kinds = folder?.kinds ?? {}
   const ready = ARTIFACT_FOLDER_LIST.filter(name => String(kinds[name]?.token ?? '').trim() !== '')
-  const head = `子目录 ${ready.length}/${ARTIFACT_FOLDER_LIST.length} 已就绪（${ARTIFACT_FOLDER_LIST.join(' / ')}）`
+  const head = `Subfolders ${ready.length}/${ARTIFACT_FOLDER_LIST.length} ready (${ARTIFACT_FOLDER_LIST.join(' / ')})`
   const error = String(folder?.kindsError ?? '')
-  return error === '' ? head : `${head}\n子目录没建全：${error}`
+  return error === '' ? head : `${head}\nSubfolders not fully created: ${error}`
 }
 
 /**

@@ -28,8 +28,8 @@ export function sessionIdFor(task, expertId) {
  * 压不动就换代：收回本列印记（status 清空 → tick 会重派）、代际 +1、写一条历史。
  * 返回新的代际（0 表示没这条卡）。
  */
-export async function markRotation(store, taskId, failure, by = '系统') {
-  const reason = String(failure?.error ?? failure?.code ?? '上下文压不动')
+export async function markRotation(store, taskId, failure, by = 'System') {
+  const reason = String(failure?.error ?? failure?.code ?? 'context cannot be compacted')
   let generation = 0
   await store.mutate(state => {
     const task = state.tasks.find(item => item.id === String(taskId ?? ''))
@@ -43,7 +43,7 @@ export async function markRotation(store, taskId, failure, by = '系统') {
       at: Date.now(),
       by,
       status: task.status,
-      note: `下轮换会话：${reason}${previous === '' ? '' : `（老会话 ${previous} 保留）`}`,
+      note: `New session next round: ${reason}${previous === '' ? '' : ` (old session ${previous} kept)`}`,
     }]
     task.updatedAt = Date.now()
   })

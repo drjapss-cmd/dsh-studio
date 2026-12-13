@@ -45,18 +45,18 @@ export function compactErrorInfo(error) {
     ...(Number.isFinite(window) && window > 0 ? { contextWindow: window } : {}),
   }
   if (/active write handle|already owned/i.test(message)) {
-    return { code: 'active_handle', error: '这个会话正开着（有活跃的写句柄），现在压不了', hint: '先关掉它的标签页 / 停掉这次派单，再点一次压缩', ...detail }
+    return { code: 'active_handle', error: 'This session is currently open (it has an active write handle), so it cannot be compacted right now', hint: 'Close its tab or stop this dispatch first, then click compact again', ...detail }
   }
   if (/maximum context length|in the messages/i.test(message) || (detail.requestedTokens !== undefined && detail.contextWindow !== undefined && detail.requestedTokens > detail.contextWindow)) {
     return {
       code: 'compact_over_window',
-      error: '要压缩的那段历史比模型窗口还长：摘要请求本身超窗，压缩在数学上不可能成功',
-      hint: '这次不用再点了。可以让宿主分块摘要，或先给会话换代（记忆在卡上：handoff + 交付物 + 最近评论）',
+      error: 'The history to be compacted is longer than the model window: the summary request itself exceeds the window, so compaction cannot possibly succeed',
+      hint: 'No need to click again. You can have the host summarize in chunks, or rotate the session first (memory lives on the card: handoff + deliverables + recent comments)',
       ...detail,
     }
   }
   if (/no API key|MISSING_CREDENTIAL|unauthorized|\b401\b|\b403\b/i.test(message)) {
-    return { code: 'no_credential', error: '这个模型的凭据没配好，压缩调用发不出去', hint: '到「设置 → 模型」里把 API key 配上再试', ...detail }
+    return { code: 'no_credential', error: 'This model\'s credentials are not configured, so the compaction call cannot be sent', hint: 'Set the API key under "Settings → Models" and try again', ...detail }
   }
   return { code: 'compact_failed', error: message, hint: '', ...detail }
 }
@@ -65,7 +65,7 @@ export function compactErrorInfo(error) {
 export function contextLine(ratio, trigger) {
   if (ratio === null) return ''
   const percent = Math.round(ratio * 1000) / 10
-  const why = trigger === 'context-overflow' ? '已到窗口上限' : trigger === 'pressure' ? '超过 85% 警戒线' : '正常'
+  const why = trigger === 'context-overflow' ? 'at the window limit' : trigger === 'pressure' ? 'above the 85% warning line' : 'normal'
   return `${percent}% · ${why}`
 }
 
@@ -75,5 +75,5 @@ export function compactionSummary(result) {
   const shadowed = Number(result.shadowedTokenCount)
   const blocks = Array.isArray(result.summary) ? result.summary.length : 0
   if (!Number.isFinite(shadowed) || shadowed <= 0) return ''
-  return `压缩了 ${shadowed} token 的历史（换成 ${blocks} 段摘要）`
+  return `Compacted ${shadowed} tokens of history (replaced with ${blocks} summary block(s))`
 }

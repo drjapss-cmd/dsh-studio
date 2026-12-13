@@ -170,7 +170,7 @@ export async function applySeedAtBoot({ store, skills, seedDir, log = () => {} }
   if (store?.ready !== undefined) await store.ready
   if (skills?.ready !== undefined) await skills.ready
   const seed = loadSeedFiles(seedDir)
-  if (seed === null) return { ok: false, error: "没有 seeds/experts.json" }
+  if (seed === null) return { ok: false, error: "seeds/experts.json not found" }
   const state = store.snapshot()
   /* 专家真源是 config.experts（state.experts 只是给前端的精简名册）；
      技能真源是 SkillLibrary（~/.dsh/skills + JSON），不是 store 里的 state.skills。 */
@@ -194,6 +194,6 @@ export async function applySeedAtBoot({ store, skills, seedDir, log = () => {} }
     await skills.mutate(draft => { draft.skills = merged.skills })
     if (merged.added > 0) await skills.syncAll().catch(() => {})
   }
-  log(`[dsh-studio] 内置种子（${mode === "skills" ? "老库只补技能" : "全新安装全播"}）：新增 ${merged.added} 项，跳过 ${merged.skipped} 项`)
+  log(`[dsh-studio] Built-in seed (${mode === "skills" ? "existing store: skills only" : "fresh install: everything"}): ${merged.added} added, ${merged.skipped} skipped`)
   return { ok: true, added: merged.added, updated: merged.updated, skipped: merged.skipped }
 }

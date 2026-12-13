@@ -1,35 +1,35 @@
-/* 交付物的合并规则（纯函数）。
+/* Merge rules for deliverables (pure functions).
  *
- * 2026-12-01 真机：待评审 / 待测试 / 待验收的卡上一片「缺正文」——
- * 因为 /task/update 传 artifacts 是**整体替换**：一次「推卡」就把别人登记过、带正文的交付物
- * 冲成只有标题的空壳（sanitizeArtifact 对字符串只给 title）。这里改成合并：
- *   · 同 id 或同标题的，新条目没正文就继承旧正文（ref / doc / docs 一起继承）；
- *   · 旧的**有正文**、新清单里又没有同名条目时保留它 —— 推卡不该顺手删证据；
- *   · 其余按新清单（顺序也按新的）。
+ * 2026-12-01 on a real machine: cards in In Review / In Test / Awaiting Acceptance showed "missing body" everywhere -
+ * because /task/update passes artifacts as a **full replacement**: one "push card" overwrote deliverables others had registered, with bodies,
+ * into empty shells with only a title (sanitizeArtifact gives only title for strings). This now merges:
+ *   · with the same id or the same title, if the new entry has no body it inherits the old body (ref / doc / docs inherited together);
+ *   · an old entry **with a body** that has no same-named entry in the new list is kept - pushing a card should not delete evidence on the side;
+ *   · everything else follows the new list (in the new order).
  */
-/** 同步前的前置检查：没有正文就别往云盘造空文档。
- *  返回空串 = 可以同步；否则返回给人看的原因（调用方据此记 doc.error 并拒绝上传）。 */
+/** Pre-check before syncing: do not create empty documents in Drive when there is no body.
+ *  Returns an empty string = OK to sync; otherwise a human-readable reason (the caller records doc.error and refuses the upload). */
 export function artifactSyncBlocker(content) {
   return String(content ?? '').trim() === ''
-    ? '这条交付物没有正文：先在卡片「交付物 → 正文」补上（或让 ref 指向一个存在的文件），再同步'
+    ? 'This deliverable has no body: first add one on the card under "Deliverables -> Body" (or point ref at an existing file), then sync'
     : ''
 }
 
-/** 从标题里捞文件路径。
+/** Extract a file path from the title.
  *
- *  真机：agent 登记交付物时习惯把路径写进标题（`测试报告：/tmp/studio-wt-test/...-test-report.md`），
- *  ref 留空 —— 于是 `artifactBody` 读不到正文，云盘里那份文档只剩标题 + 一句「还没有正文」。
- *  这里把路径认出来放进 ref，正文就能从磁盘读回来。（只认绝对路径或带目录的相对路径，
- *  纯文件名不猜——同名文件在哪个仓库都可能存在。） */
+ *  On a real machine: agents tend to write the path into the title when registering a deliverable (`Test report: /tmp/studio-wt-test/...-test-report.md`),
+ *  leaving ref empty - so `artifactBody` cannot read a body, and the Drive document has only a title + "no body yet".
+ *  This recognizes the path and puts it in ref, so the body can be read back from disk. (Only absolute paths or relative paths with a directory are recognized;
+ *  bare file names are not guessed - a same-named file may exist in any repo.) */
 export function refFromTitle(title) {
-  /* 先把 URL 抹掉：标题常是「…report.md（云盘 https://e.com/f/1）」，不抹的话
-     `https://` 里的 `s:/` 会被当成 Windows 盘符。 */
+  /* Strip URLs first: titles are often like "...report.md (Drive https://e.com/f/1)"; otherwise
+     the `s:/` in `https://` would be taken as a Windows drive letter. */
   const text = String(title ?? '').replace(/[a-z]+:\/\/[^\s）)]+/gi, ' ')
   const match = text.match(/[A-Za-z]:[\\/][^\s"'<>|（(]+/) ?? text.match(/\/(?![\/\s])[^\s"'<>|（(]+/)
   if (match === null) return ''
   let raw = match[0]
   let start = Number(match.index) || 0
-  /* 相对路径要把前面的「目录/」一起带上，否则 docs/api.md 会被截成 /api.md。 */
+  /* For relative paths, include the leading "directory/" too, otherwise docs/api.md would be cut to /api.md. */
   while (start > 0 && /[A-Za-z0-9._-]/.test(text[start - 1])) {
     start -= 1
     raw = text[start] + raw
@@ -38,12 +38,12 @@ export function refFromTitle(title) {
   if (candidate.length < 4 || candidate.length > 500) return ''
   return candidate
 }
-/** 交付物登记后要不要立刻归档到云盘。
+/** Whether to archive to Drive immediately after a deliverable is registered.
  *
- *  显式参数优先（true / false）；没传时看设置里的「专家登记交付物时自动归档」
- *  （`config.feishu.autoSyncArtifacts`，默认开）。
- *  以前这个开关**只写不读** —— 关掉也没用，归档照旧（2026-12-01 真机：用户以为关了，
- *  云盘文件夹还在涨）。 */
+ *  An explicit argument wins (true / false); when not passed, use the setting "auto-archive when an expert registers a deliverable"
+ *  (`config.feishu.autoSyncArtifacts`, on by default).
+ *  Previously this switch was **write-only** - turning it off did nothing and archiving continued (2026-12-01 on a real machine: the user thought it was off,
+ *  and the Drive folder kept growing). */
 export function wantsArtifactSync(config, sync) {
   if (sync === true) return true
   if (sync === false) return false

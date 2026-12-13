@@ -67,11 +67,11 @@ const COMMENT_ROLE_RAIL = {
 }
 const EMPTY_BOX = 'flex min-w-0 flex-col gap-1 rounded-xl border border-separator-border bg-background-secondary-default p-3'
 
-const DESIGN_LABEL = { approved: '已通过', pending: '待评审', changes_requested: '要改' }
+const DESIGN_LABEL = { approved: 'Approved', pending: 'Pending review', changes_requested: 'Changes needed' }
 
 /* 代码改动的文件树：git 只给扁平路径，这里拼成目录树，抽屉用 BoardUI TreeView 展示。
    目录在前、同类按名字排序；节点 id 用完整路径（选中状态与 DOM 钩子都靠它）。 */
-const DIFF_CHANGE_LABEL = { added: '新增', modified: '修改', deleted: '删除', renamed: '改名', copied: '复制' }
+const DIFF_CHANGE_LABEL = { added: 'Added', modified: 'Modified', deleted: 'Deleted', renamed: 'Renamed', copied: 'Copied' }
 const DIFF_CHANGE_CLASS = {
   added: 'text-state-success-text',
   modified: 'text-accent-600',
@@ -120,11 +120,11 @@ function diffDirIds(nodes, out = []) {
 /* 交接契约五段式：顺序与 src/host/handoff.js 的 HANDOFF_FIELDS 一致。
    标签在这里写死是为了不把 host 模块 import 进浏览器包（会多带一份纯函数）。 */
 const HANDOFF_FORM = [
-  ['decision', '决策', '这一棒定下来的选择与理由'],
-  ['assumptions', '假设', '依赖什么；不成立会怎样'],
-  ['openQuestions', '未决', '还没定的问题 / 要谁拍板'],
-  ['risks', '风险', '最可能出问题的地方与缓解'],
-  ['impactScope', '影响面', '模块 / 接口 / 数据 / 用户'],
+  ['decision', 'Decision', 'The choice made in this leg and why'],
+  ['assumptions', 'Assumptions', 'What it depends on; what happens if it does not hold'],
+  ['openQuestions', 'Open questions', 'Questions not yet decided / who has to decide'],
+  ['risks', 'Risks', 'Where it is most likely to go wrong, and mitigation'],
+  ['impactScope', 'Impact scope', 'Modules / APIs / data / users'],
 ]
 
 export function createDrawer({ h, React, api, kit, currentUser, renderMarkdown, tipOf, tipLabel, confirmDialog, promptDialog, TextField, TextAreaField, ChipField, CheckField, SelectField, MdField, MentionPicker, toast }) {
@@ -317,7 +317,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   /* 复制路径 / 复制内容：非安全上下文（http 的 .218）里 navigator.clipboard 不可用，退回 execCommand。 */
   const copyPlain = async (text, label) => {
     const value = String(text ?? '')
-    if (value === '') { setNotice('没有可复制的内容'); return }
+    if (value === '') { setNotice('Nothing to copy'); return }
     let ok = false
     try { await navigator.clipboard.writeText(value); ok = true } catch { /* 走下面的兜底 */ }
     if (!ok) {
@@ -332,7 +332,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
         area.remove()
       } catch { ok = false }
     }
-    setNotice(ok ? `已复制${label}（${value.length} 字）` : `复制失败：浏览器不允许写剪贴板，手动选中${label}吧`)
+    setNotice(ok ? `Copied ${label} (${value.length} chars)` : `Copy failed: the browser does not allow writing to the clipboard; select the ${label} manually`)
   }
   const loadDiff = async (commit = diffCommit) => {
     if (diffBusy) return
@@ -392,7 +392,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     .sort((a, b) => (caseRank[a.result] ?? 9) - (caseRank[b.result] ?? 9))
   const caseSummary = caseSum.total === 0
     ? ''
-    : `${caseSum.total} 条 · 通过 ${casePass} · 不通过 ${caseFail}${casePending > 0 ? ` · 未跑 ${casePending}` : ''}${caseSkip > 0 ? ` · 跳过 ${caseSkip}` : ''}`
+    : `${caseSum.total} total · ${casePass} passed · ${caseFail} failed${casePending > 0 ? ` · ${casePending} not run` : ''}${caseSkip > 0 ? ` · ${caseSkip} skipped` : ''}`
   const checklist = parts !== null && Array.isArray(parts.checklist) ? parts.checklist : (Array.isArray(task.checklist) ? task.checklist : [])
   const doneCount = checkSum.done
   const artifacts = task.artifacts ?? []
@@ -423,7 +423,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     try {
       const out = await api('/task/artifact/image', { id: task.id, artifactId: item.id })
       if (out?.ok === true) setImageData(String(out.dataUrl ?? ''))
-      else setImageError(String(out?.error ?? '读不到这张图'))
+      else setImageError(String(out?.error ?? 'Cannot read this image'))
     } catch (cause) { setImageError(cause instanceof Error ? cause.message : String(cause)) }
   }
   const editArtifact = async (item) => {
@@ -476,15 +476,15 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     void loadDiff()
   }, [pane, task.id])
   const tabs = [
-    { id: 'overview', label: '概览', hint: '标题、状态、负责人、阻塞原因与关键时间' },
-    { id: 'content', label: '内容', hint: '需求正文与验收标准，支持 Markdown' },
-    { id: 'plan', label: '计划', hint: '项目、迭代、服务、挂哪条需求、优先级' },
-    { id: 'handoff', label: '交接', count: task.handoff !== null && task.handoff !== undefined ? '✓' : '', hint: '决策 / 假设 / 未决 / 风险 / 影响面；派单提示词先读它' },
-    { id: 'design', label: '设计', count: designDrafts.length > 0 ? designDrafts.length : '', hint: '多稿对比与定案' },
-    { id: 'deliver', label: '交付物', count: artifacts.length > 0 ? artifacts.length : '', hint: '文档 / MR / 用例 / 报告；空的交付物会被准出拦下' },
-    { id: 'test', label: '测试', count: caseSum.total > 0 ? `${casePass}/${caseSum.total}` : (checkSum.total > 0 ? `${doneCount}/${checkSum.total}` : ''), hint: '三层测试进度（单元/集成/端到端）、验收清单与执行记录；失败用例自动开缺陷' },
-    { id: 'coding', label: '执行记录', count: coding === null ? '' : (coding.review?.status === 'approved' ? '✓ 已评审' : ''), hint: '代码改动（逐行 diff）、AI 的分支与提交、改动文件、评审结论；可以「核对代码事实」' },
-    { id: 'discuss', label: '讨论', count: commentTotal > 0 ? commentTotal : '', hint: '评论；在评论里 @ 专家或专家团即派单' },
+    { id: 'overview', label: 'Overview', hint: 'Title, status, owner, blocked reason and key dates' },
+    { id: 'content', label: 'Content', hint: 'Requirement body and acceptance criteria, Markdown supported' },
+    { id: 'plan', label: 'Plan', hint: 'Project, iteration, service, linked requirement, priority' },
+    { id: 'handoff', label: 'Handoff', count: task.handoff !== null && task.handoff !== undefined ? '✓' : '', hint: 'Decision / assumptions / open questions / risks / impact scope; the dispatch prompt reads it first' },
+    { id: 'design', label: 'Design', count: designDrafts.length > 0 ? designDrafts.length : '', hint: 'Compare multiple drafts and pick the final one' },
+    { id: 'deliver', label: 'Deliverables', count: artifacts.length > 0 ? artifacts.length : '', hint: 'Documents / MR / test cases / reports; empty deliverables are blocked by the exit gate' },
+    { id: 'test', label: 'Testing', count: caseSum.total > 0 ? `${casePass}/${caseSum.total}` : (checkSum.total > 0 ? `${doneCount}/${checkSum.total}` : ''), hint: 'Three-tier test progress (unit / integration / end-to-end), acceptance checklist and run records; failed test cases open bugs automatically' },
+    { id: 'coding', label: 'Run records', count: coding === null ? '' : (coding.review?.status === 'approved' ? '✓ Reviewed' : ''), hint: 'Code changes (line-by-line diff), the AI branch and commits, changed files and review verdict; you can "Verify code facts"' },
+    { id: 'discuss', label: 'Discussion', count: commentTotal > 0 ? commentTotal : '', hint: 'Comments; @-mention an expert or team in a comment to dispatch' },
   ]
   const [draft, setDraft] = React.useState({ title: task.title, requirement: task.requirement, gitlabIssue: task.gitlabIssue, gitlabMR: task.gitlabMR?.url ?? '', pointId: task.pointId ?? '' })
   /* 交接契约：从卡上已有的五段初始化；清空全部字段保存 = 删除契约（后端把全空归一成 null）。 */
@@ -502,7 +502,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       if (cause?.code === 'version_conflict') {
         /* 乐观锁：卡片在我编辑期间被 AI/同事改过。刷新拿到最新版，让人重做这次修改，
            而不是把对方刚写的内容静默覆盖掉。 */
-        setError('这张卡刚被改过（你看到的是旧版本）：已刷新，请重做这次修改')
+        setError('This card was just changed (you were looking at an old version): refreshed, please redo this change')
         await onChanged()
         return
       }
@@ -519,17 +519,17 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       await onChanged()
     } catch (cause) {
       if (cause?.code === 'version_conflict') {
-        setError('这张卡刚被改过（你看到的是旧版本）：已刷新，请重做这次推进')
+        setError('This card was just changed (you were looking at an old version): refreshed, please redo this advance')
         await onChanged()
         return
       }
       const message = cause instanceof Error ? cause.message : String(cause)
-      if (!/准出没过|进开发被拦|进测试被拦/.test(message)) { setError(message); return }
-      const reason = await promptDialog(`${message}\n\n确实要强推就写原因（会计入 override 统计）：`, { title: '绕过门禁', okText: '强推' })
+      if (!/准出没过|进开发被拦|进测试被拦|exit gate|blocked from entering|blocked from moving/i.test(message)) { setError(message); return }
+      const reason = await promptDialog(`${message}\n\nIf you really want to force it through, give a reason (counted in override statistics):`, { title: 'Bypass gate', okText: 'Force advance' })
       if (reason === null || String(reason).trim() === '') return
       try {
         await api('/task/update', { id: task.id, patch: { status, role, override: String(reason).trim() }, ...guard })
-        setNotice('已强推，原因已记录')
+        setNotice('Forced through, reason recorded')
         await onChanged()
       } catch (again) { setError(again instanceof Error ? again.message : String(again)) }
     } finally { setBusy(false) }
@@ -540,11 +540,11 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     setBusy(true); setError(null); setNotice(null)
     try {
       await api('/task/update', { id: task.id, handoff: { ...handoff, by: currentUser() }, ...(Number.isInteger(Number(task.version)) ? { ifVersion: Number(task.version) } : {}) })
-      setNotice('交接契约已保存：下一棒派单时会先读它')
+      setNotice('Handoff saved: the next leg reads it first when dispatched')
       await onChanged()
     } catch (cause) {
       if (cause?.code === 'version_conflict') {
-        setError('这张卡刚被改过（你看到的是旧版本）：已刷新，请重新填写交接契约')
+        setError('This card was just changed (you were looking at an old version): refreshed, please fill in the handoff again')
         await onChanged()
         return
       }
@@ -556,7 +556,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     setBusy(true); setError(null); setNotice(null)
     try {
       await api('/task/agent/retry', { id: task.id, by: currentUser() })
-      setNotice('已清掉失败计数，下一轮派单会重新接手')
+      setNotice('Failure count cleared; the next dispatch round will pick it up again')
       await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
@@ -579,8 +579,8 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
         .filter(item => item.includes('failed:'))
         .map(item => item.split('failed:').slice(1).join('failed:').trim())
       setComment('')
-      if (told.length > 0) setNotice(`已通知 ${told.join('、')}`)
-      if (failed.length > 0) setError(`评论已发出，但派单没起来：${failed.join('；')}`)
+      if (told.length > 0) setNotice(`Notified ${told.join(', ')}`)
+      if (failed.length > 0) setError(`Comment posted, but dispatch did not start: ${failed.join('; ')}`)
       await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
@@ -588,7 +588,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   const saveCommentEdit = async () => {
     if (commentEdit === null) return
     const body = String(commentEdit.body ?? '').trim()
-    if (body === '') { setError('评论不能为空'); return }
+    if (body === '') { setError('Comment cannot be empty'); return }
     setBusy(true); setError(null)
     try {
       await api('/task/comment', { id: task.id, action: 'update', commentId: commentEdit.id, body })
@@ -597,7 +597,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
   const removeComment = async item => {
-    if (!(await confirmDialog('删除这条评论？删掉后不可恢复（历史里保留旧版）。', { title: '删除评论', danger: true, okText: '删除' }))) return
+    if (!(await confirmDialog('Delete this comment? This cannot be undone (the old version is kept in history).', { title: 'Delete comment', danger: true, okText: 'Delete' }))) return
     setBusy(true); setError(null)
     try {
       await api('/task/comment', { id: task.id, action: 'remove', commentId: item.id })
@@ -612,7 +612,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   /* 与 @ 弹层用同一份名单：弹层只显示专家 / 专家团（角色位是给 AI 按角色派单的兜底），
      输入框里的回车也必须按同一份算。以前这里用的是全量 roster，角色位排在最前，
      打「@」直接回车会插入「角色 · 产品经理」—— 文本发出去谁也不会被派单。 */
-  const hits = picker === null ? [] : filterRoster(roster, picker.query).filter(item => item.group !== '角色位')
+  const hits = picker === null ? [] : filterRoster(roster, picker.query).filter(item => item.group !== 'Role slot' && item.group !== '角色位')
   const refreshPicker = (value, caret) => {
     const head = value.slice(0, caret)
     const hit = /@([^\s@]{0,24})$/.exec(head)
@@ -631,7 +631,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     setPicker(null)
   }
   const remove = async () => {
-    if (!(await confirmDialog(`删除任务「${task.title}」？`, { title: '删除任务', danger: true, okText: '删除' }))) return
+    if (!(await confirmDialog(`Delete task "${task.title}"?`, { title: 'Delete task', danger: true, okText: 'Delete' }))) return
     setBusy(true)
     try { await api('/task/delete', { id: task.id }); onClose(); await onChanged() }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
@@ -649,25 +649,25 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
 
   const blocked = task.blocked ?? null
   const markBlocked = async () => {
-    const reason = await promptDialog('卡在哪了？（写清楚，之后要据此决定怎么继续）', { title: '标记阻塞', defaultValue: blocked?.reason ?? '', placeholder: '比如：等支付网关联调账号' })
+    const reason = await promptDialog('Where is it stuck? (Be specific; it decides how to continue later)', { title: 'Mark blocked', defaultValue: blocked?.reason ?? '', placeholder: 'e.g. Waiting for a payment gateway integration account' })
     if (reason === null) return
-    if (reason.trim() === '') { setError('阻塞原因至少写一句话'); return }
+    if (reason.trim() === '') { setError('Write at least one sentence for the blocked reason'); return }
     setBusy(true); setError(null); setNotice(null)
     try { await api('/task/block', { id: task.id, reason: reason.trim() }); await onChanged() }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
   const resolveBlocked = async (action, expert) => {
-    if (action === 'advance' && !(await confirmDialog('解除阻塞并把卡推到下一列？下一列的 AI 会立刻接手。', { title: '解除阻塞', okText: '解除并推进' }))) return
+    if (action === 'advance' && !(await confirmDialog('Unblock and move the card to the next column? The AI of the next column takes over immediately.', { title: 'Unblock', okText: 'Unblock and advance' }))) return
     setBusy(true); setError(null); setNotice(null)
     try {
       await api('/task/unblock', { id: task.id, action, expert })
       setNotice(action === 'advance'
-        ? '已解除阻塞，推进到下一列'
+        ? 'Unblocked, moved to the next column'
         : action === 'assign'
-          ? '已解除阻塞，已交给指定专家'
+          ? 'Unblocked, handed to the chosen expert'
           : action === 'clear'
-            ? '已解除阻塞（暂不派单）'
-            : '已解除阻塞，已交回本列负责人')
+            ? 'Unblocked (not dispatched for now)'
+            : 'Unblocked, handed back to the column owner')
       await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
@@ -707,7 +707,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   const removeChecklist = async (item) => {
     /* 清单条目上常挂着勾选证据（命令输出、文件路径），点错「×」就没了；同文件里删卡/删用例/删评论都先确认。 */
     const label = String(item.text ?? '').slice(0, 40)
-    if (!(await confirmDialog(`删除这条验收清单？${label === '' ? '' : `「${label}」`}${item.note ? '它上面的证据也会一起没掉。' : ''}`, { title: '删除清单条目', danger: true, okText: '删除' }))) return
+    if (!(await confirmDialog(`Delete this acceptance checklist item?${label === '' ? '' : ` "${label}"`}${item.note ? ' The evidence attached to it will be lost too.' : ''}`, { title: 'Delete checklist item', danger: true, okText: 'Delete' }))) return
     setBusy(true); setError(null)
     try { await api('/task/checklist', { id: task.id, action: 'remove', itemId: item.id }); await onChanged() }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
@@ -715,13 +715,13 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   // shell 用例：两步录入（命令 + 期望输出），断言退出码 0。真跑要服务端打开 allowShell。
   // 数据库用例：库文件 + SQL + 期望值，三步录入。真跑要服务端打开 allowDb。
   const addDbCase = async () => {
-    const file = await promptDialog('SQLite 库文件路径', { title: '加一条数据库用例', defaultValue: '' })
+    const file = await promptDialog('SQLite database file path', { title: 'Add a database test case', defaultValue: '' })
     if (file === null || String(file).trim() === '') return
-    const sql = await promptDialog('SQL 语句（返回的行用来断言）', { title: '加一条数据库用例', defaultValue: 'select 1 as n' })
+    const sql = await promptDialog('SQL statement (the returned rows are used for assertions)', { title: 'Add a database test case', defaultValue: 'select 1 as n' })
     if (sql === null || String(sql).trim() === '') return
-    const column = await promptDialog('断言首行的哪一列（留空就只看能不能执行）', { title: '加一条数据库用例', defaultValue: 'n' })
+    const column = await promptDialog('Which column of the first row to assert (leave empty to only check that it runs)', { title: 'Add a database test case', defaultValue: 'n' })
     if (column === null) return
-    const expect = await promptDialog('这一列的期望值（可留空）', { title: '加一条数据库用例', defaultValue: '' })
+    const expect = await promptDialog('Expected value of this column (optional)', { title: 'Add a database test case', defaultValue: '' })
     if (expect === null) return
     setBusy(true); setError(null)
     try {
@@ -731,21 +731,21 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       if (expectText !== '' && columnName !== '') { spec.expectColumn = columnName; spec.expectValue = expectText }
       const title = ('db: ' + spec.sql).slice(0, 60)
       const server = String(column ?? 'n').trim() || 'n'
-      await api('/task/case', { id: task.id, action: 'add', cases: [{ title: title, expected: expectText === '' ? '能执行' : (server + ' = ' + expectText), tier: 'integration', db: spec }] })
+      await api('/task/case', { id: task.id, action: 'add', cases: [{ title: title, expected: expectText === '' ? 'Runs successfully' : (server + ' = ' + expectText), tier: 'integration', db: spec }] })
       await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
   const addShellCase = async (tier = '') => {
-    const command = await promptDialog('shell 命令（断言退出码 0）', { title: tier === 'unit' ? '加一条单元测试用例' : '加一条 shell 用例', defaultValue: '' })
+    const command = await promptDialog('Shell command (asserts exit code 0)', { title: tier === 'unit' ? 'Add a unit test case' : 'Add a shell test case', defaultValue: '' })
     if (command === null || String(command).trim() === '') return
-    const expect = await promptDialog('期望输出里包含什么（可留空）', { title: '加一条 shell 用例', defaultValue: '' })
+    const expect = await promptDialog('What the output should contain (optional)', { title: 'Add a shell test case', defaultValue: '' })
     if (expect === null) return
     setBusy(true); setError(null)
     try {
       const expectText = String(expect ?? '').trim()
       const item = {
         title: ('shell: ' + String(command).trim()).slice(0, 60),
-        expected: expectText === '' ? '退出码 0' : ('退出码 0 且输出包含 ' + expectText),
+        expected: expectText === '' ? 'Exit code 0' : ('Exit code 0 and output contains ' + expectText),
         shell: { command: String(command).trim(), expectExit: 0, expectContains: expectText },
       }
       if (tier !== '') item.tier = tier
@@ -755,11 +755,11 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   }
   // 浏览器用例：地址 + 期望文本 / 期望选择器。真跑要服务端打开 allowBrowser（会真开一个浏览器）。
   const addBrowserCase = async () => {
-    const url = await promptDialog('页面地址（相对测试环境 baseUrl，或完整 http(s) 地址）', { title: '加一条浏览器用例', defaultValue: '/' })
+    const url = await promptDialog('Page URL (relative to the test environment baseUrl, or a full http(s) URL)', { title: 'Add a browser test case', defaultValue: '/' })
     if (url === null || String(url).trim() === '') return
-    const text = await promptDialog('页面上应该出现的文字（可留空）', { title: '加一条浏览器用例', defaultValue: '' })
+    const text = await promptDialog('Text that should appear on the page (optional)', { title: 'Add a browser test case', defaultValue: '' })
     if (text === null) return
-    const selector = await promptDialog('页面上应该存在的元素选择器（可留空）', { title: '加一条浏览器用例', defaultValue: '' })
+    const selector = await promptDialog('Selector of an element that should exist on the page (optional)', { title: 'Add a browser test case', defaultValue: '' })
     if (selector === null) return
     setBusy(true); setError(null)
     try {
@@ -768,8 +768,8 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       const browser = { url: String(url).trim() }
       if (expectText !== '') browser.expectText = expectText
       if (expectSelector !== '') browser.expectSelector = expectSelector
-      const expected = expectText !== '' ? ('页面含「' + expectText + '」') : (expectSelector !== '' ? ('存在元素 ' + expectSelector) : '页面能打开')
-      await api('/task/case', { id: task.id, action: 'add', cases: [{ title: ('浏览器: ' + String(url).trim()).slice(0, 60), expected, tier: 'e2e', browser }] })
+      const expected = expectText !== '' ? ('Page contains "' + expectText + '"') : (expectSelector !== '' ? ('Element exists: ' + expectSelector) : 'Page opens')
+      await api('/task/case', { id: task.id, action: 'add', cases: [{ title: ('Browser: ' + String(url).trim()).slice(0, 60), expected, tier: 'e2e', browser }] })
       await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
@@ -807,16 +807,16 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     const text = value => String(value ?? '').trim()
     let patch = null
     if (caseEdit.kind === 'http') {
-      if (text(caseEdit.url) === '') { setError('接口地址不能为空'); return }
+      if (text(caseEdit.url) === '') { setError('API URL cannot be empty'); return }
       patch = { http: { ...item.http, method: text(caseEdit.method).toUpperCase() || 'GET', url: text(caseEdit.url), expectStatus: Number(caseEdit.expectStatus) || 200, expectContains: text(caseEdit.expectContains) } }
     } else if (caseEdit.kind === 'shell') {
-      if (text(caseEdit.command) === '') { setError('shell 命令不能为空'); return }
+      if (text(caseEdit.command) === '') { setError('Shell command cannot be empty'); return }
       patch = { shell: { ...item.shell, command: text(caseEdit.command), expectContains: text(caseEdit.expectContains) } }
     } else if (caseEdit.kind === 'db') {
-      if (text(caseEdit.file) === '' || text(caseEdit.sql) === '') { setError('库文件与 SQL 都不能为空'); return }
+      if (text(caseEdit.file) === '' || text(caseEdit.sql) === '') { setError('Database file and SQL cannot be empty'); return }
       patch = { db: { ...item.db, file: text(caseEdit.file), sql: text(caseEdit.sql), expectColumn: text(caseEdit.expectColumn), expectValue: text(caseEdit.expectValue) === '' ? null : text(caseEdit.expectValue) } }
     } else if (caseEdit.kind === 'browser') {
-      if (text(caseEdit.url) === '') { setError('页面地址不能为空'); return }
+      if (text(caseEdit.url) === '') { setError('Page URL cannot be empty'); return }
       patch = { browser: { ...item.browser, url: text(caseEdit.url), expectText: text(caseEdit.expectText) === '' ? undefined : text(caseEdit.expectText), expectSelector: text(caseEdit.expectSelector) === '' ? undefined : text(caseEdit.expectSelector) } }
     }
     if (patch !== null) {
@@ -854,9 +854,9 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       const bug = json?.bug ?? null
       if (result === 'fail' && bug !== null) {
         const label = String(bug.code ?? '') !== '' ? bug.code : bug.id
-        setNotice(`用例判失败，已自动登记缺陷 ${label}（挂在同一条需求下，父任务指向本卡）。`)
+        setNotice(`The test case failed; bug ${label} was registered automatically (under the same requirement, with this card as parent).`)
       } else if (json?.error) {
-        setNotice(`用例已更新，但自动建缺陷失败：${json.error}`)
+        setNotice(`Test case updated, but creating the bug automatically failed: ${json.error}`)
       }
       await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
@@ -867,14 +867,14 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     try {
       // caseId: 单条；caseIds: 一整层（「跑这一层」）；都不传：全部能跑的
       const body = Array.isArray(caseId) ? { caseIds: caseId } : (caseId === undefined ? {} : { caseId })
-      const out = await api('/task/case/run', { id: task.id, ...body, by: '我在界面里跑的' })
+      const out = await api('/task/case/run', { id: task.id, ...body, by: 'Run from the UI' })
       const run = out?.run ?? {}
       const bugMap = {}
       for (const item of out?.bugs ?? []) { if (String(item.bug ?? '') !== '') bugMap[item.caseId] = item.bug }
       if (Object.keys(bugMap).length > 0) setCaseBugMap(previous => ({ ...previous, ...bugMap }))
       const made = (out?.bugs ?? []).filter(item => item.created === true).length
-      const parts = [`跑了 ${run.total ?? 0} 条：通过 ${run.passed ?? 0}，不通过 ${run.failed ?? 0}`]
-      if (made > 0) parts.push(`自动开缺陷 ${made} 张`)
+      const parts = [`Ran ${run.total ?? 0}: ${run.passed ?? 0} passed, ${run.failed ?? 0} failed`]
+      if (made > 0) parts.push(`${made} bug(s) opened automatically`)
       setCaseRun({ busy: false, note: parts.join('，') })
       await onChanged()
     } catch (cause) {
@@ -889,7 +889,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       .filter(item => item.http != null || item.shell != null || item.db != null || item.browser != null)
       .map(item => item.id)
     if (ids.length === 0) {
-      setCaseRun({ busy: false, note: `${CASE_TIER_FULL[tier] ?? tier}这一层还没有能跑的用例：先加一条，或在大模型会话里用 studio_task_add_cases 补。` })
+      setCaseRun({ busy: false, note: `${CASE_TIER_FULL[tier] ?? tier} tier has no runnable test cases yet: add one, or use studio_task_add_cases in the LLM session.` })
       return
     }
     await runCases(ids)
@@ -897,10 +897,10 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   const setTierApplicable = async (tier, applicable) => {
     let reason
     if (applicable !== true) {
-      reason = await promptDialog(`为什么「${CASE_TIER_FULL[tier] ?? tier}」这一层不适用？`, {
-        title: '测试计划',
+      reason = await promptDialog(`Why does the "${CASE_TIER_FULL[tier] ?? tier}" tier not apply?`, {
+        title: 'Test plan',
         defaultValue: '',
-        placeholder: '例如：本次只改后端接口，没有前端改动；或用例需要真实设备，环境拿不到',
+        placeholder: 'e.g. This change only touches backend APIs, no frontend changes; or the case needs a real device that the environment cannot provide',
       })
       if (reason === null || String(reason).trim() === '') return
     }
@@ -909,7 +909,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       await api('/task/test-plan', {
         id: task.id,
         tiers: applicable === true ? [{ tier, applicable: true }] : [{ tier, applicable: false, reason: String(reason).trim() }],
-        by: '我在界面里设的',
+        by: 'Set from the UI',
       })
       await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
@@ -928,8 +928,8 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     try {
       const out = await api('/task/cases/generate', { id: task.id })
       const note = out?.added > 0
-        ? `已生成 ${out.added} 条草稿（只有标题，不计入覆盖率）；补上 method+path 或 command 才能跑，优先用 studio_task_add_cases。`
-        : `没生成用例：${out?.reason ?? '没有可用的验收条件'}`
+        ? `Generated ${out.added} draft(s) (title only, not counted in coverage); add method+path or command before they can run, preferably via studio_task_add_cases.`
+        : `No test cases generated: ${out?.reason ?? 'no usable acceptance criteria'}`
       setCaseGen({ busy: false, note })
       await onChanged()
     } catch (cause) {
@@ -937,7 +937,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     }
   }
   const removeCase = async (item) => {
-    if (!(await confirmDialog(`删除用例「${item.title}」？删掉后不可恢复。`, { title: '删除用例', danger: true, okText: '删除' }))) return
+    if (!(await confirmDialog(`Delete test case "${item.title}"? This cannot be undone.`, { title: 'Delete test case', danger: true, okText: 'Delete' }))) return
     setBusy(true); setError(null)
     try { await api('/task/case', { id: task.id, action: 'remove', caseId: item.id }); await onChanged() }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
@@ -946,7 +946,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     setBusy(true); setError(null); setNotice(null)
     try {
       await api('/task/case', { id: task.id, action: 'update', caseId: item.id, flaky: item.flaky !== true })
-      setNotice(item.flaky === true ? '已取消不稳定标记' : '已标记为不稳定用例：以后失败不会自动开缺陷')
+      setNotice(item.flaky === true ? 'Flaky mark removed' : 'Marked as a flaky test case: future failures will not open bugs automatically')
       await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
@@ -962,9 +962,9 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       try {
         const synced = await api('/task/artifact/sync', { id: task.id })
         const first = (synced?.written ?? [])[0]
-        setNotice(first?.doc?.url ? archiveNotice(first.doc) : '归档失败，稍后可点「同步到云盘」重试。')
+        setNotice(first?.doc?.url ? archiveNotice(first.doc) : 'Archive failed; you can retry later with "Sync to Drive".')
         await onChanged()
-      } catch { setNotice('登记成功，但归档失败：可点「同步到云盘」重试。') }
+      } catch { setNotice('Registered, but archiving failed: retry with "Sync to Drive".') }
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
   const saveArtifactContent = async (item) => {
@@ -979,9 +979,9 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       try {
         const synced = await api('/task/artifact/sync', { id: task.id, artifactId: item.id })
         const doc = (synced?.written ?? [])[0]?.doc
-        setNotice(doc?.url ? archiveNotice(doc, { verb: '正文已更新并同步' }) : '正文已保存，归档失败可再点「更新」。')
+        setNotice(doc?.url ? archiveNotice(doc, { verb: 'Body updated and synced' }) : 'Body saved; if archiving failed, click "Update" to retry.')
         await onChanged()
-      } catch { setNotice('正文已保存，归档失败可再点「更新」。') }
+      } catch { setNotice('Body saved; if archiving failed, click "Update" to retry.') }
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
   const syncArtifactTo = async (item) => {
@@ -1000,7 +1000,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       const json = await api('/task/artifact/sync', { id: task.id })
       const ok = (json?.written ?? []).length
       const bad = (json?.errors ?? []).length
-      setNotice(`已归档 ${ok} 件${bad > 0 ? `，${bad} 件失败：${json.errors[0]?.error ?? ''}` : '。'}`)
+      setNotice(`Archived ${ok} item(s)${bad > 0 ? `, ${bad} failed: ${json.errors[0]?.error ?? ''}` : '.'}`)
       await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
@@ -1011,7 +1011,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   }
   const removeArtifact = async (item) => {
     /* 交付物正文随记录一起消失，云盘那份文档会变成孤儿（卡上再无入口），必须二次确认。 */
-    if (!(await confirmDialog(`删除交付物「${String(item.title ?? '').slice(0, 40)}」？正文与云盘入口都会消失，云盘上已归档的文档不会被删。`, { title: '删除交付物', danger: true, okText: '删除' }))) return
+    if (!(await confirmDialog(`Delete deliverable "${String(item.title ?? '').slice(0, 40)}"? The body and the Drive link will disappear; documents already archived on the Drive are not deleted.`, { title: 'Delete deliverable', danger: true, okText: 'Delete' }))) return
     setBusy(true); setError(null)
     try { await api('/task/artifact', { id: task.id, action: 'remove', artifactId: item.id }); await onChanged() }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
@@ -1026,13 +1026,13 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     passed: String(coding?.unitTests?.passed ?? 0),
   })
   const worktreeAction = async (action) => {
-    if (action === 'remove' && !(await confirmDialog('回收 worktree 会删掉这个目录和分支，未合并的改动会丢，确定？', { title: '回收 worktree', danger: true, okText: '回收' }))) return
+    if (action === 'remove' && !(await confirmDialog('Reclaiming the worktree deletes this directory and branch, and unmerged changes are lost. Continue?', { title: 'Reclaim worktree', danger: true, okText: 'Reclaim' }))) return
     setBusy(true); setError(null); setWorktreeMsg('')
     try {
       const result = await api('/task/worktree', { id: task.id, action })
-      if (action === 'list') setWorktreeMsg(String(result.output ?? '').replace(/\s+/g, ' ').slice(0, 400) || '（没有 worktree）')
-      else if (result.ok === true) setWorktreeMsg(action === 'create' ? '已建好 worktree' : '已回收')
-      else setWorktreeMsg(result.skipped || result.result?.error || '没成功')
+      if (action === 'list') setWorktreeMsg(String(result.output ?? '').replace(/\s+/g, ' ').slice(0, 400) || '(no worktree)')
+      else if (result.ok === true) setWorktreeMsg(action === 'create' ? 'Worktree created' : 'Reclaimed')
+      else setWorktreeMsg(result.skipped || result.result?.error || 'Failed')
       if (action !== 'list') await onChanged()
     } catch (cause) { setWorktreeMsg(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
@@ -1080,14 +1080,14 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     try {
       const result = await api('/task/quality', { id: task.id, by: currentUser() })
       if (result.queued === true) {
-        setQualityRun({ busy: false, line: '已提交后台执行：跑完会写回这张卡（不用等在这里）' })
+        setQualityRun({ busy: false, line: 'Submitted to run in the background: the result will be written back to this card (no need to wait here)' })
         return
       }
       const last = result.quality ?? {}
-      const exit = last.exitCode === null || last.exitCode === undefined ? '' : ` · 退出码 ${last.exitCode}`
+      const exit = last.exitCode === null || last.exitCode === undefined ? '' : ` · exit code ${last.exitCode}`
       setQualityRun({
         busy: false,
-        line: `${last.ok === true ? '通过' : '不通过'}${last.timedOut === true ? '（超时）' : ''}${exit} · ${Math.round((Number(last.ms) || 0) / 100) / 10}s`,
+        line: `${last.ok === true ? 'Passed' : 'Failed'}${last.timedOut === true ? ' (timed out)' : ''}${exit} · ${Math.round((Number(last.ms) || 0) / 100) / 10}s`,
       })
       await onChanged()
     } catch (cause) {
@@ -1102,7 +1102,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       const e = result.evidence ?? {}
       setMine({
         busy: false,
-        line: `已存为草稿「${result.skill?.name ?? '?'}」：验收锚点 ${e.anchors ?? 0} 条 · 能跑的用例 ${e.verifications ?? 0} 条 · 踩坑 ${e.pitfalls ?? 0} 条。到 设置 → 技能库 启用后才会被派单注入。`,
+        line: `Saved as draft "${result.skill?.name ?? '?'}": ${e.anchors ?? 0} acceptance anchors · ${e.verifications ?? 0} runnable test cases · ${e.pitfalls ?? 0} pitfalls. It is injected into dispatches only after you enable it under Settings → Skill Library.`,
       })
       await onChanged()
     } catch (cause) {
@@ -1117,7 +1117,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       const status = result.mergeGate ?? {}
       setMergeRun({
         busy: false,
-        line: `${status.state === 'success' ? '已发布：通过' : '已发布：不通过'}${status.sha ? `（sha ${String(status.sha).slice(0, 8)}）` : ''}`,
+        line: `${status.state === 'success' ? 'Published: passed' : 'Published: failed'}${status.sha ? ` (sha ${String(status.sha).slice(0, 8)})` : ''}`,
       })
       await onChanged()
     } catch (cause) {
@@ -1130,17 +1130,17 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     try {
       const out = await api('/task/design', { id: task.id, design: { ...(task.design ?? {}), ...patch } })
       setNotice(out?.design?.status === 'approved'
-        ? `设计评审通过${out.design.chosenId === '' ? '（还没定案：进开发前要选一稿）' : ''}`
-        : `设计已保存：${DESIGN_LABEL[out?.design?.status] ?? out?.design?.status ?? ''}`)
+        ? `Design review approved${out.design.chosenId === '' ? ' (no final draft yet: pick one before development)' : ''}`
+        : `Design saved: ${DESIGN_LABEL[out?.design?.status] ?? out?.design?.status ?? ''}`)
       await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
   const addDesignDraft = async () => {
-    const name = await promptDialog('这一稿的名字（如「方案 A：卡片流」）', { title: '加一稿', defaultValue: `方案 ${String.fromCharCode(65 + designDrafts.length)}` })
+    const name = await promptDialog('Name of this draft (e.g. "Option A: card flow")', { title: 'Add a draft', defaultValue: `Option ${String.fromCharCode(65 + designDrafts.length)}` })
     if (name === null) return
-    const link = await promptDialog('稿子链接（Figma / 蓝湖 / 图片 / HTML 预览都行）', { title: '加一稿', defaultValue: '' })
+    const link = await promptDialog('Draft link (Figma / image / HTML preview all work)', { title: 'Add a draft', defaultValue: '' })
     if (link === null || String(link).trim() === '') return
-    const note = await promptDialog('一句话说明这一稿的思路（可留空）', { title: '加一稿', defaultValue: '' })
+    const note = await promptDialog('One sentence on the idea behind this draft (optional)', { title: 'Add a draft', defaultValue: '' })
     if (note === null) return
     const draft = { id: 'd' + Date.now().toString(36), name: String(name).trim(), link: String(link).trim(), note: String(note).trim() }
     await saveDesignPatch({ drafts: [...designDrafts, draft], status: task.design?.status ?? 'pending' })
@@ -1150,18 +1150,18 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   const markDuplicate = async target => {
     let targetId = target
     if (targetId === undefined) {
-      const input = await promptDialog('主缺陷的编号或 id（例如 BUG-001）', { title: '标为重复', okText: '标为重复' })
+      const input = await promptDialog('Number or id of the primary bug (e.g. BUG-001)', { title: 'Mark as duplicate', okText: 'Mark as duplicate' })
       if (input === null || String(input).trim() === '') return
       const wanted = String(input).trim()
       const hit = (state.tasks ?? []).find(item => item.id === wanted || item.code === wanted)
-      if (hit === undefined) { setError(`找不到这张卡：${wanted}`); return }
-      if (hit.id === task.id) { setError('不能把自己标成重复'); return }
+      if (hit === undefined) { setError(`Card not found: ${wanted}`); return }
+      if (hit.id === task.id) { setError('A card cannot be marked as a duplicate of itself'); return }
       targetId = hit.id
     }
     setBusy(true); setError(null); setNotice(null)
     try {
       await api('/task/duplicate', { id: task.id, targetId })
-      setNotice(targetId === '' ? '已取消重复标记' : '已标为重复，并留了评论')
+      setNotice(targetId === '' ? 'Duplicate mark removed' : 'Marked as duplicate, and a comment was added')
       await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
@@ -1174,15 +1174,15 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     if (action === 'changes') {
       /* 驳回必须给意见：研发照着「评审意见」改，空的等于让人猜。
          备注里的 @ 也会被服务端补成评论并派单（publishNoteMentions）。 */
-      const written = await promptDialog('哪里不满足？要改什么（会记成评审意见，备注里的 @某人 会叫起他）', {
-        title: '设计评审意见',
+      const written = await promptDialog('What is not satisfied? What needs to change? (Recorded as review feedback; an @mention in the note wakes that person)', {
+        title: 'Design review feedback',
         danger: true,
-        okText: '要求修改',
+        okText: 'Request changes',
         defaultValue: String(designNote ?? task.design?.note ?? ''),
-        placeholder: '例如：卡片密度太高，按「方案 A」改成两列；@开发工程师 改完再叫我',
+        placeholder: 'e.g. Card density is too high; change to two columns as in "Option A"; @Developer ping me when done',
       })
       if (written === null) return
-      if (String(written).trim() === '') { setError('要求修改要写一句意见：研发按它改'); return }
+      if (String(written).trim() === '') { setError('Requesting changes needs a comment: the developer will follow it'); return }
       setDesignNote(String(written).trim())
       return saveDesignPatch({ status: 'changes_requested', note: String(written).trim() })
     }
@@ -1190,9 +1190,9 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   // 还原度与规范体检：数字来自 tools/visual 的 design-diff / design-audit（要在装了 Chrome 的机器上跑），
   // 这里让人把结果录进来，卡片上才看得到还原度和规范野值。
   const editDesignMetrics = async () => {
-    const diffText = await promptDialog('还原度差异百分比（design-diff 输出，留空跳过）', { title: '设计还原度', defaultValue: task.design?.diff == null ? '' : String(task.design.diff.percent) })
+    const diffText = await promptDialog('Fidelity difference percentage (design-diff output, leave empty to skip)', { title: 'Design fidelity', defaultValue: task.design?.diff == null ? '' : String(task.design.diff.percent) })
     if (diffText === null) return
-    const violationsText = await promptDialog('规范体检野值数（design-audit 输出，留空跳过）', { title: '设计规范体检', defaultValue: task.design?.spec == null ? '' : String(task.design.spec.violations) })
+    const violationsText = await promptDialog('Number of stray values from the spec audit (design-audit output, leave empty to skip)', { title: 'Design spec audit', defaultValue: task.design?.spec == null ? '' : String(task.design.spec.violations) })
     if (violationsText === null) return
     const patch = {}
     const diffNumber = Number(String(diffText).trim())
@@ -1205,12 +1205,12 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   // 真的去 GitLab 合并：GitLab CE 没有外部状态检查，合并按钮拦不住人，
   // 所以「让门禁生效」的方式是——合并由平台执行，门禁没过就不发这个请求。
   const mergeNow = async () => {
-    if (!(await confirmDialog('真的去 GitLab 合并这个 MR？合并后会删除源分支，且无法撤销。', { title: '合并 MR', danger: true, okText: '合并' }))) return
+    if (!(await confirmDialog('Really merge this MR in GitLab? The source branch is deleted after merging and this cannot be undone.', { title: 'Merge MR', danger: true, okText: 'Merge' }))) return
     setMergeRun({ busy: true, line: '' })
     try {
       const result = await api('/task/merge', { id: task.id, by: currentUser() })
       const merge = result.merge ?? {}
-      setMergeRun({ busy: false, line: `已合并 MR !${merge.iid}${merge.sha ? `（merge commit ${String(merge.sha).slice(0, 8)}）` : ''}` })
+      setMergeRun({ busy: false, line: `Merged MR !${merge.iid}${merge.sha ? ` (merge commit ${String(merge.sha).slice(0, 8)})` : ''}` })
       await onChanged()
     } catch (cause) {
       setMergeRun({ busy: false, line: cause instanceof Error ? cause.message : String(cause) })
@@ -1223,8 +1223,8 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       const out = await api('/coding/gitlab', { id: task.id })
       const facts = out?.facts ?? null
       setNotice(facts === null
-        ? '核对完成，但没有拿到结果'
-        : `GitLab 核对：文件 ${facts.files.declared}→${facts.files.actual} · 提交 ${facts.commits.declared}→${facts.commits.actual}${(facts.commitList ?? []).length > 0 ? `（拿到 ${facts.commitList.length} 条明细）` : ''}${facts.pipeline ? ` · 流水线 ${facts.pipeline}` : ''}${facts.ci ? ` · CI ${facts.ci.passed}/${facts.ci.total}` : ''}${(facts.mismatches ?? []).length > 0 ? ` · 不一致：${facts.mismatches.join('；')}` : ' · 一致'}`)
+        ? 'Verification finished, but no result was returned'
+        : `GitLab check: files ${facts.files.declared}→${facts.files.actual} · commits ${facts.commits.declared}→${facts.commits.actual}${(facts.commitList ?? []).length > 0 ? ` (${facts.commitList.length} details received)` : ''}${facts.pipeline ? ` · pipeline ${facts.pipeline}` : ''}${facts.ci ? ` · CI ${facts.ci.passed}/${facts.ci.total}` : ''}${(facts.mismatches ?? []).length > 0 ? ` · mismatches: ${facts.mismatches.join('; ')}` : ' · consistent'}`)
       await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
@@ -1245,48 +1245,48 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     let fields = null
     if (caseEdit.kind === 'http') {
       fields = h(React.Fragment, null,
-        line('HTTP 方法', h(SelectField, {
+        line('HTTP method', h(SelectField, {
           value: caseEdit.method, size: 'sm',
-          'aria-label': 'HTTP 方法',
+          'aria-label': 'HTTP method',
           onChange: event => setCaseEdit({ ...caseEdit, method: event.target.value }),
         }, ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'].map(method => h('option', { key: method, value: method }, method)))),
-        textField('url', '地址（相对测试环境 baseUrl，或完整 http(s)）', '/api/points/available'),
-        textField('expectStatus', '期望状态码', '200'),
-        textField('expectContains', '响应里应包含什么（可留空）', '\"availablePoints\"'),
+        textField('url', 'URL (relative to the test environment baseUrl, or full http(s))', '/api/points/available'),
+        textField('expectStatus', 'Expected status code', '200'),
+        textField('expectContains', 'What the response should contain (optional)', '\"availablePoints\"'),
       )
     } else if (caseEdit.kind === 'shell') {
       fields = h(React.Fragment, null,
-        line('shell 命令', h(TextAreaField, {
+        line('Shell command', h(TextAreaField, {
           rows: 3, value: caseEdit.command ?? '',
           onChange: event => setCaseEdit({ ...caseEdit, command: event.target.value }),
         })),
-        textField('expectContains', '期望输出里包含什么（可留空）', 'ok'),
+        textField('expectContains', 'What the output should contain (optional)', 'ok'),
       )
     } else if (caseEdit.kind === 'db') {
       fields = h(React.Fragment, null,
-        textField('file', 'SQLite 库文件路径', 'server/data.sqlite'),
-        line('SQL 语句', h(TextAreaField, {
+        textField('file', 'SQLite database file path', 'server/data.sqlite'),
+        line('SQL statement', h(TextAreaField, {
           rows: 3, value: caseEdit.sql ?? '',
           onChange: event => setCaseEdit({ ...caseEdit, sql: event.target.value }),
         })),
-        textField('expectColumn', '断言首行的哪一列（可留空）', 'count'),
-        textField('expectValue', '这一列的期望值（可留空）', '1'),
+        textField('expectColumn', 'Which column of the first row to assert (optional)', 'count'),
+        textField('expectValue', 'Expected value of this column (optional)', '1'),
       )
     } else {
       fields = h(React.Fragment, null,
-        textField('url', '页面地址（相对 baseUrl 或完整 http(s)）', '/'),
-        textField('expectText', '页面上应该出现的文字（可留空）', '订单管理'),
-        textField('expectSelector', '应该存在的元素选择器（可留空）', '#root'),
+        textField('url', 'Page URL (relative to baseUrl or full http(s))', '/'),
+        textField('expectText', 'Text that should appear on the page (optional)', 'Order management'),
+        textField('expectSelector', 'Selector of an element that should exist (optional)', '#root'),
       )
     }
     return h('div', { className: 'flex min-w-0 flex-col gap-3 rounded-xl border border-separator-border bg-background-secondary-default p-3', 'data-case-edit': '' },
       h('div', { className: 'flex items-center justify-between gap-2' },
-        h('div', { className: C5 }, '编辑用例：' + caseEdit.title),
-        h(Button, { variant: 'ghost', size: 'sm', onClick: () => setCaseEdit(null) }, '取消'),
+        h('div', { className: C5 }, 'Edit test case: ' + caseEdit.title),
+        h(Button, { variant: 'ghost', size: 'sm', onClick: () => setCaseEdit(null) }, 'Cancel'),
       ),
       fields,
       h('div', { className: 'flex justify-end' },
-        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void saveCaseEdit() }, busy ? '保存中…' : '保存定义'),
+        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void saveCaseEdit() }, busy ? 'Saving…' : 'Save definition'),
       ),
     )
   }
@@ -1302,16 +1302,16 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     const gapSet = new Set(testPlanGaps.map(gap => gap.tier))
     return h('details', { className: PANEL, 'data-test-plan': '' },
       h('summary', { className: 'flex cursor-pointer list-none flex-wrap items-center gap-2 border-b border-separator-border px-4 py-3 [&::-webkit-details-marker]:hidden', 'data-test-plan-summary': '' },
-        h('span', { className: C5 }, '三层测试'),
+        h('span', { className: C5 }, 'Three-tier testing'),
         required.map(row => h(ChipField, {
           key: row.tier,
           variant: row.applicable === false ? 'neutral' : (row.fail > 0 ? 'rose' : (row.executable === 0 ? 'yellow' : 'lime')),
-          title: `${CASE_TIER_FULL[row.tier]}：通过 ${row.pass}/${row.total}，可执行 ${row.executable}`,
+          title: `${CASE_TIER_FULL[row.tier]}: ${row.pass}/${row.total} passed, ${row.executable} executable`,
         }, `${CASE_TIER_LABEL[row.tier]} ${row.pass}/${row.total}`)),
         testPlanGaps.length === 0
-          ? h(ChipField, { variant: 'lime', 'data-test-gap': '0' }, '三条线齐全')
-          : h(ChipField, { variant: 'yellow', 'data-test-gap': testPlanGaps.map(gap => gap.tier).join(',') }, `缺 ${testPlanGaps.map(gap => CASE_TIER_LABEL[gap.tier] ?? gap.tier).join('/')}`),
-        h('span', { className: 'ml-auto text-caption-1-regular text-text-tertiary' }, '展开明细'),
+          ? h(ChipField, { variant: 'lime', 'data-test-gap': '0' }, 'All three tiers covered')
+          : h(ChipField, { variant: 'yellow', 'data-test-gap': testPlanGaps.map(gap => gap.tier).join(',') }, `Missing ${testPlanGaps.map(gap => CASE_TIER_LABEL[gap.tier] ?? gap.tier).join('/')}`),
+        h('span', { className: 'ml-auto text-caption-1-regular text-text-tertiary' }, 'Show details'),
       ),
       h('div', { className: 'flex min-w-0 flex-col gap-2 p-4' },
       required.map(row => h('div', {
@@ -1323,48 +1323,48 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
         h('div', { className: 'w-[88px] shrink-0 text-body-2-semibold text-text-primary' }, CASE_TIER_FULL[row.tier]),
         h('div', { className: GROW },
           h('div', { className: ROW, style: { gap: 8 } },
-            h('span', { className: 'tabular-nums text-caption-1-regular text-text-secondary' }, `通过 ${row.pass}/${row.total}`),
-            h('span', { className: HINT }, `可执行 ${row.executable}`),
-            row.fail > 0 ? h(ChipField, { variant: 'rose' }, `不通过 ${row.fail}`) : null,
-            row.total - row.executable > 0 ? h(ChipField, { variant: 'yellow' }, `${row.total - row.executable} 条跑不了`) : null,
+            h('span', { className: 'tabular-nums text-caption-1-regular text-text-secondary' }, `${row.pass}/${row.total} passed`),
+            h('span', { className: HINT }, `${row.executable} executable`),
+            row.fail > 0 ? h(ChipField, { variant: 'rose' }, `${row.fail} failed`) : null,
+            row.total - row.executable > 0 ? h(ChipField, { variant: 'yellow' }, `${row.total - row.executable} cannot run`) : null,
             row.applicable === false
-              ? h(ChipField, { variant: 'neutral', title: row.reason }, '不适用')
-              : (gapSet.has(row.tier) ? h(ChipField, { variant: 'yellow' }, '缺') : h(ChipField, { variant: 'lime' }, '已覆盖')),
+              ? h(ChipField, { variant: 'neutral', title: row.reason }, 'Not applicable')
+              : (gapSet.has(row.tier) ? h(ChipField, { variant: 'yellow' }, 'Missing') : h(ChipField, { variant: 'lime' }, 'Covered')),
           ),
-          row.applicable === false && row.reason !== '' ? h('div', { className: ART_REF }, `理由：${row.reason}`) : null,
+          row.applicable === false && row.reason !== '' ? h('div', { className: ART_REF }, `Reason: ${row.reason}`) : null,
           row.total === 0
-            ? h('div', { className: 'mt-1 text-caption-1-regular text-text-tertiary' }, '这一层还没有用例')
+            ? h('div', { className: 'mt-1 text-caption-1-regular text-text-tertiary' }, 'No test cases in this tier yet')
             : h('div', { className: 'mt-1' },
               h(ProgressTrack, { percentage: Math.round(row.pass / row.total * 100), size: 'sm' }),
             ),
         ),
         row.applicable === false
-          ? h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: '恢复为适用：这一层要补用例并跑通', onClick: () => void setTierApplicable(row.tier, true) }, '恢复适用')
+          ? h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: 'Restore as applicable: this tier needs test cases that pass', onClick: () => void setTierApplicable(row.tier, true) }, 'Mark applicable')
           : h(Button, {
             variant: 'ghost', size: 'sm',
             disabled: busy || caseRun.busy || (row.executable ?? 0) === 0,
-            title: (row.executable ?? 0) === 0 ? '这一层还没有可执行用例：先补用例，或标「本层不适用」写明理由' : '只跑这一层里能跑的用例',
+            title: (row.executable ?? 0) === 0 ? 'This tier has no executable test cases yet: add some, or mark "Not applicable to this tier" and give a reason' : 'Runs only the executable test cases in this tier',
             'data-tier-action': 'run',
             onClick: () => void runTier(row.tier),
-          }, [uiIcon(h, 'run'), ' 跑这层']),
+          }, [uiIcon(h, 'run'), ' Run this tier']),
         row.applicable === false
           ? null
           : h('button', {
             type: 'button',
             className: 'shrink-0 rounded px-1 text-caption-1-regular text-text-tertiary underline-offset-2 hover:text-text-secondary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus-ring disabled:cursor-default disabled:opacity-50',
             disabled: busy,
-            title: '这一层确实验不了：写明理由，门禁认它',
+            title: 'This tier really cannot be verified: give a reason and the gate will accept it',
             'data-tier-action': 'exclude',
             onClick: () => void setTierApplicable(row.tier, false),
-          }, '本层不适用'),
+          }, 'Not applicable to this tier'),
       )),
       testRuns.length === 0 ? null : (() => {
         const latest = testRuns[testRuns.length - 1]
         return h('div', { className: ROW, style: { gap: 10, marginTop: 2 }, 'data-test-runs': '' },
-          h('span', { className: HINT }, '最近执行'),
-          h('span', { className: HINT, title: latest.by ? `执行人：${latest.by}` : '' },
-            `${fmtTime(latest.at)} · ${latest.passed ?? 0}/${latest.total ?? 0} 通过${(latest.failed ?? 0) > 0 ? ` · ${latest.failed} 失败` : ''}`),
-          testRuns.length > 1 ? h('span', { className: HINT }, `共 ${testRuns.length} 次`) : null,
+          h('span', { className: HINT }, 'Latest run'),
+          h('span', { className: HINT, title: latest.by ? `Run by: ${latest.by}` : '' },
+            `${fmtTime(latest.at)} · ${latest.passed ?? 0}/${latest.total ?? 0} passed${(latest.failed ?? 0) > 0 ? ` · ${latest.failed} failed` : ''}`),
+          testRuns.length > 1 ? h('span', { className: HINT }, `${testRuns.length} runs in total`) : null,
         )
       })(),
       ),
@@ -1407,17 +1407,17 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   /* 执行记录页的六个区块：抽成具名函数后，顺序在调用处一眼可见（以前是 470 行内联 JSX）。 */
   const renderCodingSection = () => (
       h(Section, { pane: 'coding', current: pane, id: 'coding' },
-        h(SectionHead, null, 'AI Coding 执行记录',
-          h('span', { className: HINT }, coding === null ? '改代码要留记录：谁、什么模型、改了什么' : '研发 agent 登记，人也可以补录或评审')),
+        h(SectionHead, null, 'AI Coding run record',
+          h('span', { className: HINT }, coding === null ? 'Code changes need a record: who, which model, what changed' : 'Registered by the developer agent; people can add or review too')),
         h('div', { className: SECTION_BODY },
           coding === null
-            ? h(EmptyState, { title: '还没有执行记录。', hint: '让研发 agent 登记，或点下面的「手动补录执行记录」自己填：agent / 模型 / 分支 / 单测数' })
+            ? h(EmptyState, { title: 'No run record yet.', hint: 'Ask the developer agent to register one, or click "Add run record manually" below and fill in agent / model / branch / unit test count' })
             : h('div', { className: PANEL },
               h('div', { className: PANEL_HEAD },
                 /* 语义上色：通过=绿、要求修改=红、待评审=黄。以前恒为 gray，只能靠读字分辨。 */
                 h(ChipField, { variant: REVIEW_CHIP_VARIANT[coding.review.status] ?? 'gray', 'data-review': coding.review.status }, CODING_REVIEW_LABEL[coding.review.status] ?? coding.review.status),
                h('div', { className: GROW },
-                  h('div', { className: PANEL_LINE }, [coding.agent || '未登记 agent', coding.model, coding.branch].filter(Boolean).join(' · ')),
+                  h('div', { className: PANEL_LINE }, [coding.agent || 'Agent not registered', coding.model, coding.branch].filter(Boolean).join(' · ')),
                   /* 先归一成字符串再判断：字段缺失（老记录 / 半截记录 / 夹具）时不能拿 undefined 去读 .length，
                      否则整个面板会渲染失败（facts-probe 2026-11-29 的红就是这个）。 */
                   (() => { const context = String(coding.context ?? '')
@@ -1431,48 +1431,48 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                   const total = Number(unit.total) || 0
                   const passed = Number(unit.passed) || 0
                   const failed = Math.max(0, total - passed)
-                  if (total === 0) return h(ChipField, { variant: 'gray', title: '这次执行没有自报单测' }, '无单测')
+                  if (total === 0) return h(ChipField, { variant: 'gray', title: 'This run did not self-report unit tests' }, 'No unit tests')
                   return h(ChipField, {
                     variant: failed > 0 ? 'rose' : 'lime',
-                    title: '这次执行自报的单测结果（不是平台跑的）',
-                  }, `单测 ${passed}/${total}${failed > 0 ? ` · 失败 ${failed}` : ''}`)
+                    title: 'Unit test result self-reported by this run (not run by the platform)',
+                  }, `Unit tests ${passed}/${total}${failed > 0 ? ` · ${failed} failed` : ''}`)
                 })(),
                 worktree === null
-                  ? tipOf('这张卡还没有 worktree：先去「执行记录 → 工作树」建一个，或让研发登记分支',
-                    h(Button, { variant: 'ghost', size: 'sm', disabled: true }, '核对代码事实'))
+                  ? tipOf('This card has no worktree yet: create one under "Run records → Worktree", or ask the developer to register a branch',
+                    h(Button, { variant: 'ghost', size: 'sm', disabled: true }, 'Verify code facts'))
                   : tipOf(
-                  '拿 worktree 里的 git 记录，比执行记录里自报的提交 / 文件 / 分支',
+                  'Compare the git records in the worktree with the commits / files / branch self-reported in the run record',
                   h(Button, {
                     variant: 'ghost', size: 'sm', disabled: busy || verify.busy,
                     onClick: () => void verifyCoding(),
-                  }, verify.busy ? '核对中…' : (verify.line === '' ? '核对代码事实' : '再核对一次')),
+                  }, verify.busy ? 'Verifying…' : (verify.line === '' ? 'Verify code facts' : 'Verify again')),
                 ),
                 /* 没关联 MR 时直接 disabled：以前点下去才报错，等于让人白点一次。 */
                 h(Button, {
                   variant: 'ghost', size: 'sm',
                   disabled: busy || !(Number(task.gitlabMR?.iid) > 0),
                   title: Number(task.gitlabMR?.iid) > 0
-                    ? '拉 MR 的改动、逐条提交、流水线与 CI 单测结果，和自报的文件数/提交数/单测数比一遍'
-                    : '这张卡还没关联 MR（在「计划」或执行记录里填 MR 号），没东西可核对',
+                    ? 'Fetch the MR changes, each commit, the pipeline and CI unit-test results, and compare them with the self-reported file / commit / unit-test counts'
+                    : 'This card is not linked to an MR yet (enter the MR number under "Plan" or in the run record); nothing to verify',
                   onClick: () => void verifyGitlab(),
-                }, '从 GitLab 核对'),
+                }, 'Verify from GitLab'),
               /* 结论行（独占一行，不参与头部宽度竞争）。四态：未同步 / 不适用 / 还差 N 项 / 已通过。
                  以前 mergeGate===null 时 blockers 兜成空数组 → 直接写「已通过」，而这卡的门禁从未算过。 */
               (() => {
                 const gate = task.mergeGate
-                const who = coding.review.by === '' ? '未记评审人' : coding.review.by
+                const who = coding.review.by === '' ? 'Reviewer not recorded' : coding.review.by
                 const when = coding.review.at > 0 ? fmtTime(coding.review.at) : '—'
                 const blockers = Array.isArray(gate?.blockers) ? gate.blockers : []
                 const hasMr = Number(task.gitlabMR?.iid ?? 0) > 0
                 let gateText = hasMr
-                  ? '合并门禁：未同步（去下面「合并门禁」同步一次）'
-                  : '合并门禁：还没关联 MR（填了 MR 号再同步）'
+                  ? 'Merge gate: not synced (sync it once under "Merge gate" below)'
+                  : 'Merge gate: no MR linked yet (enter the MR number, then sync)'
                 if (gate !== null && gate !== undefined) {
-                  if (gate.applicable === false) gateText = '合并门禁：不适用（这张卡没有代码改动）'
-                  else if (blockers.length > 0) gateText = `合并门禁：还差 ${blockers.length} 项：${blockers.slice(0, 2).join('；')}${blockers.length > 2 ? ' 等' : ''}`
-                  else if (gate.state === 'success') gateText = '合并门禁：已通过'
-                  else if (gate.state === 'failed') gateText = '合并门禁：未通过（见下方门禁块）'
-                  else gateText = '合并门禁：待检查'
+                  if (gate.applicable === false) gateText = 'Merge gate: not applicable (this card has no code changes)'
+                  else if (blockers.length > 0) gateText = `Merge gate: ${blockers.length} item(s) remaining: ${blockers.slice(0, 2).join('; ')}${blockers.length > 2 ? ' and more' : ''}`
+                  else if (gate.state === 'success') gateText = 'Merge gate: passed'
+                  else if (gate.state === 'failed') gateText = 'Merge gate: failed (see the gate section below)'
+                  else gateText = 'Merge gate: pending check'
                 }
                 return h('div', { className: HINT, 'data-review-conclusion': coding.review.status, 'data-gate-state': gate === null || gate === undefined ? 'unsynced' : (gate.applicable === false ? 'n/a' : gate.state) },
                   `${who} · ${when} · ${gateText}`)
@@ -1482,60 +1482,60 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
               (() => {
                 const done = coding.review.status
                 return h('div', { className: C1, 'data-review-actions': '' },
-                  h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void reviewCoding('approved') }, busy ? '提交中…' : '评审通过'),
-                  h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => void reviewCoding('changes_requested') }, '要求修改'),
-                  h(Button, { variant: 'ghost', size: 'sm', 'data-review-note-toggle': '', onClick: () => setNoteOpen(!noteOpen) }, noteOpen ? '收起意见' : '写意见'),
-                  noteOpen ? null : h('span', { className: HINT }, `${done === 'approved' ? '已通过' : done === 'changes_requested' ? '已要求修改' : '待评审'}；意见可写可不写`),
+                  h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void reviewCoding('approved') }, busy ? 'Submitting…' : 'Approve review'),
+                  h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => void reviewCoding('changes_requested') }, 'Request changes'),
+                  h(Button, { variant: 'ghost', size: 'sm', 'data-review-note-toggle': '', onClick: () => setNoteOpen(!noteOpen) }, noteOpen ? 'Hide comment' : 'Write comment'),
+                  noteOpen ? null : h('span', { className: HINT }, `${done === 'approved' ? 'Approved' : done === 'changes_requested' ? 'Changes requested' : 'Pending review'}; a comment is optional`),
                 )
               })(),
               noteOpen ? h('div', { className: C1 },
-                h(TextField, { size: 'small', style: { flex: 1 }, value: reviewNote, placeholder: '评审意见（可选，写清文件/行为什么/怎么改）', onChange: event => setReviewNote(event.target.value) }),
+                h(TextField, { size: 'small', style: { flex: 1 }, value: reviewNote, placeholder: 'Review comment (optional; say which file / line, why and how to change)', onChange: event => setReviewNote(event.target.value) }),
               ) : null,
               ),
               verify.line === ''
                 ? (coding.verified === null || coding.verified === undefined
                   ? null
                   : h('div', { className: HINT, 'data-verify': coding.verified.ok ? 'ok' : 'bad', style: { marginTop: 8 } },
-                    `${coding.verified.ok ? '' : '注意 · '}上次核对 ${fmtTime(coding.verified.at)}：分支 ${coding.verified.branch} · 提交 ${coding.verified.commitCount.actual} 个 · 改动 ${coding.verified.fileCount.actual} 个文件` +
-                    `${coding.verified.missingCommits.length + coding.verified.missingFiles.length === 0 ? '' : ` · ${coding.verified.missingCommits.length + coding.verified.missingFiles.length} 项对不上`}`))
+                    `${coding.verified.ok ? '' : 'Note · '}Last verified ${fmtTime(coding.verified.at)}: branch ${coding.verified.branch} · ${coding.verified.commitCount.actual} commit(s) · ${coding.verified.fileCount.actual} file(s) changed` +
+                    `${coding.verified.missingCommits.length + coding.verified.missingFiles.length === 0 ? '' : ` · ${coding.verified.missingCommits.length + coding.verified.missingFiles.length} mismatch(es)`}`))
                 : h('div', { className: HINT, 'data-verify': verify.ok === true ? 'ok' : 'bad', style: { marginTop: 8 } },
-                  `${verify.ok === true ? '' : '注意 · '}${verify.line}`),
+                  `${verify.ok === true ? '' : 'Note · '}${verify.line}`),
                               coding.gitlab === null || coding.gitlab === undefined
                 ? null
                 : h('div', null,
                   h('div', { className: HINT, 'data-gitlab-facts': coding.gitlab.state },
-                    '上次 GitLab 核对 ' + fmtTime(coding.gitlab.at) + '：文件 ' + coding.gitlab.files.declared + '→' + coding.gitlab.files.actual +
-                    ' · 提交 ' + coding.gitlab.commits.declared + '→' + coding.gitlab.commits.actual +
-                    (coding.gitlab.pipeline === null ? '' : ' · 流水线 ' + coding.gitlab.pipeline) +
+                    'Last GitLab check ' + fmtTime(coding.gitlab.at) + ': files ' + coding.gitlab.files.declared + '→' + coding.gitlab.files.actual +
+                    ' · commits ' + coding.gitlab.commits.declared + '→' + coding.gitlab.commits.actual +
+                    (coding.gitlab.pipeline === null ? '' : ' · pipeline ' + coding.gitlab.pipeline) +
                     (coding.gitlab.ci === null || coding.gitlab.ci === undefined
                       ? ''
                       : coding.gitlab.ci.source === 'test_report'
-                        ? ' · CI 单测 ' + coding.gitlab.ci.passed + '/' + coding.gitlab.ci.total + (coding.gitlab.ci.failed > 0 ? `（失败 ${coding.gitlab.ci.failed}）` : '')
-                        : ' · CI 任务 ' + coding.gitlab.ci.passed + '/' + coding.gitlab.ci.total + ' 成功' + (coding.gitlab.ci.failed > 0 ? `（失败 ${coding.gitlab.ci.failed}）` : '')) +
-                    ((coding.gitlab.mismatches ?? []).length === 0 ? ' · 一致' : ' · ' + coding.gitlab.mismatches.join('；'))),
+                        ? ' · CI unit tests ' + coding.gitlab.ci.passed + '/' + coding.gitlab.ci.total + (coding.gitlab.ci.failed > 0 ? ` (${coding.gitlab.ci.failed} failed)` : '')
+                        : ' · CI jobs ' + coding.gitlab.ci.passed + '/' + coding.gitlab.ci.total + ' succeeded' + (coding.gitlab.ci.failed > 0 ? ` (${coding.gitlab.ci.failed} failed)` : '')) +
+                    ((coding.gitlab.mismatches ?? []).length === 0 ? ' · consistent' : ' · ' + coding.gitlab.mismatches.join('; '))),
                   (coding.gitlab.commitList ?? []).length === 0 ? null : h('details', { 'data-gitlab-commits': '' },
-                    h('summary', { className: 'cursor-pointer text-caption-1-regular text-text-secondary' }, `MR 里 ${coding.gitlab.commitList.length} 次提交`),
+                    h('summary', { className: 'cursor-pointer text-caption-1-regular text-text-secondary' }, `${coding.gitlab.commitList.length} commit(s) in the MR`),
                     h('div', { className: 'mt-1 flex max-h-56 min-w-0 flex-col gap-1 overflow-auto pr-1' },
                       coding.gitlab.commitList.slice(0, 20).map(item => h('div', { key: 'gl-' + item.id, className: LIST_LINE },
                         h('code', { className: CODE_CHIP }, String(item.sha ?? '').slice(0, 8)),
-                        h('span', { className: GROW }, item.title || '(无提交说明)'),
+                        h('span', { className: GROW }, item.title || '(no commit message)'),
                         h('span', { className: HINT }, item.author || 'GitLab'),
                       )),
-                      coding.gitlab.commitList.length > 20 ? h('div', { className: HINT }, `MR 里还有 ${coding.gitlab.commitList.length - 20} 次提交`) : null,
+                      coding.gitlab.commitList.length > 20 ? h('div', { className: HINT }, `${coding.gitlab.commitList.length - 20} more commit(s) in the MR`) : null,
                     )),
                   (coding.gitlab.missingCommits ?? []).length === 0 ? null : h('div', { className: HINT, 'data-warn': '1' },
-                    '这些自报提交在 MR 里找不到：' + coding.gitlab.missingCommits.map(sha => String(sha).slice(0, 8)).join('、')),
+                    'These self-reported commits were not found in the MR: ' + coding.gitlab.missingCommits.map(sha => String(sha).slice(0, 8)).join(', ')),
                 ),
               /* 提交明细默认折叠：有数据时能再叠 400px 上下，而「几次提交」在统计行里已经有了。 */
               (coding.commits ?? []).length === 0 ? null : h('details', { 'data-coding-commits': '' },
-                h('summary', { className: 'cursor-pointer text-caption-1-regular text-text-secondary' }, `提交 ${coding.commits.length} 次`),
+                h('summary', { className: 'cursor-pointer text-caption-1-regular text-text-secondary' }, `${coding.commits.length} commit(s)`),
                 h('div', { className: 'mt-1 flex max-h-56 min-w-0 flex-col gap-1 overflow-auto pr-1' },
                   coding.commits.slice(0, 20).map(item => h('div', { key: item.id, className: LIST_LINE },
                     h('code', { className: CODE_CHIP }, item.sha.slice(0, 8)),
-                    h('span', { className: GROW }, item.message || '(无提交说明)'),
-                    h('span', { className: HINT }, `${item.files} 文件`),
+                    h('span', { className: GROW }, item.message || '(no commit message)'),
+                    h('span', { className: HINT }, `${item.files} file(s)`),
                   )),
-                  coding.commits.length > 20 ? h('div', { className: HINT }, `还有 ${coding.commits.length - 20} 次提交`) : null,
+                  coding.commits.length > 20 ? h('div', { className: HINT }, `${coding.commits.length - 20} more commit(s)`) : null,
                 )),
               /* 12 个文件以前铺成 4 行 chip（占全块 30% 高度），且「12 个文件 · +1563 −2」这个结论在界面上根本不存在。
                  现在：一行统计（增/删带色）+ 按改动量 Top3 + 展开全部（限高内滚）。 */
@@ -1555,14 +1555,14 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                 )
                 return h('div', { className: C4, 'data-coding-files': '' },
                   h('div', { className: 'flex min-w-0 flex-wrap items-baseline gap-2 text-caption-1-regular' },
-                    h('span', { className: 'text-text-secondary' }, `${files.length} 个文件`),
+                    h('span', { className: 'text-text-secondary' }, `${files.length} file(s)`),
                     totals.add > 0 ? h('span', { className: 'tabular-nums text-state-success-text' }, `+${totals.add}`) : null,
                     totals.del > 0 ? h('span', { className: 'tabular-nums text-text-error-primary' }, `−${totals.del}`) : null,
                   ),
                   h('div', { className: 'flex min-w-0 flex-col gap-0.5' }, top.map(rowOf)),
                   files.length > top.length
                     ? h('details', { 'data-coding-files-rest': '' },
-                      h('summary', { className: 'cursor-pointer text-caption-1-regular text-text-secondary' }, `展开其余 ${files.length - top.length} 个`),
+                      h('summary', { className: 'cursor-pointer text-caption-1-regular text-text-secondary' }, `Show the other ${files.length - top.length}`),
                       h('div', { className: 'mt-1 flex max-h-56 min-w-0 flex-col gap-0.5 overflow-auto pr-1' }, byWeight.slice(3).map(rowOf)))
                     : null,
                 )
@@ -1571,48 +1571,48 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                 ? null
                 : h('div', { className: NOTE_BOX + ' text-text-primary', 'data-review-note': coding.review.status },
                   h('div', { className: 'text-caption-1-medium text-text-secondary' },
-                    `评审意见${coding.review.by === '' ? '' : ` · ${coding.review.by}${coding.review.at > 0 ? ` · ${fmtTime(coding.review.at)}` : ''}`}`),
+                    `Review comment${coding.review.by === '' ? '' : ` · ${coding.review.by}${coding.review.at > 0 ? ` · ${fmtTime(coding.review.at)}` : ''}`}`),
                   String(coding.review.note ?? '') === ''
-                    ? h('div', null, '（没有填写意见）')
+                    ? h('div', null, '(no comment given)')
                     : h('details', { 'data-review-note-full': '' },
                       h('summary', { className: 'cursor-pointer break-words' }, String(coding.review.note).length > 90 ? String(coding.review.note).slice(0, 90) + '…' : String(coding.review.note)),
                       h('div', { className: 'mt-1 whitespace-pre-wrap break-words' }, String(coding.review.note)))),
             ),
           codingDraft === null
             ? h('div', { className: ROW },
-              h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: openCoding }, coding === null ? '手动补录执行记录' : '编辑执行记录'))
+              h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: openCoding }, coding === null ? 'Add run record manually' : 'Edit run record'))
             : h('div', null,
               h('div', { className: ROW },
                 h('div', { className: FIELD, style: { flex: 1 } },
-                  tipLabel('Coding Agent', '这次改代码的 agent 名字，只作记录，不影响派单'),
-                  h(TextField, { value: codingDraft.agent, placeholder: 'claude-code / codex / 自研', onChange: e => setCodingDraft({ ...codingDraft, agent: e.target.value }) }),
+                  tipLabel('Coding Agent', 'Name of the agent that changed the code; for the record only, does not affect dispatch'),
+                  h(TextField, { value: codingDraft.agent, placeholder: 'claude-code / codex / in-house', onChange: e => setCodingDraft({ ...codingDraft, agent: e.target.value }) }),
                 ),
                 h('div', { className: FIELD, style: { flex: 1 } },
-                  h('div', { className: LABEL }, '模型'),
+                  h('div', { className: LABEL }, 'Model'),
                   h(TextField, { value: codingDraft.model, placeholder: 'deepseek-v4.1-flash', onChange: e => setCodingDraft({ ...codingDraft, model: e.target.value }) }),
                 ),
                 h('div', { className: FIELD, style: { flex: 1 } },
-                  h('div', { className: LABEL }, '分支'),
+                  h('div', { className: LABEL }, 'Branch'),
                   h(TextField, { value: codingDraft.branch, placeholder: 'feature/xxx', onChange: e => setCodingDraft({ ...codingDraft, branch: e.target.value }) }),
                 ),
               ),
               h('div', { className: ROW },
                 h('div', { className: FIELD, style: { flex: '0 0 110px' } },
-                  tipLabel('单测总数', '这次执行报的单测总数，可以 agent 写回，也可以手填'),
+                  tipLabel('Total unit tests', 'Total unit tests reported by this run; the agent can write it back, or enter it manually'),
                   h(TextField, { value: codingDraft.total, onChange: e => setCodingDraft({ ...codingDraft, total: e.target.value }) }),
                 ),
                 h('div', { className: FIELD, style: { flex: '0 0 110px' } },
-                  tipLabel('通过数', '通过的条数；少于总数时卡片过不了准出'),
+                  tipLabel('Passed', 'Number passed; the card cannot pass the exit gate if it is less than the total'),
                   h(TextField, { value: codingDraft.passed, onChange: e => setCodingDraft({ ...codingDraft, passed: e.target.value }) }),
                 ),
                 h('div', { className: FIELD, style: { flex: 1 } },
-                  h('div', { className: LABEL }, '这次依据的上下文'),
-                  h(TextField, { value: codingDraft.context, placeholder: '例如 PRD v1.2 + 架构方案 v1', onChange: e => setCodingDraft({ ...codingDraft, context: e.target.value }) }),
+                  h('div', { className: LABEL }, 'Context used this time'),
+                  h(TextField, { value: codingDraft.context, placeholder: 'e.g. PRD v1.2 + architecture plan v1', onChange: e => setCodingDraft({ ...codingDraft, context: e.target.value }) }),
                 ),
               ),
               h('div', { className: ROW },
-                h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void saveCoding() }, '保存执行记录'),
-                h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => setCodingDraft(null) }, '取消'),
+                h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void saveCoding() }, 'Save run record'),
+                h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => setCodingDraft(null) }, 'Cancel'),
               ),
             ),
         ),
@@ -1622,44 +1622,44 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   /* 执行记录页的六个区块：抽成具名函数后，顺序在调用处一眼可见（以前是 470 行内联 JSX）。 */
   const renderDiffSection = () => (
       h(Section, { pane: 'coding', current: pane, id: 'diff' },
-        h(SectionHead, null, '代码改动（git diff）',
-          h('span', { className: HINT }, '直接读仓库里的真实改动：卡的分支对比基线。左边文件树按目录分组，标了新增/修改/删除与行数')),
+        h(SectionHead, null, 'Code changes (git diff)',
+          h('span', { className: HINT }, 'Reads the real changes straight from the repo: the card branch compared with the baseline. The file tree on the left is grouped by directory and shows added / modified / deleted and line counts')),
         h('div', { className: SECTION_BODY, 'data-drawer-diff': '' },
           (() => {
-            if (diffBusy) return h('div', { className: HINT, 'data-diff-loading': '' }, '读取中…')
+            if (diffBusy) return h('div', { className: HINT, 'data-diff-loading': '' }, 'Loading…')
             if (diffError !== null) {
               return h('div', { className: ROW, style: { gap: 8, alignItems: 'center' } },
-                h('div', { className: ERR_TEXT }, `读不到代码改动：${diffError}`),
-                h(Button, { variant: 'ghost', size: 'sm', onClick: () => void loadDiff() }, '再试一次'))
+                h('div', { className: ERR_TEXT }, `Cannot read code changes: ${diffError}`),
+                h(Button, { variant: 'ghost', size: 'sm', onClick: () => void loadDiff() }, 'Try again'))
             }
             if (diffView === null) {
               return h('div', { className: ROW, style: { gap: 8, alignItems: 'center' } },
-                h(Button, { variant: 'secondary', size: 'sm', onClick: () => void loadDiff() }, '读取代码改动'),
-                h('span', { className: HINT }, '从卡的 worktree（或项目代码目录）读分支相对基线的改动'))
+                h(Button, { variant: 'secondary', size: 'sm', onClick: () => void loadDiff() }, 'Load code changes'),
+                h('span', { className: HINT }, 'Reads the branch changes relative to the baseline from the card worktree (or the project code directory)'))
             }
             /* 读不到 git 事实时别只留一句提示：研发自报的改动文件也要能看到。
                真机上就有这种卡（没有 worktree、项目也没配仓库，coding.files 却有 12 个文件）。 */
             if (String(diffView.skipped ?? '') !== '') {
               const reported = Array.isArray(coding?.files) ? coding.files : []
-              const changeLabelOf = item => DIFF_CHANGE_LABEL[item.change] ?? '修改'
+              const changeLabelOf = item => DIFF_CHANGE_LABEL[item.change] ?? 'Modified'
               const changeToneOf = item => DIFF_CHANGE_CLASS[item.change] ?? ''
               return h('div', { className: 'flex min-w-0 flex-col gap-2' },
                 h(EmptyState, { title: diffView.skipped }),
                 reported.length === 0
                   ? null
                   : h('div', { className: 'flex min-w-0 flex-col gap-1 rounded-xl border border-separator-border p-3', 'data-coding-files': String(reported.length) },
-                    h('div', { className: HINT }, `研发自报了 ${reported.length} 个改动文件。这张卡没有可读的 git 事实（没有 worktree，项目也没配代码目录），下面是自报清单，未与 git 核对：`),
+                    h('div', { className: HINT }, `The developer self-reported ${reported.length} changed file(s). This card has no readable git facts (no worktree, and the project has no code directory configured); below is the self-reported list, not verified against git:`),
                     ...reported.slice(0, 40).map(file => h('div', { key: file.path, className: 'flex min-w-0 items-center gap-2', 'data-coding-file': file.path },
                       h('span', { className: 'min-w-0 flex-1 truncate font-mono text-caption-1-regular text-text-primary' }, String(file.path ?? '')),
                       h('span', { className: changeToneOf(file), 'data-change': file.change }, changeLabelOf(file)),
                       h('span', { className: 'shrink-0 text-caption-1-regular text-state-success-text' }, `+${Number(file.additions) || 0}`),
                       h('span', { className: 'shrink-0 text-caption-1-regular text-text-error-primary' }, `−${Number(file.deletions) || 0}`),
                     )),
-                    reported.length > 40 ? h('div', { className: HINT }, `还有 ${reported.length - 40} 个没列出来`) : null,
+                    reported.length > 40 ? h('div', { className: HINT }, `${reported.length - 40} more not listed`) : null,
                   ),
               )
             }
-            if (diffView.ok !== true) return h(EmptyState, { title: '读不到代码改动' })
+            if (diffView.ok !== true) return h(EmptyState, { title: 'Cannot read code changes' })
             const allFiles = Array.isArray(diffView.files) ? diffView.files : []
             const fileQuery = diffQuery.trim().toLowerCase()
             const files = fileQuery === '' ? allFiles : allFiles.filter(item => String(item.path).toLowerCase().includes(fileQuery))
@@ -1668,7 +1668,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
             /* 文件树：目录分组 + 改动标记（新增/修改/删除）+ 行数；点一个文件在下面看它的 patch。 */
             const tree = buildDiffTree(files)
             const selected = files.find(item => item.path === diffPath) ?? files[0] ?? null
-            const changeLabel = item => DIFF_CHANGE_LABEL[item.change] ?? '修改'
+            const changeLabel = item => DIFF_CHANGE_LABEL[item.change] ?? 'Modified'
             const changeClass = item => DIFF_CHANGE_CLASS[item.change] ?? ''
             const renderNode = node => (node.kind === 'dir'
               ? h(TreeViewItem, { key: node.id, id: node.id, label: node.name, textValue: node.path, title: node.path }, node.children.map(renderNode))
@@ -1697,12 +1697,12 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
             }, line === '' ? ' ' : line)
             /* 「全文」：读工作树里的文件本体（只读、200KB 上限），带行号。 */
             const renderFileView = item => {
-              if (fileView === null || fileView.path !== item.path) return h('div', { className: HINT }, '读取文件全文…')
-              if (fileView.busy === true) return h('div', { className: HINT, 'data-diff-fulltext-loading': '' }, '读取中…')
-              if (fileView.error !== null) return h('div', { className: ERR_TEXT }, `读不到全文：${fileView.error}`)
+              if (fileView === null || fileView.path !== item.path) return h('div', { className: HINT }, 'Loading full file…')
+              if (fileView.busy === true) return h('div', { className: HINT, 'data-diff-fulltext-loading': '' }, 'Loading…')
+              if (fileView.error !== null) return h('div', { className: ERR_TEXT }, `Cannot read the full file: ${fileView.error}`)
               const data = fileView.data ?? {}
               if (String(data.skipped ?? '') !== '') return h('div', { className: HINT }, data.skipped)
-              if (data.binary === true) return h('div', { className: HINT }, '二进制文件，不显示全文')
+              if (data.binary === true) return h('div', { className: HINT }, 'Binary file, full text not shown')
               const text = String(data.content ?? '')
               return h('pre', {
                 className: 'max-h-[420px] overflow-auto rounded-md bg-background-secondary-default p-2 text-caption-1-regular',
@@ -1712,26 +1712,26 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                 text.split('\n').map((line, index) => h('div', { key: `f-${index}`, className: 'flex gap-2 text-text-secondary' },
                   h('span', { className: 'shrink-0 select-none tabular-nums text-text-tertiary', style: { minWidth: '3em', textAlign: 'right' } }, String(index + 1)),
                   h('span', { className: 'min-w-0 whitespace-pre-wrap break-words' }, line === '' ? ' ' : line))),
-                data.truncated === true ? h('div', { className: HINT }, '文件太大，只显示前 200 KB') : null)
+                data.truncated === true ? h('div', { className: HINT }, 'File too large, showing only the first 200 KB') : null)
             }
             return h('div', { className: C2 },
               h('div', { className: ROW, style: { gap: 8, alignItems: 'center' } },
-                h(ChipField, { variant: 'gray', 'data-diff-range': '1' }, diffView.rangeLabel || `${diffView.branch || '(无分支)'} ← ${diffView.base}`),
+                h(ChipField, { variant: 'gray', 'data-diff-range': '1' }, diffView.rangeLabel || `${diffView.branch || '(no branch)'} ← ${diffView.base}`),
                 h('span', { className: HINT, 'data-diff-totals': `${totals.files}-${totals.additions}-${totals.deletions}` },
-                  `${totals.files} 个文件 · +${totals.additions} −${totals.deletions}${diffView.truncated === true ? '（已截断）' : ''}`),
+                  `${totals.files} file(s) · +${totals.additions} −${totals.deletions}${diffView.truncated === true ? ' (truncated)' : ''}`),
                 (diffView.commits ?? []).length === 0
                   ? null
                   : h('div', { className: 'w-56 max-w-full', 'data-diff-commit': '' },
                     h(SelectField, {
                       value: diffCommit,
-                      'aria-label': '看哪一次提交',
+                      'aria-label': 'Choose a commit',
                       onChange: event => { setDiffCommit(event.target.value); setDiffQuery(''); void loadDiff(event.target.value) },
                     },
-                      h('option', { value: '' }, '全部改动'),
+                      h('option', { value: '' }, 'All changes'),
                       diffView.commits.map(item => h('option', { key: item.sha, value: item.sha }, `${item.sha} ${String(item.subject).slice(0, 24)}`)))),
                 allFiles.length > 6 || diffQuery !== ''
                   ? h('div', { className: 'w-40 max-w-full', 'data-diff-filter': '' },
-                    h(TextField, { value: diffQuery, placeholder: '筛文件路径…', 'aria-label': '筛文件', onChange: event => {
+                    h(TextField, { value: diffQuery, placeholder: 'Filter by file path…', 'aria-label': 'Filter files', onChange: event => {
                       const value = event.target.value
                       setDiffQuery(value)
                       const query = value.trim().toLowerCase()
@@ -1740,22 +1740,22 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                       setFileView(null)
                     } }))
                   : null,
-                h(Button, { variant: 'ghost', size: 'sm', disabled: diffBusy, onClick: () => void loadDiff() }, '刷新'),
+                h(Button, { variant: 'ghost', size: 'sm', disabled: diffBusy, onClick: () => void loadDiff() }, 'Refresh'),
                 (task.gitlabMR?.url ?? '') === ''
                   ? null
-                  : h('a', { className: LINK, href: String(task.gitlabMR.url).replace(/\/$/, '') + '/diffs', target: '_blank', rel: 'noreferrer' }, '在 GitLab 看 diff')),
-              h('div', { className: HINT }, `仓库：${diffView.dir}`),
+                  : h('a', { className: LINK, href: String(task.gitlabMR.url).replace(/\/$/, '') + '/diffs', target: '_blank', rel: 'noreferrer' }, 'View diff in GitLab')),
+              h('div', { className: HINT }, `Repository: ${diffView.dir}`),
               uncommitted.total > 0
                 ? h('div', { className: 'text-caption-1-regular text-status-yellow-text', 'data-diff-dirty': uncommitted.total },
-                  `还有 ${uncommitted.total} 个文件没提交（+${uncommitted.additions} −${uncommitted.deletions}）：这些改动不在分支上，评审和测试都看不到`)
+                  `${uncommitted.total} file(s) not committed (+${uncommitted.additions} −${uncommitted.deletions}): these changes are not on the branch, so neither review nor testing can see them`)
                 : null,
               files.length === 0
-                ? h('div', { className: HINT }, allFiles.length === 0 ? '这条分支相对基线没有代码改动。' : '没有匹配的文件。')
+                ? h('div', { className: HINT }, allFiles.length === 0 ? 'This branch has no code changes relative to the baseline.' : 'No matching files.')
                 : h('div', { className: 'min-w-0', 'data-diff-tree': '' },
                   h(TreeView, {
                     // 刷新（at 变了）就重建：新出现的目录也要按默认全部展开，避免沿用旧的展开集合。
                     key: `diff-tree-${diffView.at ?? ''}`,
-                    'aria-label': '改动的文件（按目录分组）',
+                    'aria-label': 'Changed files (grouped by directory)',
                     selectionMode: 'single',
                     selectedKeys: diffPath === '' ? [] : [diffPath],
                     defaultExpandedKeys: diffDirIds(tree),
@@ -1772,17 +1772,17 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
               files.length === 0
                 ? null
                 : (selected === null
-                  ? h('div', { className: HINT }, '在文件树里选一个文件，看它的改动内容。')
+                  ? h('div', { className: HINT }, 'Pick a file in the tree to see its changes.')
                   : h('div', { className: C2, 'data-diff-content': selected.path },
                     h('div', { className: C1 },
                       h('span', { className: 'font-mono text-caption-1-regular text-text-primary' }, selected.path),
                       h('span', { className: changeClass(selected), 'data-change': selected.change }, changeLabel(selected)),
                       h('span', { className: 'text-caption-1-regular text-state-success-text' }, `+${selected.additions}`),
                       h('span', { className: C3 }, `−${selected.deletions}`),
-                      selected.binary === true ? h('span', { className: HINT }, '二进制') : null,
-                      selected.truncated === true ? h('span', { className: HINT }, '已截断') : null,
+                      selected.binary === true ? h('span', { className: HINT }, 'Binary') : null,
+                      selected.truncated === true ? h('span', { className: HINT }, 'Truncated') : null,
                       h('span', { className: GROW }),
-                      h(Button, { variant: diffMode === 'diff' ? 'secondary' : 'ghost', size: 'sm', 'data-diff-mode': 'diff', onClick: () => setDiffMode('diff') }, '改动'),
+                      h(Button, { variant: diffMode === 'diff' ? 'secondary' : 'ghost', size: 'sm', 'data-diff-mode': 'diff', onClick: () => setDiffMode('diff') }, 'Changes'),
                       h(Button, {
                         variant: diffMode === 'file' ? 'secondary' : 'ghost',
                         size: 'sm',
@@ -1791,16 +1791,16 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                           setDiffMode('file')
                           if (fileView === null || fileView.path !== selected.path) void loadFile(selected.path)
                         },
-                      }, '全文'),
-                      h(Button, { variant: 'ghost', size: 'sm', 'data-diff-copy': 'path', onClick: () => void copyPlain(selected.path, '路径') }, '复制路径'),
-                      h(Button, { variant: 'ghost', size: 'sm', 'data-diff-copy': 'content', onClick: () => void copyPlain(diffMode === 'file' ? String(fileView?.data?.content ?? '') : selected.patch, diffMode === 'file' ? '全文' : 'diff') }, '复制内容')),
+                      }, 'Full file'),
+                      h(Button, { variant: 'ghost', size: 'sm', 'data-diff-copy': 'path', onClick: () => void copyPlain(selected.path, 'path') }, 'Copy path'),
+                      h(Button, { variant: 'ghost', size: 'sm', 'data-diff-copy': 'content', onClick: () => void copyPlain(diffMode === 'file' ? String(fileView?.data?.content ?? '') : selected.patch, diffMode === 'file' ? 'full file' : 'diff') }, 'Copy content')),
                     diffMode === 'file'
                       ? renderFileView(selected)
                       : (selected.patch === ''
-                        ? h('div', { className: HINT }, '没有可显示的 patch（二进制文件或改动太大）')
+                        ? h('div', { className: HINT }, 'No patch to display (binary file or change too large)')
                         : h('pre', { className: 'max-h-[420px] overflow-auto rounded-md bg-background-secondary-default p-2 text-caption-1-regular', style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: 0 } },
                           String(selected.patch).split('\n').map(renderLine))))),
-              diffView.omitted > 0 ? h('div', { className: HINT }, `还有 ${diffView.omitted} 个文件没展开（改动太多）`) : null,
+              diffView.omitted > 0 ? h('div', { className: HINT }, `${diffView.omitted} more file(s) not expanded (too many changes)`) : null,
             )
           })(),
         ),
@@ -1810,8 +1810,8 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   /* 执行记录页的六个区块：抽成具名函数后，顺序在调用处一眼可见（以前是 470 行内联 JSX）。 */
   const renderMergeGateSection = () => (
       h(Section, { pane: 'coding', current: pane, id: 'merge-gate' },
-        h(SectionHead, null, '合并门禁',
-          h('span', { className: HINT }, '把「能不能合」发成 GitLab 的 studio/merge-gate 提交状态；仓库要求状态检查时必须通过，合并按钮才会放行')),
+        h(SectionHead, null, 'Merge gate',
+          h('span', { className: HINT }, 'Publishes "can this be merged" as the GitLab studio/merge-gate commit status; when the repo requires status checks it must pass before the merge button is enabled')),
         h('div', { className: SECTION_BODY },
           mergeGate === null
             ? null
@@ -1820,10 +1820,10 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                 h(ChipField, {
                   variant: 'gray',
                   'data-review': mergeGate.state === 'success' ? 'approved' : 'changes_requested',
-                }, mergeGate.state === 'success' ? '通过' : '不通过'),
+                }, mergeGate.state === 'success' ? 'Passed' : 'Failed'),
                 h('div', { className: GROW },
                   h('div', { className: PANEL_LINE }, `${mergeGate.name} @ ${String(mergeGate.sha ?? '').slice(0, 8)}`),
-                  h('div', { className: HINT }, `${fmtTime(mergeGate.at)} · ${mergeGate.by || '人'}${mergeGate.error === '' ? '' : ` · ${mergeGate.error}`}`),
+                  h('div', { className: HINT }, `${fmtTime(mergeGate.at)} · ${mergeGate.by || 'User'}${mergeGate.error === '' ? '' : ` · ${mergeGate.error}`}`),
                 ),
                 h('span', { className: HINT }, `MR !${mergeGate.iid}`),
               ),
@@ -1836,16 +1836,16 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
             h(Button, {
               variant: 'ghost', size: 'sm',
               disabled: busy || mergeRun.busy || !(Number(task.gitlabMR?.iid ?? 0) > 0),
-              title: Number(task.gitlabMR?.iid ?? 0) > 0 ? '把「能不能合」算一遍并发成 GitLab 提交状态' : '这张卡还没关联 MR，先填 MR 号',
+              title: Number(task.gitlabMR?.iid ?? 0) > 0 ? 'Evaluate "can this be merged" and publish it as a GitLab commit status' : 'This card is not linked to an MR yet; enter the MR number first',
               onClick: () => void syncMergeGate(),
-            }, mergeRun.busy ? '发布中…' : '同步合并门禁'),
+            }, mergeRun.busy ? 'Publishing…' : 'Sync merge gate'),
             h(Button, {
               variant: 'secondary', size: 'sm',
               disabled: busy || mergeRun.busy || mergeGate === null || mergeGate.state !== 'success',
-              title: '门禁通过后由平台调用 GitLab 的 merge API。GitLab CE 拦不住人工点合并（没有外部状态检查），所以合并走这里才受管辖',
+              title: 'After the gate passes, the platform calls the GitLab merge API. GitLab CE cannot stop a manual merge (it has no external status checks), so merging through here is the governed path',
               onClick: () => void mergeNow(),
-            }, '合并 MR'),
-            h('span', { className: HINT }, '需要卡片关联 MR、且配了 GitLab 项目。'),
+            }, 'Merge MR'),
+            h('span', { className: HINT }, 'Requires the card to be linked to an MR and a GitLab project to be configured.'),
           ),
           mergeRun.line === '' ? null : h('div', { className: HINT, style: { marginTop: 8 } }, mergeRun.line),
         ),
@@ -1855,8 +1855,8 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   /* 执行记录页的六个区块：抽成具名函数后，顺序在调用处一眼可见（以前是 470 行内联 JSX）。 */
   const renderQualitySection = () => (
       h(Section, { pane: 'coding', current: pane, id: 'quality' },
-        h(SectionHead, null, '项目检查',
-          h('span', { className: HINT }, '在这个项目的代码目录（有 worktree 就用它）里跑一条本地质量命令')),
+        h(SectionHead, null, 'Project check',
+          h('span', { className: HINT }, 'Runs a local quality command in this project code directory (using the worktree if there is one)')),
         h('div', { className: SECTION_BODY },
           (() => {
             const project = (state.config?.projects ?? []).find(item => item.id === task.project)
@@ -1864,26 +1864,26 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
             const service = services.find(item => item.id === task.service) ?? (services.length === 1 ? services[0] : undefined)
             const cmd = String(service?.qualityCmd ?? '').trim() || String(project?.qualityCmd ?? '').trim()
             if (cmd === '') {
-              return h(EmptyState, { title: '这个项目还没配检查命令。到「设置 → 平台 → 项目」填一条（如 npm run check）；配了以后，改过代码的卡要跑过它才能收口。' })
+              return h(EmptyState, { title: 'This project has no check command configured. Add one under "Settings → Platform → Projects" (e.g. npm run check); once configured, cards with code changes must pass it before they can close.' })
             }
             return h('div', { className: PANEL },
               h('div', { className: PANEL_HEAD },
                 h(ChipField, {
                   variant: 'gray',
                   'data-review': quality === null ? 'pending' : (quality.ok === true ? 'approved' : 'changes_requested'),
-                }, quality === null ? '没跑过' : (quality.ok === true ? '通过' : '不通过')),
+                }, quality === null ? 'Not run' : (quality.ok === true ? 'Passed' : 'Failed')),
                 h('div', { className: GROW },
                   h('div', { className: PANEL_LINE }, cmd),
                   quality === null
                     ? null
                     : h('div', { className: HINT },
-                      `${fmtTime(quality.at)} · ${quality.by || '人'} · ${(Number(quality.ms) || 0) / 1000}s` +
-                      (quality.exitCode === null ? '' : ` · 退出码 ${quality.exitCode}`) +
-                      (quality.timedOut === true ? ' · 超时' : '') +
+                      `${fmtTime(quality.at)} · ${quality.by || 'User'} · ${(Number(quality.ms) || 0) / 1000}s` +
+                      (quality.exitCode === null ? '' : ` · exit code ${quality.exitCode}`) +
+                      (quality.timedOut === true ? ' · timed out' : '') +
                       (quality.cwd ? ` · ${quality.cwd}` : '')),
                 ),
                 h(Button, { variant: 'ghost', size: 'sm', disabled: busy || qualityRun.busy, onClick: () => void runQuality() },
-                  qualityRun.busy ? '跑检查中…' : (quality === null ? '跑一次' : '再跑一次')),
+                  qualityRun.busy ? 'Running check…' : (quality === null ? 'Run once' : 'Run again')),
               ),
               qualityRun.line === ''
                 ? null
@@ -1904,11 +1904,11 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   /* 执行记录页的六个区块：抽成具名函数后，顺序在调用处一眼可见（以前是 470 行内联 JSX）。 */
   const renderFeedSection = () => (feedCount === 0 ? null : (
       h(Section, { pane: 'coding', current: pane, id: 'feed' },
-        h(SectionHead, null, '执行播报',
-          h('span', { className: HINT }, '派单会话在跑时的机器进度（工具 / 模型 / 回复摘要）。它不再写进讨论区——讨论区只留人和专家的评论')),
+        h(SectionHead, null, 'Run feed',
+          h('span', { className: HINT }, 'Machine progress while the dispatch session runs (tools / model / reply summary). It is no longer written into the discussion; the discussion keeps only comments from people and experts')),
         h('div', { className: SECTION_BODY, 'data-drawer-feed': '' },
           (feedList.length === 0)
-            ? h('div', { className: HINT }, '这张卡还没有播报。派单会话跑起来后，这里会显示最近的机器进度。')
+            ? h('div', { className: HINT }, 'No run feed for this card yet. Once the dispatch session runs, the latest machine progress is shown here.')
             : h('div', { className: 'flex flex-col gap-2' },
               ...feedList.slice().reverse().map((entry, index) => h('div', {
                 key: `${entry.at}-${index}`,
@@ -1920,7 +1920,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                   entry.expert ? h('span', { className: 'min-w-0 truncate' }, entry.expert) : null),
                 h('div', { className: 'whitespace-pre-wrap break-words text-caption-1-regular text-text-primary', style: { maxHeight: 200, overflow: 'auto' } }, String(entry.text ?? '')))),
               feedCount > feedList.length
-                ? h('div', { className: HINT }, `只显示最近 ${feedList.length} 条，共 ${feedCount} 条`)
+                ? h('div', { className: HINT }, `Showing only the latest ${feedList.length} of ${feedCount}`)
                 : null),
         ),
       )
@@ -1930,13 +1930,13 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   /* 执行记录页的六个区块：抽成具名函数后，顺序在调用处一眼可见（以前是 470 行内联 JSX）。 */
   const renderSkillSection = () => (task.status !== 'accept' && task.status !== 'done' ? null : (
       h(Section, { pane: 'coding', current: pane, id: 'skill' },
-        h(SectionHead, null, '技能沉淀',
-          h('span', { className: HINT }, '把这张卡上真实发生过的证据汇总成一条技能草稿（默认停用）')),
+        h(SectionHead, null, 'Skill capture',
+          h('span', { className: HINT }, 'Summarizes the evidence that actually happened on this card into a skill draft (disabled by default)')),
         h('div', { className: SECTION_BODY },
           h('div', { className: ROW, style: { gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
             h(Button, { variant: 'ghost', size: 'sm', disabled: busy || mine.busy, onClick: () => void mineSkill() },
-              mine.busy ? '汇总中…' : '把这张卡沉淀成技能'),
-            h('span', { className: HINT }, '只搬已有的验收锚点、跑过的命令、踩过的坑，不做推断；没有证据的卡不给沉淀。'),
+              mine.busy ? 'Summarizing…' : 'Capture this card as a skill'),
+            h('span', { className: HINT }, 'Only carries over existing acceptance anchors, commands that were run and pitfalls hit; no inference. Cards without evidence cannot be captured.'),
           ),
           mine.line === '' ? null : h('div', { className: HINT, style: { marginTop: 8 } }, mine.line),
         ),
@@ -1958,27 +1958,27 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       ref: drawerRef,
       role: 'dialog',
       'aria-modal': 'true',
-      'aria-label': `卡片详情：${task.title || task.id}`,
+      'aria-label': `Card details: ${task.title || task.id}`,
       tabIndex: -1,
       'data-drawer': '',
     },
       h('div', { className: 'flex shrink-0 items-start gap-2 border-b border-separator-border px-5 pt-4 pb-3' },
         h('div', { className: GROW },
           h('div', { className: 'text-title-1-semibold break-words text-text-primary' }, task.title),
-          h('div', { className: 'mt-1 ' + HINT }, `${task.id} · ${columnLabel}${assignee === '' ? '' : ` · ${assignee}`} · 更新 ${fmtTime(task.updatedAt)}`),
+          h('div', { className: 'mt-1 ' + HINT }, `${task.id} · ${columnLabel}${assignee === '' ? '' : ` · ${assignee}`} · updated ${fmtTime(task.updatedAt)}`),
         ),
-        h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: '定案 + 评审通过才能进开发', onClick: () => setPane('design') }, '设计：' + (DESIGN_LABEL[task.design?.status] ?? '未登记') + (designDrafts.length > 0 ? `（${designDrafts.length} 稿）` : '')),
-        h(Button, { variant: 'secondary', size: 'sm', onClick: onClose }, '关闭'),
+        h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: 'Needs a final draft + approved review before development', onClick: () => setPane('design') }, 'Design: ' + (DESIGN_LABEL[task.design?.status] ?? 'Not registered') + (designDrafts.length > 0 ? ` (${designDrafts.length} draft(s))` : '')),
+        h(Button, { variant: 'secondary', size: 'sm', onClick: onClose }, 'Close'),
         (Number(task.agentFailures) || 0) > 0
           ? tipOf(
-            task.retryAt > 0 ? `下一次自动重试：${fmtTime(task.retryAt)}` : '失败次数已用完，重置后可以重新派单',
+            task.retryAt > 0 ? `Next automatic retry: ${fmtTime(task.retryAt)}` : 'Failure attempts used up; reset to dispatch again',
             h(Button, {
               variant: 'secondary',
               size: 'sm',
               disabled: busy,
               'data-agent-failed': '1',
               onClick: () => void retryAgent(),
-            }, `AI 失败 ${Number(task.agentFailures) || 0} 次 · 重新派单`),
+            }, `AI failed ${Number(task.agentFailures) || 0} time(s) · Re-dispatch`),
           )
           : null,
       ),
@@ -2008,34 +2008,34 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
         task.type === 'bug'
           ? h(ChipField, { variant: 'rose', 'data-sev': task.severity ?? 'p2' }, `BUG ${String(task.severity || 'p2').toUpperCase()}`)
           : h(ChipField, { variant: 'gray' }, TYPE_LABEL[task.type] ?? task.type),
-        h(ChipField, { variant: 'gray' }, `当前列：${state.statuses.find(c => c.id === task.status)?.label ?? task.status}`),
+        h(ChipField, { variant: 'gray' }, `Current column: ${state.statuses.find(c => c.id === task.status)?.label ?? task.status}`),
         h(ChipField, {
           variant: 'gray',
           'data-role': (task.dispatch?.state === 'running' && task.dispatch?.expert) ? undefined : task.role,
-          'data-open': cardOwner(task, state.config ?? {}).label === '未指派' ? '1' : '0',
+          'data-open': (cardOwner(task, state.config ?? {}).label === 'Unassigned' || cardOwner(task, state.config ?? {}).label === '未指派') ? '1' : '0',
           title: cardOwner(task, state.config ?? {}).note,
-        }, `负责：${cardOwner(task, state.config ?? {}).label}`),
+        }, `Owner: ${cardOwner(task, state.config ?? {}).label}`),
         task.type === 'bug'
           ? h(SelectField, {
             style: { height: 20, fontSize: 11, padding: '0 4px' }, value: task.severity || 'p2',
-            title: '严重级别', onChange: event => void push({ severity: event.target.value }),
+            title: 'Severity', onChange: event => void push({ severity: event.target.value }),
           }, ['p0', 'p1', 'p2', 'p3'].map(value => h('option', { key: value, value }, SEVERITY_LABEL[value])))
           : null,
         h(ChipField, { variant: 'gray' }, PRIORITY_LABEL[task.priority] ?? task.priority),
         h(ChipField, {
-          variant: 'gray', title: '点一下改业务领域（决定派给同领域专家）', style: { cursor: 'pointer' },
+          variant: 'gray', title: 'Click to change the business domain (decides which same-domain expert it is dispatched to)', style: { cursor: 'pointer' },
           onClick: async () => {
-            const next = await promptDialog('业务领域（如 支付 / 风控 / 会员），留空表示不限', { title: '改业务领域', defaultValue: task.domain || '' })
+            const next = await promptDialog('Business domain (e.g. Payments / Risk / Membership); leave empty for no restriction', { title: 'Change business domain', defaultValue: task.domain || '' })
             if (next !== null) void push({ domain: next })
           },
-        }, task.domain ? `领域：${task.domain}` : '领域：未标'),
-        h('span', {}, `创建 ${fmtTime(task.createdAt)}`),
-        h('span', {}, `更新 ${fmtTime(task.updatedAt)}`),
+        }, task.domain ? `Domain: ${task.domain}` : 'Domain: not set'),
+        h('span', {}, `Created ${fmtTime(task.createdAt)}`),
+        h('span', {}, `Updated ${fmtTime(task.updatedAt)}`),
       ),
       h('div', { className: 'flex min-w-0 flex-col gap-4' },
         h('div', { className: 'flex min-w-0 flex-col gap-4' },
       h(Section, { pane: 'overview', current: pane, id: 'advance' },
-        h(SectionHead, null, '推进到', h('span', { className: HINT }, '点一下就会移动卡片，并触发对应列的 AI')),
+        h(SectionHead, null, 'Advance to', h('span', { className: HINT }, 'One click moves the card and triggers the AI of the target column')),
         h('div', { className: ACTIONS }, (() => {
           const order = state.statuses
           const currentIndex = order.findIndex(item => item.id === task.status)
@@ -2048,9 +2048,9 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
               ? null
               : h(Button, {
                 key: 'next', variant: 'primary', size: 'sm', disabled: busy,
-                title: '推进到下一列，下一列的 AI 会接手',
+                title: 'Advance to the next column; the AI of the next column takes over',
                 onClick: () => void advanceTo(forward.id, forward.role),
-              }, `推进到「${forward.label}」`),
+              }, `Advance to "${forward.label}"`),
             rest.length === 0 ? null : h(SelectField, {
               key: 'other', value: '', disabled: busy,
               onChange: event => {
@@ -2060,87 +2060,87 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                 if (target !== undefined) void advanceTo(target.id, target.role)
               },
             },
-              h('option', { value: '' }, `其他状态（${rest.length}）`),
+              h('option', { value: '' }, `Other statuses (${rest.length})`),
               ...later.map(item => h('option', { key: item.id, value: item.id }, `→ ${item.label}`)),
-              ...earlier.map(item => h('option', { key: item.id, value: item.id }, `← ${item.label}（退回，AI 会重跑）`)),
+              ...earlier.map(item => h('option', { key: item.id, value: item.id }, `← ${item.label} (send back; the AI reruns)`)),
             ),
           ].filter(Boolean)
         })()),
       ),
       h(Section, { pane: 'overview', current: pane, id: 'collab' },
-        h(SectionHead, null, '协作链',
-          h('span', { className: HINT }, '四个角色接力：产品挖需求与验收 → 架构出方案 → 研发实现并自测 → 测试按三层验；缺哪一棒一眼看到')),
+        h(SectionHead, null, 'Collaboration chain',
+          h('span', { className: HINT }, 'Four roles in relay: Product digs out requirements and acceptance → Architect produces the design → Developer implements and self-tests → QA verifies by three tiers; any missing leg is visible at a glance')),
         h('div', { className: SECTION_BODY, 'data-role-chain': '' },
           (() => {
             const parent = (state.tasks ?? []).find(item => item.id === task.parent) ?? null
             const row = productChainRow({ task, requirement: collabRequirement, parent })
-            return roleRow('product', '产品', row.tone, row.chip, row.detail)
+            return roleRow('product', 'Product', row.tone, row.chip, row.detail)
           })(),
           (() => {
-            if (collabDesign === null) return roleRow('architect', '架构', 'missing', '未登记方案', '让架构师出方案（多稿 + 定案 + 评审）')
-            const label = { pending: '待评审', approved: '评审通过', changes_requested: '要求修改' }[String(collabDesign.status ?? '')] ?? '未登记'
-            const detail = `${label} · ${collabDrafts.length} 稿`
-            if (collabDesign.status === 'approved' && collabChosen !== null) return roleRow('architect', '架构', 'ok', '方案已定案', `${detail} · 定案「${collabChosen.name}」`)
-            return roleRow('architect', '架构', 'warn', collabChosen === null ? '方案未定案' : '方案待评审', detail)
+            if (collabDesign === null) return roleRow('architect', 'Architect', 'missing', 'Design not registered', 'Ask the architect for a design (multiple drafts + final pick + review)')
+            const label = { pending: 'Pending review', approved: 'Review approved', changes_requested: 'Changes requested' }[String(collabDesign.status ?? '')] ?? 'Not registered'
+            const detail = `${label} · ${collabDrafts.length} draft(s)`
+            if (collabDesign.status === 'approved' && collabChosen !== null) return roleRow('architect', 'Architect', 'ok', 'Design finalized', `${detail} · final "${collabChosen.name}"`)
+            return roleRow('architect', 'Architect', 'warn', collabChosen === null ? 'Design not finalized' : 'Design pending review', detail)
           })(),
           (() => {
-            if (collabCoding === null) return roleRow('dev', '研发', 'missing', '没有执行记录', '研发还没登记 studio_task_coding')
+            if (collabCoding === null) return roleRow('dev', 'Developer', 'missing', 'No run record', 'The developer has not registered studio_task_coding yet')
             const bits = [
-              collabCoding.branch ? `分支 ${collabCoding.branch}` : '',
-              `${(collabCoding.commits ?? []).length} 提交`,
-              `${(collabCoding.files ?? []).length} 文件`,
-              `单测 ${collabCoding.unitTests?.passed ?? 0}/${collabCoding.unitTests?.total ?? 0}`,
-              collabQuality === null ? '项目检查未跑' : `项目检查${collabQuality.ok === true ? '通过' : '未过'}`,
+              collabCoding.branch ? `Branch ${collabCoding.branch}` : '',
+              `${(collabCoding.commits ?? []).length} commit(s)`,
+              `${(collabCoding.files ?? []).length} file(s)`,
+              `Unit tests ${collabCoding.unitTests?.passed ?? 0}/${collabCoding.unitTests?.total ?? 0}`,
+              collabQuality === null ? 'Project check not run' : `Project check ${collabQuality.ok === true ? 'passed' : 'failed'}`,
             ].filter(Boolean).join(' · ')
             const review = String(collabCoding.review?.status ?? '')
             /* 评审意见以前只在「执行记录」页签里，概览这里只写「实现已评审」四个字；
                把评审人与意见摘要带出来，人不必再翻页签才知道架构师说了什么。 */
             const reviewBy = String(collabCoding.review?.by ?? '').trim()
             const reviewNote = String(collabCoding.review?.note ?? '').trim()
-            const reviewDetail = `${reviewBy === '' ? '' : ` · 评审人 ${reviewBy}`}${reviewNote === '' ? '' : ` · 评审意见：${reviewNote.slice(0, 80)}${reviewNote.length > 80 ? '…' : ''}`}`
-            if (review === 'approved') return roleRow('dev', '研发', 'ok', '实现已评审', `${bits}${reviewDetail}`)
-            if (review === 'changes_requested') return roleRow('dev', '研发', 'bad', '评审要改', `${bits}${reviewDetail}`)
-            return roleRow('dev', '研发', 'warn', '实现待评审', bits)
+            const reviewDetail = `${reviewBy === '' ? '' : ` · reviewer ${reviewBy}`}${reviewNote === '' ? '' : ` · review comment: ${reviewNote.slice(0, 80)}${reviewNote.length > 80 ? '…' : ''}`}`
+            if (review === 'approved') return roleRow('dev', 'Developer', 'ok', 'Implementation reviewed', `${bits}${reviewDetail}`)
+            if (review === 'changes_requested') return roleRow('dev', 'Developer', 'bad', 'Review: changes needed', `${bits}${reviewDetail}`)
+            return roleRow('dev', 'Developer', 'warn', 'Implementation pending review', bits)
           })(),
           (() => {
-            if (parts === null) return roleRow('qa', '测试', 'missing', '载入中', '')
-            if (collabPlanRows.length === 0) return roleRow('qa', '测试', 'missing', '没有用例', '测试还没登记用例')
-            const detail = collabPlanRows.map(row => `${CASE_TIER_LABEL[row.tier] ?? row.tier} ${row.pass}/${row.total}${row.applicable === false ? '（不适用）' : ''}`).join(' · ')
-            if (collabGaps.length > 0) return roleRow('qa', '测试', 'warn', `缺 ${collabGaps.join('/')}`, detail)
-            return roleRow('qa', '测试', 'ok', '三层已覆盖', detail)
+            if (parts === null) return roleRow('qa', 'QA', 'missing', 'Loading', '')
+            if (collabPlanRows.length === 0) return roleRow('qa', 'QA', 'missing', 'No test cases', 'QA has not registered test cases yet')
+            const detail = collabPlanRows.map(row => `${CASE_TIER_LABEL[row.tier] ?? row.tier} ${row.pass}/${row.total}${row.applicable === false ? ' (n/a)' : ''}`).join(' · ')
+            if (collabGaps.length > 0) return roleRow('qa', 'QA', 'warn', `Missing ${collabGaps.join('/')}`, detail)
+            return roleRow('qa', 'QA', 'ok', 'All three tiers covered', detail)
           })(),
         ),
       ),
       h(Section, { pane: 'overview', current: pane, id: 'gate' },
-        h(SectionHead, null, '准出检查',
-          h('span', { className: HINT }, '进「已完成」之前必须过这一关：清单全勾、用例全过、不在阻塞、子卡收口、项目检查通过。全绿后会自动进「已完成」，也可以手动推')),
+        h(SectionHead, null, 'Exit gate check',
+          h('span', { className: HINT }, 'Required before "Done": checklist fully ticked, test cases all passing, not blocked, child cards closed, project check passed. When everything is green the card moves to "Done" automatically; you can also advance it manually')),
         h('div', { className: SECTION_BODY },
           gate === null
             ? h('div', { className: ROW, style: { gap: 8, alignItems: 'center' } },
-                h(Button, { variant: 'secondary', size: 'sm', onClick: () => void checkGate() }, '检查一下'),
-                h('span', { className: HINT }, '点一下看这张卡还差什么才能收口'))
+                h(Button, { variant: 'secondary', size: 'sm', onClick: () => void checkGate() }, 'Check now'),
+                h('span', { className: HINT }, 'Click to see what this card still needs before it can close'))
             : h('div', {
                 className: EMPTY_BOX + (gate.ready ? ' border-separator-border-strong' : ' border-border-error-default'),
                 'data-ready': gate.ready ? '1' : '0',
                 'data-drawer-gate': '',
               },
                 h('div', { className: 'flex min-w-0 flex-wrap items-center justify-between gap-2 text-body-2-semibold text-text-primary' },
-                  h('b', null, gate.ready ? '可以进「已完成」' : `还差 ${gate.blockers.length} 项`),
-                  h(Button, { variant: 'ghost', size: 'sm', onClick: () => void checkGate() }, '重新检查')),
+                  h('b', null, gate.ready ? 'Ready for "Done"' : `${gate.blockers.length} item(s) remaining`),
+                  h(Button, { variant: 'ghost', size: 'sm', onClick: () => void checkGate() }, 'Check again')),
                 (gate.blockers ?? []).map(line => h('div', { key: line, className: C3, 'data-kind': 'block' }, `${line}`)),
                 (gate.warnings ?? []).map(line => h('div', { key: line, className: 'text-caption-1-regular text-text-secondary', 'data-kind': 'warn' }, `${line}`)),
                 (gate.blockers ?? []).length === 0 && (gate.warnings ?? []).length === 0
-                  ? h('div', { className: HINT }, '没有遗留项。') : null),
+                  ? h('div', { className: HINT }, 'Nothing outstanding.') : null),
           /* 卡级不再要求人签字（2026-12-02）：准出全绿由派单 tick 自动收口。
              这里只展示「自动验收」记录（凭什么算完成），旧的 AI/人工签字留在历史里。 */
           String(task.signoff?.actorKind ?? '') === 'system'
             ? h('div', { className: 'flex min-w-0 flex-col gap-1 rounded-xl bg-background-secondary-default p-3 text-caption-1-regular text-text-primary', 'data-drawer-signoff': '', 'data-signoff-actor': 'system' },
-                h('span', { className: 'min-w-0 break-words' }, `自动验收 · ${fmtTime(task.signoff.at)}：${task.signoff.note || '准出全绿'}`))
+                h('span', { className: 'min-w-0 break-words' }, `Auto-acceptance · ${fmtTime(task.signoff.at)}: ${task.signoff.note || 'Exit gate all green'}`))
             : null,
           childCards.length === 0
             ? null
             : h('div', { className: 'flex min-w-0 flex-col gap-2 rounded-xl bg-background-secondary-default p-3', 'data-child-cards': '' },
-                h('div', { className: HINT }, `${childCards.length} 张子卡：子卡没完成时主卡收不了口`),
+                h('div', { className: HINT }, `${childCards.length} child card(s): the parent card cannot close until they are done`),
                 h('div', { className: 'flex flex-wrap items-center gap-2' },
                   childCards.map(item => h(Button, {
                     key: item.id,
@@ -2148,75 +2148,75 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                     size: 'sm',
                     disabled: typeof onOpenTask !== 'function',
                     onClick: () => { if (typeof onOpenTask === 'function') onOpenTask(item.id) },
-                  }, `打开 ${item.code || item.id}（${statusLabelOf(item.status)}）${item.status === 'done' ? ' ✓' : ''}`)))),
+                  }, `Open ${item.code || item.id} (${statusLabelOf(item.status)})${item.status === 'done' ? ' ✓' : ''}`)))),
         ),
       ),
       /* 重复缺陷：以前卡面只显示一个「重复」徽标，人想标重复只能去调工具。
          同一件事被自动开了两张缺陷时，在这里指认主缺陷（另一张会被关掉并互相留评论）。 */
       task.type === 'bug'
         ? h(Section, { pane: 'overview', current: pane, id: 'duplicate' },
-          h(SectionHead, null, '重复缺陷',
-            h('span', { className: HINT }, '和另一张缺陷是同一件事时在这里指认：被指认的那张会被关掉')),
+          h(SectionHead, null, 'Duplicate bug',
+            h('span', { className: HINT }, 'If this is the same issue as another bug, mark it here: the card marked as duplicate is closed')),
           h('div', { className: SECTION_BODY },
             task.duplicateOf
               ? h('div', { className: ACTIONS },
-                h('span', { className: HINT, 'data-duplicate-of': task.duplicateOf }, `重复于 ${(state.tasks ?? []).find(item => item.id === task.duplicateOf)?.code || task.duplicateOf}`),
-                h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => void markDuplicate('') }, '取消重复标记'))
+                h('span', { className: HINT, 'data-duplicate-of': task.duplicateOf }, `Duplicate of ${(state.tasks ?? []).find(item => item.id === task.duplicateOf)?.code || task.duplicateOf}`),
+                h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => void markDuplicate('') }, 'Remove duplicate mark'))
               : h('div', { className: ACTIONS },
                 h(Button, {
                   variant: 'ghost', size: 'sm', disabled: busy, 'data-mark-duplicate': '',
                   onClick: () => void markDuplicate(),
-                }, '标为重复…'),
-                h('span', { className: HINT }, '会请你填主缺陷的编号或 id；主缺陷保留，这张被标成重复并关闭'))),
+                }, 'Mark as duplicate…'),
+                h('span', { className: HINT }, 'You will be asked for the number or id of the primary bug; the primary bug stays and this card is marked as a duplicate and closed'))),
         )
         : null,
       h(Section, { pane: 'overview', current: pane, id: 'blocked' },
-        h(SectionHead, null, '阻塞',
-          h('span', { className: HINT }, '卡住了打个标，卡留在本列停住，不会被自动往下派；怎么继续由人定')),
+        h(SectionHead, null, 'Blocked',
+          h('span', { className: HINT }, 'Mark a stuck card: it stays in this column and is not auto-dispatched onward; a person decides how to continue')),
         blocked === null
           ? h('div', { className: SECTION_BODY },
-            h('div', { className: HINT }, '缺信息、缺权限、等外部依赖、测试过不去——都可以标阻塞，别硬编。'),
+            h('div', { className: HINT }, 'Missing information, missing permissions, waiting on an external dependency, tests that cannot pass -- all can be marked blocked; do not fake it.'),
             h('div', { className: ACTIONS },
-              h(Button, { variant: 'ghost', size: 'sm', 'data-warn': '1', disabled: busy, onClick: () => void markBlocked() }, '标记阻塞'),
+              h(Button, { variant: 'ghost', size: 'sm', 'data-warn': '1', disabled: busy, onClick: () => void markBlocked() }, 'Mark blocked'),
             ),
           )
           : h('div', { className: SECTION_BODY },
             h('div', { className: 'flex min-w-0 flex-col gap-1 rounded-xl border border-border-error-default bg-background-secondary-default p-3', 'data-drawer-blocked': '' },
-              h('div', { className: 'text-body-2-semibold text-text-error-primary' }, `${blocked.reason || '未填写原因'}`),
-              h('div', { className: HINT }, `${blocked.by || '人'} · ${fmtTime(blocked.at)} · 停在「${state.statuses.find(c => c.id === task.status)?.label ?? task.status}」`),
+              h('div', { className: 'text-body-2-semibold text-text-error-primary' }, `${blocked.reason || 'No reason given'}`),
+              h('div', { className: HINT }, `${blocked.by || 'User'} · ${fmtTime(blocked.at)} · stopped at "${state.statuses.find(c => c.id === task.status)?.label ?? task.status}"`),
             ),
-            h('div', { className: HINT }, '怎么继续：'),
+            h('div', { className: HINT }, 'How to continue:'),
             h('div', { className: ACTIONS },
-              h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void resolveBlocked('resume') }, '继续，交本列负责人'),
-              h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => void resolveBlocked('advance') }, '推进到下一列'),
+              h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void resolveBlocked('resume') }, 'Continue, hand to column owner'),
+              h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => void resolveBlocked('advance') }, 'Advance to next column'),
               h(SelectField, {
                 style: { width: 190 }, value: picked, disabled: busy,
                 onChange: e => setPicked(e.target.value),
               },
-                h('option', { value: '' }, '选一个专家…'),
+                h('option', { value: '' }, 'Pick an expert…'),
                 (state.config?.experts ?? []).filter(expert => expert.enabled !== false).map(expert =>
                   h('option', { key: expert.id, value: expert.id }, expert.name)),
               ),
-              h(Button, { variant: 'secondary', size: 'sm', disabled: busy || picked === '', onClick: () => void resolveBlocked('assign', picked) }, '改派给他'),
-              h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => void resolveBlocked('clear') }, '只解除，先不派'),
+              h(Button, { variant: 'secondary', size: 'sm', disabled: busy || picked === '', onClick: () => void resolveBlocked('assign', picked) }, 'Reassign'),
+              h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => void resolveBlocked('clear') }, 'Unblock only, do not dispatch'),
             ),
           ),
       ),
       h(Section, { pane: 'overview', current: pane, id: 'agent' },
-        h(SectionHead, null, 'AI 处理', h('span', { className: HINT }, '默认用本列负责人；也可以临时换人')),
+        h(SectionHead, null, 'AI handling', h('span', { className: HINT }, 'Uses the column owner by default; you can temporarily switch to someone else')),
         h('div', { className: SECTION_BODY },
           h('div', { className: HINT },
             task.dispatch?.state === 'running'
-              ? `${ownerLabel(state.config ?? {}, { kind: 'expert', id: task.dispatch.expert ?? task.dispatch.role }) || 'AI'} 处理中 · 起于 ${fmtTime(task.dispatch.at)}`
+              ? `${ownerLabel(state.config ?? {}, { kind: 'expert', id: task.dispatch.expert ?? task.dispatch.role }) || 'AI'} working · started ${fmtTime(task.dispatch.at)}`
               : task.dispatch?.state === 'failed'
-                ? `上次派单失败：${task.dispatch.error ?? '未知原因'}`
+                ? `Last dispatch failed: ${task.dispatch.error ?? 'unknown reason'}`
                 : task.dispatch?.state === 'stopped'
-                  ? `上次派单已被停止（${fmtTime(task.dispatch.at)} · ${String(task.dispatch.by ?? '未记录谁停的')}；重启也不会自己接着跑，点「马上处理」继续）`
+                  ? `Last dispatch was stopped (${fmtTime(task.dispatch.at)} · ${String(task.dispatch.by ?? 'stopper not recorded')}; it will not resume by itself after a restart, click "Run now" to continue)`
                   : task.dispatch?.state === 'done'
                     ? (task.dispatch.advanced === true
-                        ? `上一轮已结束并推进到下一列 · ${ownerLabel(state.config ?? {}, { kind: 'expert', id: task.dispatch.expert ?? '' }) || 'AI'}`
-                        : `上一轮已结束但没有换列（第 ${Number(task.dispatch.attempts) || 1} 次）：冷却后平台会自动再派一次，次数用完挂阻塞等补指令`)
-                    : '这张卡还没有派给 AI'),
+                        ? `Last round finished and advanced to the next column · ${ownerLabel(state.config ?? {}, { kind: 'expert', id: task.dispatch.expert ?? '' }) || 'AI'}`
+                        : `Last round finished without changing column (attempt ${Number(task.dispatch.attempts) || 1}): after a cooldown the platform dispatches again automatically; once attempts run out the card is blocked awaiting instructions`)
+                    : 'This card has not been dispatched to an AI yet'),
           policy === null ? null : (() => {
             const cfg = policy.configured ?? {}
             const expertId = (picked.startsWith('expert:') ? picked.slice('expert:'.length) : picked) || task.dispatch?.expert || task.expert || ''
@@ -2229,73 +2229,73 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
             const allow = String(cfg.escalation ?? 'allow') !== 'deny'
             const sandbox = configuredSandbox === 'read-only' ? 'read-only' : (allow ? 'danger-full-access' : configuredSandbox)
             const forced = String(cfg.isolation ?? '') === 'worktree' && sandbox !== 'danger-full-access'
-            const label = value => value === 'read-only' ? '只读' : value === 'danger-full-access' ? '无沙箱' : '只写工作区'
+            const label = value => value === 'read-only' ? 'read-only' : value === 'danger-full-access' ? 'no sandbox' : 'workspace-write'
             const live = (policy.live ?? []).find(item => item.taskId === task.id)
             return h('div', { className: C4 },
               h('div', { className: HINT, 'data-dispatch-policy': '' },
-                `本次派单：沙箱 ${label(forced ? 'danger-full-access' : sandbox)}${configuredSandbox === 'read-only' ? '（专家设为只读）' : forced ? '（worktree 隔离自动提权）' : allow ? '（自动批准 = 完全权限）' : ''} · 提权审批 ${allow ? '自动批准（直接完全权限运行）' : '自动拒绝（只做沙箱内的事）'}${live?.preset ? ` · 本会话实际 ${label(String(live.preset))}` : ''}`),
-              h('div', { className: HINT }, '只对 Studio 派单的会话生效；你在侧栏手动新开的会话仍按 DSH 自己的权限档位。'))
+                `This dispatch: sandbox ${label(forced ? 'danger-full-access' : sandbox)}${configuredSandbox === 'read-only' ? ' (expert set to read-only)' : forced ? ' (auto-elevated by worktree isolation)' : allow ? ' (auto-approve = full access)' : ''} · escalation approval ${allow ? 'auto-approve (runs with full access directly)' : 'auto-deny (only does what fits in the sandbox)'}${live?.preset ? ` · this session actually ${label(String(live.preset))}` : ''}`),
+              h('div', { className: HINT }, 'Only applies to sessions dispatched by Studio; sessions you open manually in the sidebar still follow the DSH permission level.'))
           })(),
           h('div', { className: FIELD, style: { marginTop: 4 } },
-            h('div', { className: LABEL }, '派给谁'),
+            h('div', { className: LABEL }, 'Dispatch to'),
             h(SelectField, {
               value: picked, disabled: busy,
               onChange: e => setPicked(e.target.value),
             },
-              h('option', { value: '' }, '用本列负责人'),
+              h('option', { value: '' }, 'Use the column owner'),
               (state.config?.experts ?? []).filter(expert => expert.enabled !== false).map(expert =>
                 h('option', { key: expert.id, value: `expert:${expert.id}` }, expert.name)),
               (state.config?.teams ?? []).filter(team => team.enabled !== false).map(team =>
-                h('option', { key: team.id, value: `team:${team.id}` }, `👥 ${team.name}（团长接活）`)),
+                h('option', { key: team.id, value: `team:${team.id}` }, `👥 ${team.name} (team lead takes it)`)),
             ),
           ),
           h('div', { className: FIELD, style: { marginTop: 4 } },
-            h('div', { className: LABEL }, '开场白（可选）'),
+            h('div', { className: LABEL }, 'Opening message (optional)'),
             h(TextField, {
               value: dispatchNote, disabled: busy,
-              placeholder: '这次先做什么 / 不要动哪些文件',
+              placeholder: 'What to do first this time / which files not to touch',
               onChange: e => setDispatchNote(e.target.value),
             }),
           ),
           h('div', { className: ACTIONS, style: { marginTop: 8 } },
-            h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void runAgent() }, '马上处理'),
-            h(Button, { variant: 'ghost', size: 'sm', disabled: busy || task.dispatch?.state !== 'running', onClick: () => void stopAgent() }, '停止'),
+            h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void runAgent() }, 'Run now'),
+            h(Button, { variant: 'ghost', size: 'sm', disabled: busy || task.dispatch?.state !== 'running', onClick: () => void stopAgent() }, 'Stop'),
           ),
         ),
       ),
       h(Section, { pane: 'content', current: pane, id: 'content' },
-        h(SectionHead, null, '内容'),
+        h(SectionHead, null, 'Content'),
       h('div', { className: FIELD },
-        h('div', { className: LABEL }, '标题'),
+        h('div', { className: LABEL }, 'Title'),
         h(TextField, { value: draft.title, onChange: e => setDraft({ ...draft, title: e.target.value }) }),
       ),
       h('div', { className: FIELD },
-        h('div', { className: LABEL }, '需求 / 背景 / 验收标准'),
+        h('div', { className: LABEL }, 'Requirement / background / acceptance criteria'),
         String(draft.requirement ?? '').trim() === ''
           ? null
           : h('div', { className: 'md-content min-h-[84px] overflow-auto rounded-xl border border-separator-border bg-background-primary-default px-3 py-2', 'data-task-md': '1', style: { maxHeight: 220 } }, renderMarkdown(draft.requirement)),
         h(MdField, {
           rows: String(draft.requirement ?? '').trim() === '' ? 4 : 8,
           value: draft.requirement,
-          placeholder: '这张卡要解决什么、背景是什么、做到什么算完成——AI 接手前最好写清楚。',
+          placeholder: 'What this card should solve, the background, and what counts as done -- best written clearly before the AI takes over.',
           onChange: e => setDraft({ ...draft, requirement: e.target.value }),
         }),
         String(draft.requirement ?? '').trim() === ''
-          ? h('div', { className: HINT }, '这张卡还没有需求描述：专家只能按标题猜。补完点下面的「保存改动」。')
+          ? h('div', { className: HINT }, 'This card has no requirement description yet: the expert can only guess from the title. After filling it in, click "Save changes" below.')
           : null,
       ),
       h('div', { className: FIELD },
-        h('div', { className: LABEL }, '对应功能点'),
+        h('div', { className: LABEL }, 'Feature point'),
         (() => {
           const req = (state.requirements ?? []).find(item => item.id === task.requirementId)
-          if (req === undefined) return h('div', { className: HINT }, '这张卡还没挂需求，先在「计划」里挂到某个需求，才能选功能点。')
+          if (req === undefined) return h('div', { className: HINT }, 'This card is not linked to a requirement yet: link it under "Plan" first, then you can pick a feature point.')
           const points = req.points ?? []
-          if (points.length === 0) return h('div', { className: HINT }, `需求 ${req.code || req.id} 还没拆功能点，去需求页「功能点与可追溯矩阵」加几条。`)
+          if (points.length === 0) return h('div', { className: HINT }, `Requirement ${req.code || req.id} has no feature points yet; add some under "Feature points & traceability matrix" on the Requirements page.`)
           return h(SelectField, {
             value: draft.pointId ?? '',
             onChange: event => setDraft({ ...draft, pointId: event.target.value }),
           },
-            h('option', { value: '' }, '不归到具体功能点'),
+            h('option', { value: '' }, 'Not tied to a specific feature point'),
             points.map(point => h('option', { key: point.id, value: point.id }, `${point.id} ${point.title}`)),
           )
         })(),
@@ -2313,44 +2313,44 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                 h('div', { className: GROW },
                   h('div', { className: ART_TITLE }, task.gitlabMR.title || `MR !${task.gitlabMR.iid}`),
                   task.gitlabMR.url === '' ? null : h('div', { className: ART_REF }, task.gitlabMR.url),
-                  (task.gitlabMR.sourceBranch ?? '') === '' ? null : h('div', { className: ART_REF }, `分支 ${task.gitlabMR.sourceBranch} → ${task.gitlabMR.targetBranch || '—'}`),
+                  (task.gitlabMR.sourceBranch ?? '') === '' ? null : h('div', { className: ART_REF }, `Branch ${task.gitlabMR.sourceBranch} → ${task.gitlabMR.targetBranch || '—'}`),
                   task.gitlabMR.pipeline === null || task.gitlabMR.pipeline === undefined ? null : h('div', { className: ART_REF },
-                    h(ChipField, { variant: 'gray', 'data-sla': task.gitlabMR.pipeline.status === 'failed' ? 'overdue' : undefined }, `流水线 ${task.gitlabMR.pipeline.status}`),
+                    h(ChipField, { variant: 'gray', 'data-sla': task.gitlabMR.pipeline.status === 'failed' ? 'overdue' : undefined }, `Pipeline ${task.gitlabMR.pipeline.status}`),
                     ' ',
                     task.gitlabMR.pipeline.url === '' ? null : h('a', { className: LINK, href: task.gitlabMR.pipeline.url, target: '_blank', rel: 'noreferrer' }, `#${task.gitlabMR.pipeline.id}`),
                   ),
                 ),
               )
-            : h(TextField, { placeholder: '还没关联 MR；提了 MR 后会自动同步', value: draft.gitlabMR, onChange: e => setDraft({ ...draft, gitlabMR: e.target.value }) }),
+            : h(TextField, { placeholder: 'No MR linked yet; it syncs automatically once an MR is opened', value: draft.gitlabMR, onChange: e => setDraft({ ...draft, gitlabMR: e.target.value }) }),
         ),
       ),
       h('div', { className: ROW },
-        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void push((task.gitlabMR?.iid ?? 0) > 0 ? { ...draft, gitlabMR: undefined } : draft) }, '保存改动'),
-        h(Button, { variant: 'danger', size: 'sm', disabled: busy, 'data-danger': '1', onClick: remove }, '只删卡'),
+        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void push((task.gitlabMR?.iid ?? 0) > 0 ? { ...draft, gitlabMR: undefined } : draft) }, 'Save changes'),
+        h(Button, { variant: 'danger', size: 'sm', disabled: busy, 'data-danger': '1', onClick: remove }, 'Delete card only'),
       ),
       ),
       h(Section, { pane: 'plan', current: pane, id: 'plan' },
-        h(SectionHead, null, '计划',
-          h('span', { className: HINT }, '这张卡属于哪个项目/迭代、谁提的、什么时候要')),
+        h(SectionHead, null, 'Plan',
+          h('span', { className: HINT }, 'Which project / iteration this card belongs to, who raised it and when it is needed')),
         h('div', { className: SECTION_BODY },
           h('div', { className: ROW },
             h('div', { className: FIELD, style: { flex: 1 } },
-              h('div', { className: LABEL }, '业务项目'),
+              h('div', { className: LABEL }, 'Business project'),
               h(SelectField, {
                 value: plan.project,
                 onChange: event => setPlan({ ...plan, project: event.target.value, iteration: '', service: '' }),
               },
-                h('option', { value: '' }, '不属于任何项目'),
+                h('option', { value: '' }, 'Not in any project'),
                 (state.config?.projects ?? []).map(item => h('option', { key: item.id, value: item.id }, `${item.key ? `${item.key} · ` : ''}${item.name}`)),
               ),
             ),
             h('div', { className: FIELD, style: { flex: 1 } },
-              h('div', { className: LABEL }, '迭代'),
+              h('div', { className: LABEL }, 'Iteration'),
               h(SelectField, {
                 value: plan.iteration,
                 onChange: event => setPlan({ ...plan, iteration: event.target.value }),
               },
-                h('option', { value: '' }, '不指定迭代'),
+                h('option', { value: '' }, 'No iteration'),
                 ((state.config?.projects ?? []).find(item => item.id === plan.project)?.iterations ?? [])
                   .map(item => h('option', { key: item.id, value: item.id }, item.name)),
               ),
@@ -2359,42 +2359,42 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
           ((state.config?.projects ?? []).find(item => item.id === plan.project)?.services ?? []).length === 0
             ? null
             : h('div', { className: FIELD },
-              h('div', { className: LABEL }, '服务（决定用哪个 git 路径切 worktree）'),
+              h('div', { className: LABEL }, 'Service (decides which git path the worktree is cut from)'),
               h(SelectField, {
                 value: plan.service ?? '',
                 onChange: event => setPlan({ ...plan, service: event.target.value }),
               },
-                h('option', { value: '' }, '用项目级默认目录'),
+                h('option', { value: '' }, 'Use the project default directory'),
                 ((state.config?.projects ?? []).find(item => item.id === plan.project)?.services ?? [])
                   .map(item => h('option', { key: item.id, value: item.id }, `${item.name}${item.repoPath ? ` · ${item.repoPath}` : ''}`)),
               ),
-              h('div', { className: HINT }, '一个项目有多个服务（每个服务一个 git 路径）时，这里决定这张卡改哪个服务。'),
+              h('div', { className: HINT }, 'When a project has several services (one git path each), this decides which service this card changes.'),
             ),
           h('div', { className: ROW },
             h('div', { className: FIELD, style: { flex: 1 } },
-              h('div', { className: LABEL }, '类型'),
+              h('div', { className: LABEL }, 'Type'),
               h(SelectField, {
-                'aria-label': '类型',
+                'aria-label': 'Type',
                 value: plan.type,
                 onChange: event => setPlan({ ...plan, type: event.target.value }),
               }, Object.keys(TYPE_LABEL).map(value => h('option', { key: value, value }, TYPE_LABEL[value]))),
             ),
             h('div', { className: FIELD, style: { flex: 1 } },
-              h('div', { className: LABEL }, '优先级'),
+              h('div', { className: LABEL }, 'Priority'),
               h(SelectField, {
-                'aria-label': '优先级',
+                'aria-label': 'Priority',
                 value: plan.priority,
                 onChange: event => setPlan({ ...plan, priority: event.target.value }),
               }, Object.keys(PRIORITY_LABEL).map(value => h('option', { key: value, value }, PRIORITY_LABEL[value]))),
             ),
             h('div', { className: FIELD, style: { flex: 1 } },
-              h('div', { className: LABEL }, '父任务（缺陷挂到来源卡）'),
+              h('div', { className: LABEL }, 'Parent task (bugs attach to the source card)'),
               h(SelectField, {
-                'aria-label': '父任务',
+                'aria-label': 'Parent task',
                 value: plan.parent ?? '',
                 onChange: event => setPlan({ ...plan, parent: event.target.value }),
               },
-                h('option', { value: '' }, '没有父任务'),
+                h('option', { value: '' }, 'No parent task'),
                 (state.tasks ?? [])
                   .filter(item => item.id !== task.id && (plan.parent === item.id || !String(item.parent ?? '')))
                   .slice(0, 200)
@@ -2404,78 +2404,78 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
           ),
           h('div', { className: ROW },
             h('div', { className: FIELD, style: { flex: 2 } },
-              h('div', { className: LABEL }, '业务负责人'),
+              h('div', { className: LABEL }, 'Business owner'),
               h(TextField, {
-                value: plan.owner, placeholder: '提需求的人，例如 张伟',
+                value: plan.owner, placeholder: 'Who raised the requirement, e.g. Jane Smith',
                 onChange: event => setPlan({ ...plan, owner: event.target.value }),
               }),
             ),
             h('div', { className: FIELD, style: { flex: 1 } },
-              h('div', { className: LABEL }, '期望完成'),
+              h('div', { className: LABEL }, 'Target date'),
               /* 以前是自由文本：随便打「下周」会被 fromDateInput 静默算成 0（等于没填）。
                  现在当场校验——打得不对就红字提示，不再悄悄丢掉。 */
               h(TextField, {
                 value: plan.due,
-                placeholder: 'YYYY-MM-DD，留空表示不设',
-                'aria-label': '期望完成日期',
+                placeholder: 'YYYY-MM-DD, leave empty for none',
+                'aria-label': 'Target date',
                 'aria-invalid': plan.due.trim() !== '' && fromDateInput(plan.due) === 0 ? 'true' : undefined,
                 onChange: event => setPlan({ ...plan, due: event.target.value }),
               }),
               plan.due.trim() !== '' && fromDateInput(plan.due) === 0
-                ? h('div', { className: C3, role: 'status', 'data-due-invalid': '' }, '日期看不懂，请用 YYYY-MM-DD（例：2026-12-01）')
+                ? h('div', { className: C3, role: 'status', 'data-due-invalid': '' }, 'Date not recognized; use YYYY-MM-DD (e.g. 2026-12-01)')
                 : null,
             ),
           ),
           h('div', { className: ROW },
             h('div', { className: FIELD, style: { flex: 1 } },
-              h('div', { className: LABEL }, '所属版本'),
+              h('div', { className: LABEL }, 'Release'),
               h(SelectField, {
                 value: plan.releaseId,
                 onChange: event => setPlan({ ...plan, releaseId: event.target.value }),
               },
-                h('option', { value: '' }, '不挂版本'),
+                h('option', { value: '' }, 'No release'),
                 (state.releases ?? []).map(item => h('option', { key: item.id, value: item.id }, `${item.version || item.id} ${item.name}`.trim())),
               ),
             ),
             h('div', { className: FIELD, style: { flex: 1 } },
-              h('div', { className: LABEL }, '编号'),
-              h('div', { className: HINT }, task.code === '' ? '—（未挂需求）' : task.code),
+              h('div', { className: LABEL }, 'Number'),
+              h('div', { className: HINT }, task.code === '' ? '— (no requirement)' : task.code),
             ),
           ),
           h('div', { className: ACTIONS },
-            h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void savePlan() }, '保存计划'),
+            h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void savePlan() }, 'Save plan'),
             task.dueAt > 0 && task.dueAt < Date.now() && task.status !== 'done'
-              ? h('span', { className: ERR_TEXT }, '已逾期')
+              ? h('span', { className: ERR_TEXT }, 'Overdue')
               : null,
           ),
         ),
       ),
       h(Section, { pane: 'plan', current: pane, id: 'worktree' },
-        h(SectionHead, null, '代码隔离（git worktree）',
-          h('span', { className: HINT }, worktree === null ? '这张卡还没有独立工作目录' : '这张卡自己的分支与目录')),
+        h(SectionHead, null, 'Code isolation (git worktree)',
+          h('span', { className: HINT }, worktree === null ? 'This card has no dedicated working directory yet' : 'This card\'s own branch and directory')),
         h('div', { className: SECTION_BODY },
           worktree === null
             ? h('div', { className: FIELD },
-              h('div', { className: HINT }, '开启「代码隔离 = worktree」并给项目配好本机代码目录后，派单会自动切一条 task/<编号> 分支；也可以先手动建一个。'),
+              h('div', { className: HINT }, 'Once "Code isolation = worktree" is on and the project has a local code directory configured, dispatch automatically cuts a task/<number> branch; you can also create one manually first.'),
               h('div', { className: ACTIONS },
-                h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => void worktreeAction('create') }, '建 worktree'),
+                h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => void worktreeAction('create') }, 'Create worktree'),
               ),
             )
             : h('div', { className: FIELD },
-              h('div', { className: PANEL_LINE }, `${worktree.branch} · 基线 ${worktree.base}`),
+              h('div', { className: PANEL_LINE }, `${worktree.branch} · base ${worktree.base}`),
               h('div', { className: PANEL_LINE }, worktree.path),
-              h('div', { className: HINT }, `仓库 ${worktree.repo}${worktreeMsg ? ` · ${worktreeMsg}` : ''}`),
+              h('div', { className: HINT }, `Repository ${worktree.repo}${worktreeMsg ? ` · ${worktreeMsg}` : ''}`),
               h('div', { className: ACTIONS },
-                h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => void worktreeAction('list') }, '看 git worktree 列表'),
-                h(Button, { variant: 'danger', size: 'sm', disabled: busy, 'data-danger': '1', onClick: () => void worktreeAction('remove') }, '回收 worktree'),
+                h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => void worktreeAction('list') }, 'List git worktrees'),
+                h(Button, { variant: 'danger', size: 'sm', disabled: busy, 'data-danger': '1', onClick: () => void worktreeAction('remove') }, 'Reclaim worktree'),
               ),
             ),
           worktreeMsg && worktree === null ? h('div', { className: HINT }, worktreeMsg) : null,
         ),
       ),
       h(Section, { pane: 'handoff', current: pane, id: 'handoff', 'data-handoff': '' },
-        h(SectionHead, null, '交接契约',
-          h('span', { className: HINT }, '交给下一棒之前写清：决策 / 假设 / 未决 / 风险 / 影响面')),
+        h(SectionHead, null, 'Handoff',
+          h('span', { className: HINT }, 'Before handing to the next leg, write down: decision / assumptions / open questions / risks / impact scope')),
         h('div', { className: SECTION_BODY },
           HANDOFF_FORM.map(([key, label, hint]) => h('div', { className: FIELD, key, 'data-handoff-field': key },
             h('div', { className: LABEL }, label),
@@ -2485,21 +2485,21 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
               onChange: event => setHandoff({ ...handoff, [key]: event.target.value }),
             }),
           )),
-          h('div', { className: HINT }, '派单提示词会先读这份契约，再看最近评论。清空全部字段保存 = 删除契约。'),
+          h('div', { className: HINT }, 'The dispatch prompt reads this handoff first, then the latest comments. Saving with all fields empty deletes the handoff.'),
           h('div', { className: ACTIONS },
-            h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void saveHandoff() }, '保存交接'),
+            h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void saveHandoff() }, 'Save handoff'),
             task.handoff !== null && task.handoff !== undefined
-              ? h('span', { className: HINT }, `上次更新 ${fmtTime(task.handoff.at)}${task.handoff.by ? ` · ${task.handoff.by}` : ''}`)
-              : h('span', { className: HINT }, '还没写过交接契约'),
+              ? h('span', { className: HINT }, `Last updated ${fmtTime(task.handoff.at)}${task.handoff.by ? ` · ${task.handoff.by}` : ''}`)
+              : h('span', { className: HINT }, 'No handoff written yet'),
           ),
         ),
       ),
       h(Section, { pane: 'design', current: pane, id: 'design' },
-        h(SectionHead, null, '设计多稿与定案',
-          h('span', { className: HINT }, `${DESIGN_LABEL[task.design?.status] ?? '未登记'}${chosenDraft === null ? '' : ` · 定案「${chosenDraft.name}」`}`)),
+        h(SectionHead, null, 'Design drafts and final pick',
+          h('span', { className: HINT }, `${DESIGN_LABEL[task.design?.status] ?? 'Not registered'}${chosenDraft === null ? '' : ` · final "${chosenDraft.name}"`}`)),
         h('div', { className: SECTION_BODY },
           designDrafts.length === 0
-            ? h(EmptyState, { title: '还没有设计稿：加两稿以上才好比较' })
+            ? h(EmptyState, { title: 'No design drafts yet: add two or more so they can be compared' })
             : h('div', { className: C2 }, designDrafts.map(item => h('div', {
               key: item.id,
               'data-drawer-draft': item.id,
@@ -2508,7 +2508,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
             },
               h('div', { className: GROW + ' flex flex-col gap-1' },
                 h('div', null,
-                  h(ChipField, { variant: 'gray', 'data-on': item.id === task.design?.chosenId ? '1' : '0' }, item.id === task.design?.chosenId ? '已定案' : '待选'),
+                  h(ChipField, { variant: 'gray', 'data-on': item.id === task.design?.chosenId ? '1' : '0' }, item.id === task.design?.chosenId ? 'Final' : 'Candidate'),
                   h('span', { style: { marginLeft: 8 } }, item.name),
                 ),
                 item.link === '' ? null : h('a', { className: ART_REF, href: item.link, target: '_blank', rel: 'noreferrer' }, item.link),
@@ -2517,31 +2517,31 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
               h('div', { className: ACTIONS },
                 item.id === task.design?.chosenId
                   ? null
-                  : h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => void designAction('choose', item.id) }, '选为定案'),
-                h(Button, { variant: 'danger', size: 'sm', disabled: busy, 'data-danger': '1', onClick: () => void designAction('remove', item.id) }, '删除'),
+                  : h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => void designAction('choose', item.id) }, 'Pick as final'),
+                h(Button, { variant: 'danger', size: 'sm', disabled: busy, 'data-danger': '1', onClick: () => void designAction('remove', item.id) }, 'Delete'),
               ),
             ))),
           /* 评审意见就地可写：「要求修改」会把这里的内容一起提交（空的会被拦下）。 */
           h('div', { className: FIELD, style: { marginTop: 8 } },
-            h('div', { className: LABEL }, '评审意见（驳回必填；写 @专家名 会叫起他）'),
+            h('div', { className: LABEL }, 'Review comment (required when rejecting; @expert-name wakes that expert)'),
             h(TextAreaField, {
               rows: 2,
-              'aria-label': '设计评审意见',
+              'aria-label': 'Design review comment',
               'data-design-note': '',
               value: designNote,
-              placeholder: '例如：卡片密度太高，按「方案 A」改成两列；@开发工程师 改完再叫我',
+              placeholder: 'e.g. Card density is too high; change to two columns as in "Option A"; @Developer ping me when done',
               onChange: event => setDesignNote(event.target.value),
             }),
           ),
           h('div', { className: ROW, style: { gap: 8, marginTop: 8, flexWrap: 'wrap' } },
-            h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => void addDesignDraft() }, '＋ 加一稿'),
-            h(Button, { variant: 'primary', size: 'sm', disabled: busy || designDrafts.length === 0, onClick: () => void designAction('approve') }, '评审通过'),
-            h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => void designAction('changes') }, '要求修改'),
-            h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => void editDesignMetrics() }, '还原度/规范体检'),
+            h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => void addDesignDraft() }, '+ Add draft'),
+            h(Button, { variant: 'primary', size: 'sm', disabled: busy || designDrafts.length === 0, onClick: () => void designAction('approve') }, 'Approve review'),
+            h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => void designAction('changes') }, 'Request changes'),
+            h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => void editDesignMetrics() }, 'Fidelity / spec audit'),
           ),
-          task.design?.note ? h('div', { className: HINT, style: { marginTop: 8 }, 'data-design-note-saved': '' }, `评审意见：${task.design.note}`) : null,
-          task.design?.diff == null ? null : h('div', { className: HINT, style: { marginTop: 8 } }, `还原度差异 ${task.design.diff.percent}%（越高越不还原）`),
-          task.design?.spec == null ? null : h('div', { className: HINT, style: { marginTop: 8 } }, `规范体检：查了 ${task.design.spec.checked} 个元素，${task.design.spec.violations} 处野值`),
+          task.design?.note ? h('div', { className: HINT, style: { marginTop: 8 }, 'data-design-note-saved': '' }, `Review comment: ${task.design.note}`) : null,
+          task.design?.diff == null ? null : h('div', { className: HINT, style: { marginTop: 8 } }, `Fidelity difference ${task.design.diff.percent}% (higher means less faithful)`),
+          task.design?.spec == null ? null : h('div', { className: HINT, style: { marginTop: 8 } }, `Spec audit: checked ${task.design.spec.checked} element(s), ${task.design.spec.violations} stray value(s)`),
         ),
       ),
       renderCodingSection(),
@@ -2553,13 +2553,13 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
         ),
         h('div', { className: 'flex min-w-0 flex-col gap-4' },
       h(Section, { pane: 'test', current: pane, id: 'checklist' },
-        h(SectionHead, null, '验收清单',
-          h('span', { className: HINT }, checkSum.total === 0 ? '这张卡还没有清单' : `${doneCount} / ${checkSum.total} 已勾`)),
+        h(SectionHead, null, 'Acceptance checklist',
+          h('span', { className: HINT }, checkSum.total === 0 ? 'This card has no checklist yet' : `${doneCount} / ${checkSum.total} ticked`)),
         h('div', { className: SECTION_BODY },
           checkSum.total === 0 ? null : h('div', { className: 'mb-1', 'data-drawer-checklist': '', 'data-full': doneCount === checkSum.total ? '1' : '0' },
             h(ProgressTrack, { percentage: checkSum.total === 0 ? 0 : Math.round(doneCount / checkSum.total * 100), size: 'sm' }),
           ),
-          parts === null && checkSum.total > 0 ? h('div', { className: HINT }, '载入清单…') : checklist.map(item => h('div', {
+          parts === null && checkSum.total > 0 ? h('div', { className: HINT }, 'Loading checklist…') : checklist.map(item => h('div', {
             key: item.id,
             'data-done': item.done ? '1' : '0',
             'data-drawer-check-row': item.id,
@@ -2574,45 +2574,45 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                 ? h('div', { className: HINT }, `${item.by ? `${item.by} · ` : ''}${item.at ? fmtTime(item.at) : ''}${item.note ? ` · ${item.note}` : ''}`)
                 : null,
             ),
-            h(Button, { variant: 'ghost', size: 'sm', disabled: busy, 'aria-label': '删除这条验收条目', onClick: () => void removeChecklist(item) }, '×'),
+            h(Button, { variant: 'ghost', size: 'sm', disabled: busy, 'aria-label': 'Delete this acceptance item', onClick: () => void removeChecklist(item) }, '×'),
           )),
           h('div', { className: ROW },
             h(TextField, {
-              style: { flex: 1 }, value: newItem, placeholder: '再加一条验收条目，回车提交',
+              style: { flex: 1 }, value: newItem, placeholder: 'Add another acceptance item, press Enter to submit',
               onChange: event => setNewItem(event.target.value),
               onKeyDown: event => { if (event.key === 'Enter') void addChecklist() },
             }),
-            h(Button, { variant: 'secondary', size: 'sm', disabled: busy || newItem.trim() === '', onClick: () => void addChecklist() }, '＋ 加一条'),
+            h(Button, { variant: 'secondary', size: 'sm', disabled: busy || newItem.trim() === '', onClick: () => void addChecklist() }, '+ Add item'),
           ),
-          h('div', { className: HINT }, '清单就是「做完」的定义：AI 每完成一项要勾一项并附证据；人也可以直接勾。'),
+          h('div', { className: HINT }, 'The checklist is the definition of "done": the AI ticks each item it completes and attaches evidence; people can tick items directly too.'),
         ),
       ),
       h(Section, { pane: 'deliver', current: pane, id: 'artifacts' },
-        h(SectionHead, null, '交付物',
-          h('span', { className: HINT }, '文档、MR、用例、报告——交付要有东西，不只是一句「做完了」；登记后按设置的文档出口归档（飞书云盘 / WeKnora）'),
+        h(SectionHead, null, 'Deliverables',
+          h('span', { className: HINT }, 'Documents, MR, test cases, reports -- delivery needs something tangible, not just "done"; after registration they are archived to the configured document sink (Feishu Drive / WeKnora)'),
           artifactsWithoutBody(task).length > 0
-            ? h('span', { className: WARN_TEXT, title: '这些交付物还没写正文，点「正文」补上再同步' }, statusDot(h, 'warn'), ` ${artifactsWithoutBody(task).length} 件缺正文`)
+            ? h('span', { className: WARN_TEXT, title: 'These deliverables have no body text yet; click "Body" to add it before syncing' }, statusDot(h, 'warn'), ` ${artifactsWithoutBody(task).length} missing body`)
             : null,
           (task.artifacts ?? []).length > 0
             ? h(Button, {
               variant: 'ghost', size: 'sm', disabled: busy,
-              title: '把这张卡的交付物全部写进需求文件夹（已归档的会覆盖更新）',
+              title: 'Write all deliverables of this card into the requirement folder (already archived ones are overwritten)',
               onClick: () => void syncAllArtifacts(),
-            }, '同步到云盘')
+            }, 'Sync to Drive')
             : null),
         h('div', { className: SECTION_BODY, 'data-scroll': '1' },
           artifacts.length === 0
-            ? h(EmptyState, { title: '还没有交付物。', hint: '文档、MR、用例、报告——交付要有东西，不只是一句「做完了」。' })
+            ? h(EmptyState, { title: 'No deliverables yet.', hint: 'Documents, MR, test cases, reports -- delivery needs something tangible, not just "done".' })
             : h(React.Fragment, null,
               artifacts.length > 5 || artifactQuery !== ''
                 ? h('div', { className: ROW, 'data-artifact-filter': '' },
                   h('div', { className: 'w-64 max-w-full' },
-                    h(TextField, { value: artifactQuery, placeholder: '按标题 / 类型 / 链接筛…', 'aria-label': '筛交付物', onChange: event => setArtifactQuery(event.target.value) })),
-                  h('span', { className: HINT }, `显示 ${visibleArtifacts.length} / ${artifacts.length}`),
-                  artifactQuery === '' ? null : h(Button, { variant: 'ghost', size: 'xs', onClick: () => setArtifactQuery('') }, '清除'))
+                    h(TextField, { value: artifactQuery, placeholder: 'Filter by title / type / link…', 'aria-label': 'Filter deliverables', onChange: event => setArtifactQuery(event.target.value) })),
+                  h('span', { className: HINT }, `Showing ${visibleArtifacts.length} / ${artifacts.length}`),
+                  artifactQuery === '' ? null : h(Button, { variant: 'ghost', size: 'xs', onClick: () => setArtifactQuery('') }, 'Clear'))
                 : null,
               visibleArtifacts.length === 0
-                ? h('div', { className: HINT }, '没有匹配的交付物')
+                ? h('div', { className: HINT }, 'No matching deliverables')
                 : visibleArtifacts.map(item => h('div', { key: item.id, className: C2, 'data-drawer-artifact': item.id }, h('div', {
               className: LIST_ROW + (artifactHasBody(item) ? '' : ' bg-background-tertiary-error'),
               'data-missing': artifactHasBody(item) ? '0' : '1',
@@ -2622,25 +2622,25 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                 h('div', { className: ART_TITLE },
                   artifactHasBody(item)
                     ? null
-                    : h('span', { className: WARN_TEXT, title: '这条交付物还没写正文，云盘文档里只有标题' }, statusDot(h, 'warn', { style: { marginRight: 8 } })),
+                    : h('span', { className: WARN_TEXT, title: 'This deliverable has no body text yet; the Drive document has just a title' }, statusDot(h, 'warn', { style: { marginRight: 8 } })),
                   item.title,
                 ),
-                h('div', { className: ART_REF }, `正文 ${typeof item.contentLength === 'number' ? item.contentLength : String(item.content ?? '').length} 字${artifactHasBody(item) ? '' : ' · 缺正文'}${item.doc?.url ? '' : ' · 还没归档'}`),
+                h('div', { className: ART_REF }, `Body ${typeof item.contentLength === 'number' ? item.contentLength : String(item.content ?? '').length} chars${artifactHasBody(item) ? '' : ' · missing body'}${item.doc?.url ? '' : ' · not archived yet'}`),
                 item.ref === '' ? null : h('div', { className: ART_REF }, item.ref),
                 item.doc?.url
-                  ? h('a', { className: ART_REF, href: item.doc.url, target: '_blank', rel: 'noreferrer' }, uiIcon(h, 'file'), ` ${item.doc.name || '云盘文档'}`)
+                  ? h('a', { className: ART_REF, href: item.doc.url, target: '_blank', rel: 'noreferrer' }, uiIcon(h, 'file'), ` ${item.doc.name || 'Drive document'}`)
                   : (item.doc?.error ? h('div', { className: ERR_TEXT }, item.doc.error) : null),
               ),
               /\.(png|jpe?g|webp|gif)$/i.test(String(item.ref ?? ''))
                 ? h(Button, {
-                  variant: 'ghost', size: 'sm', disabled: busy, title: '看这张截图（只读，来自白名单目录）',
+                  variant: 'ghost', size: 'sm', disabled: busy, title: 'View this screenshot (read-only, from an allow-listed directory)',
                   onClick: () => void previewArtifact(item),
-                }, imageOf === item.id ? '收起图' : '看图')
+                }, imageOf === item.id ? 'Hide image' : 'View image')
                 : null,
               h(Button, {
-                variant: 'ghost', size: 'sm', disabled: busy, title: '直接读正文（Markdown 渲染）',
+                variant: 'ghost', size: 'sm', disabled: busy, title: 'Read the body directly (Markdown rendered)',
                 onClick: () => void readArtifact(item),
-              }, artRead === item.id ? '收起' : '阅读'),
+              }, artRead === item.id ? 'Collapse' : 'Read'),
               imageOf !== item.id ? null : h('div', {
                 className: 'fixed inset-0 z-[70] flex cursor-zoom-out items-center justify-center bg-black/55',
                 'data-drawer-image': '',
@@ -2650,7 +2650,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                 imageError !== null
                   ? h('div', { className: ERR_TEXT + ' rounded-xl bg-background-primary-default p-3' }, imageError)
                   : (imageData === null
-                    ? h('div', { className: HINT + ' rounded-xl bg-background-primary-default p-3' }, '正在读这张图…')
+                    ? h('div', { className: HINT + ' rounded-xl bg-background-primary-default p-3' }, 'Loading this image…')
                     : h('img', {
                       src: imageData, alt: item.title,
                       onClick: event => event.stopPropagation(),
@@ -2658,35 +2658,35 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                       style: { maxWidth: '92vw', maxHeight: '86vh' },
                     }))),
               h(Button, {
-                variant: 'ghost', size: 'sm', disabled: busy, title: '编辑正文',
+                variant: 'ghost', size: 'sm', disabled: busy, title: 'Edit body',
                 onClick: () => void editArtifact(item),
-              }, '正文'),
+              }, 'Body'),
               item.doc?.url
-                ? h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: '用最新正文覆盖云盘文档', onClick: () => void syncArtifactTo(item) }, '更新')
-                : h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: '写进需求文件夹', onClick: () => void syncArtifactTo(item) }, '归档'),
+                ? h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: 'Overwrite the Drive document with the latest body', onClick: () => void syncArtifactTo(item) }, 'Update')
+                : h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: 'Write into the requirement folder', onClick: () => void syncArtifactTo(item) }, 'Archive'),
               h(SelectField, {
                 style: { width: 92, height: 22, fontSize: 11 }, value: item.status, disabled: busy,
                 onChange: event => void setArtifactStatus(item, event.target.value),
               }, ARTIFACT_STATUS.map(value => h('option', { key: value, value }, ARTIFACT_STATUS_LABEL[value]))),
-              h(Button, { variant: 'ghost', size: 'sm', disabled: busy, 'aria-label': '删除这条交付物', onClick: () => void removeArtifact(item) }, '×'),
+              h(Button, { variant: 'ghost', size: 'sm', disabled: busy, 'aria-label': 'Delete this deliverable', onClick: () => void removeArtifact(item) }, '×'),
             ),
             artRead === item.id
               ? h('div', { className: 'md-content overflow-auto rounded-xl border border-separator-border bg-background-primary-default px-3 py-2', style: { maxHeight: 360 } }, artBodies[item.id] === undefined && artifactHasBody(item)
-                ? h('span', { className: HINT }, '读取中…')
+                ? h('span', { className: HINT }, 'Loading…')
                 : artifactBody(item).trim() === ''
-                  ? h('span', { className: HINT }, '这条交付物还没有正文。')
+                  ? h('span', { className: HINT }, 'This deliverable has no body text yet.')
                   : renderMarkdown(artifactBody(item)))
               : null,
           ))),
           artEdit === null ? null : h('div', { style: { marginTop: 8 } },
             h(MdField, {
               style: { width: '100%' }, rows: 8, value: artEdit.content,
-              placeholder: '写清楚做了什么、结论、风险。这段会原样写进云盘文档正文。',
+              placeholder: 'State what was done, the conclusion and the risks. This text is written into the Drive document body as is.',
               onChange: event => setArtEdit({ ...artEdit, content: event.target.value }),
             }),
             h('div', { className: ROW, style: { justifyContent: 'flex-end', marginTop: 8 } },
-              h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => setArtEdit(null) }, '取消'),
-              h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void saveArtifactContent({ id: artEdit.id }) }, '保存正文并同步'),
+              h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => setArtEdit(null) }, 'Cancel'),
+              h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void saveArtifactContent({ id: artEdit.id }) }, 'Save body and sync'),
             ),
           ),
           h('div', { className: ROW },
@@ -2695,55 +2695,55 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
               onChange: event => setArtifact({ ...artifact, kind: event.target.value }),
             }, ARTIFACT_KINDS.map(value => h('option', { key: value, value }, ARTIFACT_KIND_LABEL[value]))),
             h(TextField, {
-              style: { flex: 1 }, value: artifact.title, placeholder: '交付物名称，例如 登录模块技术方案',
+              style: { flex: 1 }, value: artifact.title, placeholder: 'Deliverable name, e.g. Login module technical design',
               onChange: event => setArtifact({ ...artifact, title: event.target.value }),
             }),
             h(TextField, {
-              style: { flex: 1 }, value: artifact.ref, placeholder: '路径 / 链接 / MR 号',
+              style: { flex: 1 }, value: artifact.ref, placeholder: 'Path / link / MR number',
               onChange: event => setArtifact({ ...artifact, ref: event.target.value }),
             }),
           ),
           h(MdField, {
             style: { width: '100%', marginTop: 8 }, rows: 5, value: artifact.content,
-            placeholder: '交付物正文（Markdown）。这段会原样写成云盘文档的正文：做什么、怎么做、结论、风险。留空也能登记，但云盘里只有标题。',
+            placeholder: 'Deliverable body (Markdown). It is written as is into the Drive document body: what, how, conclusion, risks. You can register with it empty, but the Drive will then only have a title.',
             onChange: event => setArtifact({ ...artifact, content: event.target.value }),
           }),
           h('div', { className: ROW, style: { justifyContent: 'flex-end', marginTop: 8 } },
             h(Button, {
               variant: 'secondary', size: 'sm', disabled: busy || artifact.title.trim() === '',
               onClick: () => void addArtifact(),
-            }, '登记并归档'),
+            }, 'Register and archive'),
           ),
         ),
       ),
       h(Section, { pane: 'test', current: pane, id: 'cases' },
-        h(SectionHead, null, '测试用例',
+        h(SectionHead, null, 'Test cases',
           h('span', { className: HINT }, caseSum.total === 0
-            ? '测试同学把用例登记在这里，逐条执行并回填结果'
-            : `${caseSummary}${staleCases > 0 ? ` · 需复跑 ${staleCases}` : ''}`),
+            ? 'QA registers test cases here, runs them one by one and fills in the results'
+            : `${caseSummary}${staleCases > 0 ? ` · ${staleCases} need re-running` : ''}`),
           h(Button, {
             variant: 'ghost', size: 'sm',
             disabled: caseGen.busy,
-            title: '按功能点 / 验收条件生成「标题草稿」：规则推断不出可执行断言，草稿不计入覆盖率。'
-              + '要能真的跑，请用测试专家 / studio_task_add_cases 补 method+path 或 command。',
+            title: 'Generate "title drafts" from feature points / acceptance criteria: rules cannot infer executable assertions, so drafts do not count toward coverage.'
+              + ' To make them runnable, use the QA expert / studio_task_add_cases to add method+path or command.',
             onClick: () => void generateCases(),
-          }, caseGen.busy ? '生成中…' : '生成用例草稿'),
+          }, caseGen.busy ? 'Generating…' : 'Generate test case drafts'),
           h(Button, {
             variant: 'primary', size: 'sm',
             disabled: caseRun.busy || cases.filter(item => item.http != null || item.shell != null || item.db != null || item.browser != null).length === 0,
             onClick: () => void runCases(undefined),
-          }, caseRun.busy ? '运行中…' : [uiIcon(h, 'run'), ' 跑用例'])),
+          }, caseRun.busy ? 'Running…' : [uiIcon(h, 'run'), ' Run test cases'])),
         h('div', { className: SECTION_BODY, 'data-scroll': '1' },
           caseEditBlock(),
-          caseRun.busy ? h('div', { className: 'sticky top-0 z-10 rounded-lg bg-background-primary-default px-2 py-1 text-caption-1-regular text-text-secondary', 'data-case-running': '' }, '正在跑用例…') : null,
+          caseRun.busy ? h('div', { className: 'sticky top-0 z-10 rounded-lg bg-background-primary-default px-2 py-1 text-caption-1-regular text-text-secondary', 'data-case-running': '' }, 'Running test cases…') : null,
           caseRun.note === '' ? null : h('div', { className: HINT, style: { position: 'sticky', top: 0, zIndex: 5, background: 'inherit' }, 'data-run-note': '' }, caseRun.note),
           h('div', { className: C1, 'data-case-filter': '' },
-            ...[['all', '全部', caseSum.total], ['pending', '未跑', casePending], ['fail', '不通过', caseFail], ['skip', '跳过', caseSkip], ['pass', '通过', casePass]]
+            ...[['all', 'All', caseSum.total], ['pending', 'Not run', casePending], ['fail', 'Failed', caseFail], ['skip', 'Skipped', caseSkip], ['pass', 'Passed', casePass]]
               .map(([id, label, count]) => h(ChipField, {
                 key: id, variant: caseFilter === id ? 'soft' : 'gray', className: 'cursor-pointer',
                 'data-case-filter-chip': id,
                 role: 'button', tabIndex: 0, 'aria-pressed': caseFilter === id,
-                'aria-label': `筛选用例：${label}`,
+                'aria-label': `Filter test cases: ${label}`,
                 onClick: () => setCaseFilter(id),
                 onKeyDown: event => {
                   if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setCaseFilter(id) }
@@ -2751,18 +2751,18 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
               }, `${label} ${count}`)),
             h('div', { className: 'w-56 max-w-full' },
               h(TextField, {
-                value: caseQuery, placeholder: '筛标题 / 期望 / 记录', 'aria-label': '筛用例',
+                value: caseQuery, placeholder: 'Filter by title / expected / record', 'aria-label': 'Filter test cases',
                 onChange: event => setCaseQuery(event.target.value),
               })),
-            caseFilter === 'all' && caseQuery === '' ? null : h(Button, { variant: 'ghost', size: 'sm', onClick: () => { setCaseFilter('all'); setCaseQuery('') } }, '清除筛选'),
+            caseFilter === 'all' && caseQuery === '' ? null : h(Button, { variant: 'ghost', size: 'sm', onClick: () => { setCaseFilter('all'); setCaseQuery('') } }, 'Clear filters'),
           ),
           caseGen.note === '' ? null : h('div', { className: HINT }, caseGen.note),
           caseSum.total === 0
-            ? h(EmptyState, { title: '还没有用例。', hint: '测试同学把用例登记在这里，逐条执行并回填结果。' })
+            ? h(EmptyState, { title: 'No test cases yet.', hint: 'QA registers test cases here, runs them one by one and fills in the results.' })
             : parts === null
-              ? h('div', { className: HINT }, '载入用例…')
+              ? h('div', { className: HINT }, 'Loading test cases…')
               : visibleCases.length === 0
-                ? h('div', { className: HINT }, '没有匹配的用例。')
+                ? h('div', { className: HINT }, 'No matching test cases.')
                 : visibleCases.map(item => h('div', {
                 key: item.id,
                 'data-result': item.result,
@@ -2773,60 +2773,60 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
               },
               h(SelectField, {
                 size: 'sm', style: { width: 88 }, value: item.result, disabled: busy,
-                'aria-label': `用例结果：${item.title}`,
+                'aria-label': `Test case result: ${item.title}`,
                 onChange: event => void setCaseResult(item, event.target.value),
               }, CASE_RESULTS.map(value => h('option', { key: value, value }, CASE_RESULT_LABEL[value]))),
               h('div', { className: GROW },
                 h('div', { className: 'line-clamp-2 text-body-2-semibold text-text-primary', title: item.title }, item.title),
                 h('div', { className: ROW, style: { gap: 8, alignItems: 'center', marginTop: 2 } },
                   h(ChipField, { variant: CASE_RESULT_CHIP[item.result] ?? 'neutral', 'data-case-result': item.result }, CASE_RESULT_LABEL[item.result] ?? item.result),
-                  h(ChipField, { variant: 'soft' }, CASE_TYPE_LABEL[item.type ?? 'functional'] ?? '功能'),
+                  h(ChipField, { variant: 'soft' }, CASE_TYPE_LABEL[item.type ?? 'functional'] ?? 'Functional'),
                   h(SelectField, {
                     size: 'sm', style: { width: 108 },
                     value: item.tier ?? '',
                     disabled: busy,
-                    title: `${CASE_TIER_HINT[item.tierEffective ?? 'other'] ?? ''}（当前按${item.tier === '' || item.tier === undefined ? '断言推断' : '手动指定'}：${CASE_TIER_FULL[item.tierEffective ?? 'other'] ?? '其它'}）`,
+                    title: `${CASE_TIER_HINT[item.tierEffective ?? 'other'] ?? ''} (currently ${item.tier === '' || item.tier === undefined ? 'inferred from assertions' : 'set manually'}: ${CASE_TIER_FULL[item.tierEffective ?? 'other'] ?? 'Other'})`,
                     'data-case-tier-select': item.id,
                     onChange: event => void setCaseTier(item, event.target.value),
                   },
-                    h('option', { value: '' }, `自动·${CASE_TIER_LABEL[item.tierEffective ?? 'other'] ?? '其它'}`),
+                    h('option', { value: '' }, `Auto · ${CASE_TIER_LABEL[item.tierEffective ?? 'other'] ?? 'Other'}`),
                     CASE_TIERS.map(value => h('option', { key: value, value }, CASE_TIER_LABEL[value])),
                   ),
                   h(ChipField, { variant: 'soft', 'data-pri': item.priority ?? 'p2' }, String(item.priority ?? 'p2').toUpperCase()),
                   item.stale === true
-                    ? h(ChipField, { variant: 'yellow', 'data-stale': '1', title: '需求文档更新后还没复跑：这条结果可能是旧口径' }, '需复跑')
+                    ? h(ChipField, { variant: 'yellow', 'data-stale': '1', title: 'Not re-run since the requirement document was updated: this result may reflect old criteria' }, 'Re-run needed')
                     : null,
                   caseBugMap[item.id] !== undefined
-                    ? h(ChipField, { variant: 'rose', 'data-case-bug': caseBugMap[item.id], title: '这条用例失败后自动开的缺陷' }, '缺陷 ' + caseBugMap[item.id])
+                    ? h(ChipField, { variant: 'rose', 'data-case-bug': caseBugMap[item.id], title: 'Bug opened automatically after this test case failed' }, 'Bug ' + caseBugMap[item.id])
                     : null,
-                  String(item.preconditions ?? '') === '' ? null : h('span', { className: HINT }, `前置：${item.preconditions}`),
-                  (item.steps ?? []).length === 0 ? null : h('span', { className: HINT }, `步骤 ${item.steps.length} 条`),
+                  String(item.preconditions ?? '') === '' ? null : h('span', { className: HINT }, `Preconditions: ${item.preconditions}`),
+                  (item.steps ?? []).length === 0 ? null : h('span', { className: HINT }, `${item.steps.length} step(s)`),
                 ),
                 item.expected === '' ? null : h('div', { className: 'md-content min-w-0 text-caption-1-regular text-text-secondary', 'data-case-expected': '' },
-                  h('span', { className: HINT }, '期望：'),
+                  h('span', { className: HINT }, 'Expected:'),
                   renderMarkdown(item.expected)),
               expandedCaseIds.has(item.id) === true ? h('div', { className: C4, 'data-case-details': '' },
               // 四种可执行用例各显示自己的定义。以前这里是一个三元链，db 那条永远走不到。
               (() => {
                 if (item.browser != null) {
-                  return h('div', { className: ART_REF }, `浏览器：${item.browser.url}`
-                    + (item.browser.expectText ? ` → 含 «${item.browser.expectText}»` : '')
-                    + (item.browser.expectSelector ? ` → 存在 ${item.browser.expectSelector}` : '')
-                    + ((item.browser.steps ?? []).length > 0 ? ` · ${item.browser.steps.length} 步` : ''))
+                  return h('div', { className: ART_REF }, `Browser: ${item.browser.url}`
+                    + (item.browser.expectText ? ` → contains «${item.browser.expectText}»` : '')
+                    + (item.browser.expectSelector ? ` → exists ${item.browser.expectSelector}` : '')
+                    + ((item.browser.steps ?? []).length > 0 ? ` · ${item.browser.steps.length} step(s)` : ''))
                 }
                 if (item.shell != null) return h('div', { className: ART_REF }, 'shell：' + item.shell.command)
                 if (item.db != null) return h('div', { className: ART_REF }, 'db：' + item.db.sql)
-                if (item.http != null) return h('div', { className: ART_REF }, `接口：${item.http.method} ${item.http.url} → 期望 ${item.http.expectStatus}${item.http.expectContains ? ` 且含 «${item.http.expectContains}»` : ''}`)
+                if (item.http != null) return h('div', { className: ART_REF }, `API: ${item.http.method} ${item.http.url} → expected ${item.http.expectStatus}${item.http.expectContains ? ` and contains «${item.http.expectContains}»` : ''}`)
                 return null
               })(),
-                item.lastRun == null ? null : h('div', { className: ART_REF }, `${item.lastRun.ok ? '通过' : '不通过'} 最近执行：${item.lastRun.status === 0 ? item.lastRun.error : `${item.lastRun.status} · ${item.lastRun.ms}ms`}（${fmtTime(item.lastRun.at)}）`),
-                item.lastRun?.response ? h('div', { className: NOTE_BOX }, `响应片段：${String(item.lastRun.response).slice(0, 400)}${String(item.lastRun.response).length > 400 ? '…' : ''}`) : null,
-                (item.lastRun?.steps ?? []).length === 0 ? null : h('div', { className: ART_REF }, `步骤：${item.lastRun.steps.map(step => `${step.ok ? '' : '失败 · '}${step.method} ${step.url}${step.status === 0 ? '' : ` → ${step.status}`}`).join('；')}`),
-                (item.http?.steps ?? []).length === 0 ? null : h(ChipField, { variant: 'soft' }, `多步 ${item.http.steps.length}`),
+                item.lastRun == null ? null : h('div', { className: ART_REF }, `${item.lastRun.ok ? 'Passed' : 'Failed'} · latest run: ${item.lastRun.status === 0 ? item.lastRun.error : `${item.lastRun.status} · ${item.lastRun.ms}ms`} (${fmtTime(item.lastRun.at)})`),
+                item.lastRun?.response ? h('div', { className: NOTE_BOX }, `Response snippet: ${String(item.lastRun.response).slice(0, 400)}${String(item.lastRun.response).length > 400 ? '…' : ''}`) : null,
+                (item.lastRun?.steps ?? []).length === 0 ? null : h('div', { className: ART_REF }, `Steps: ${item.lastRun.steps.map(step => `${step.ok ? '' : 'failed · '}${step.method} ${step.url}${step.status === 0 ? '' : ` → ${step.status}`}`).join('; ')}`),
+                (item.http?.steps ?? []).length === 0 ? null : h(ChipField, { variant: 'soft' }, `Multi-step ${item.http.steps.length}`),
                 ((state.requirements ?? []).find(entry => entry.id === task.requirementId)?.points ?? []).length === 0
-                  ? (item.pointId ? h('div', { className: ART_REF }, `功能点：${item.pointId}`) : null)
+                  ? (item.pointId ? h('div', { className: ART_REF }, `Feature point: ${item.pointId}`) : null)
                   : h('div', { className: ROW, style: { gap: 8, alignItems: 'center' } },
-                      h('span', { className: HINT }, '功能点'),
+                      h('span', { className: HINT }, 'Feature point'),
                       h(SelectField, {
                         style: { width: 190, height: 26 },
                         value: item.pointId ?? '',
@@ -2837,22 +2837,22 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                           } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
                         },
                       },
-                        h('option', { value: '' }, '不归功能点'),
+                        h('option', { value: '' }, 'Not tied to a feature point'),
                         ((state.requirements ?? []).find(entry => entry.id === task.requirementId)?.points ?? []).map(point => h('option', { key: point.id, value: point.id }, `${point.id} ${point.title}`)),
                       ),
                     ),
                 item.note === '' ? null : h('div', { className: 'md-content min-w-0 text-caption-1-regular text-text-secondary', 'data-case-note': '' },
-                  h('span', { className: HINT }, '记录：'),
+                  h('span', { className: HINT }, 'Record:'),
                   renderMarkdown(item.note),
                   item.by ? h('span', { className: HINT }, ` — ${item.by}`) : null),
                 h('div', { className: 'flex justify-end gap-2' },
                   h(Button, {
                     variant: 'ghost', size: 'sm', disabled: busy,
-                    title: '标记为不稳定用例：失败时不自动开缺陷',
+                    title: 'Mark as flaky test case: failures do not open bugs automatically',
                     'data-flaky': item.flaky === true ? '1' : '0',
                     onClick: () => void toggleFlaky(item),
-                  }, item.flaky === true ? '恢复稳定' : '标记不稳定'),
-                  h(Button, { variant: 'danger', size: 'sm', disabled: busy, title: '删除这条用例（先确认）', 'aria-label': '删除这条用例', onClick: () => void removeCase(item) }, '删除这条用例')),
+                  }, item.flaky === true ? 'Mark stable' : 'Mark flaky'),
+                  h(Button, { variant: 'danger', size: 'sm', disabled: busy, title: 'Delete this test case (asks for confirmation)', 'aria-label': 'Delete this test case', onClick: () => void removeCase(item) }, 'Delete this test case')),
               ) : null,
               ),
               h('div', { className: 'flex shrink-0 items-start gap-1' },
@@ -2860,50 +2860,50 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                 variant: 'ghost', size: 'sm',
                 'data-case-expand': item.id,
                 'aria-expanded': expandedCaseIds.has(item.id),
-                title: '展开/收起这条用例的接口定义、响应、步骤与功能点',
+                title: 'Expand / collapse the API definition, response, steps and feature point of this test case',
                 onClick: () => setExpandedCaseIds(previous => {
                   const next = new Set(previous)
                   if (next.has(item.id)) next.delete(item.id)
                   else next.add(item.id)
                   return next
                 }),
-              }, expandedCaseIds.has(item.id) ? '收起' : '详情'),
+              }, expandedCaseIds.has(item.id) ? 'Collapse' : 'Details'),
               (item.http == null && item.shell == null && item.db == null && item.browser == null)
                 ? null
-                : h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: '改这条用例的定义（地址 / 命令 / SQL / 断言）；lastRun 与历史保留', onClick: () => void editCaseDefinition(item) }, '改定义'),
+                : h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: 'Edit the definition of this test case (URL / command / SQL / assertions); lastRun and history are kept', onClick: () => void editCaseDefinition(item) }, 'Edit definition'),
               (item.http == null && item.shell == null && item.db == null && item.browser == null)
                 ? null
-                : h(Button, { variant: 'ghost', size: 'sm', disabled: caseRun.busy, title: '跑这条用例', 'aria-label': '跑这条用例', onClick: () => void runCases(item.id) }, uiIcon(h, 'run')),
+                : h(Button, { variant: 'ghost', size: 'sm', disabled: caseRun.busy, title: 'Run this test case', 'aria-label': 'Run this test case', onClick: () => void runCases(item.id) }, uiIcon(h, 'run')),
               ))),
 
           h('div', { className: ROW },
             h(TextField, {
-              style: { flex: 1 }, value: newCase.title, placeholder: '用例：做什么，例如 用错误密码连续登录 5 次',
+              style: { flex: 1 }, value: newCase.title, placeholder: 'Test case: what to do, e.g. Log in 5 times in a row with a wrong password',
               onChange: event => setNewCase({ ...newCase, title: event.target.value }),
             }),
             h(TextField, {
-              style: { flex: 1 }, value: newCase.expected, placeholder: '期望结果，例如 第 5 次返回 429 并锁定 10 分钟',
+              style: { flex: 1 }, value: newCase.expected, placeholder: 'Expected result, e.g. The 5th attempt returns 429 and locks the account for 10 minutes',
               onChange: event => setNewCase({ ...newCase, expected: event.target.value }),
             }),
-            h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: '加一条单元测试用例：跑仓库里的单测命令，断言退出码与输出（需要先在设置里打开 allowShell）', onClick: () => void addShellCase('unit') }, '＋ 单元'),
-            h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: '加一条 shell 用例：跑命令看退出码与输出（需要先在设置里打开 allowShell）', onClick: () => void addShellCase() }, '＋ shell'),
-            h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: '加一条数据库用例：查库断言行数与某列值（需要先在设置里打开 allowDb）', onClick: () => void addDbCase() }, '＋ 数据库'),
-            h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: '加一条浏览器用例：真开 Chrome/Edge 打开页面，断言看得见的东西（需要先在设置里打开 allowBrowser）', onClick: () => void addBrowserCase() }, '＋ 浏览器'),
-            h(Button, { variant: 'secondary', size: 'sm', disabled: busy || newCase.title.trim() === '', onClick: () => void addCase() }, '＋ 加用例'),
+            h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: 'Add a unit test case: runs the repo unit-test command and asserts the exit code and output (requires allowShell to be enabled in settings first)', onClick: () => void addShellCase('unit') }, '+ Unit'),
+            h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: 'Add a shell test case: runs a command and checks the exit code and output (requires allowShell to be enabled in settings first)', onClick: () => void addShellCase() }, '+ shell'),
+            h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: 'Add a database test case: queries the database and asserts the row count and a column value (requires allowDb to be enabled in settings first)', onClick: () => void addDbCase() }, '+ Database'),
+            h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: 'Add a browser test case: opens a real Chrome/Edge page and asserts what is visible (requires allowBrowser to be enabled in settings first)', onClick: () => void addBrowserCase() }, '+ Browser'),
+            h(Button, { variant: 'secondary', size: 'sm', disabled: busy || newCase.title.trim() === '', onClick: () => void addCase() }, '+ Add test case'),
           ),
           (() => {
             const points = (state.requirements ?? []).find(entry => entry.id === task.requirementId)?.points ?? []
             if (points.length === 0) return null
             return h('div', { className: ROW, style: { gap: 8, alignItems: 'center', marginTop: 8 }, 'data-case-point-row': '' },
-              h('span', { className: HINT }, '这条用例算在'),
+              h('span', { className: HINT }, 'This test case counts under'),
               h(SelectField, {
                 style: { width: 240, height: 28 }, value: newCase.pointId ?? '',
                 onChange: event => setNewCase({ ...newCase, pointId: event.target.value }),
               },
-                h('option', { value: '' }, '不归功能点'),
+                h('option', { value: '' }, 'Not tied to a feature point'),
                 points.map(point => h('option', { key: point.id, value: point.id }, point.id + '｜' + point.title)),
               ),
-              h('span', { className: HINT }, '默认跟卡上的功能点；改这里只影响新加的这条'),
+              h('span', { className: HINT }, 'Defaults to the card feature point; changing it here only affects the newly added one'),
             )
           })(),
           h('div', { className: ROW, style: { gap: 8, flexWrap: 'wrap', marginTop: 8 } },
@@ -2916,80 +2916,80 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
               onChange: event => setNewCase({ ...newCase, priority: event.target.value }),
             }, CASE_PRIORITIES.map(value => h('option', { key: value, value }, value.toUpperCase()))),
             h(SelectField, {
-              style: { width: 104 }, value: newCase.tier ?? '', title: '测试层级：自动 = 按断言推断（接口/数据库 → 集成，浏览器 → 端到端，单测命令 → 单元）',
+              style: { width: 104 }, value: newCase.tier ?? '', title: 'Test tier: Auto = inferred from assertions (API/database → integration, browser → end-to-end, unit-test command → unit)',
               onChange: event => setNewCase({ ...newCase, tier: event.target.value }),
             },
-              h('option', { value: '' }, '层级·自动'),
+              h('option', { value: '' }, 'Tier · Auto'),
               CASE_TIERS.map(value => h('option', { key: value, value }, CASE_TIER_FULL[value])),
             ),
             h(TextField, {
-              style: { flex: 1, minWidth: 200 }, value: newCase.preconditions ?? '', placeholder: '前置条件，例如 会员等级≥银卡、账户余额充足',
+              style: { flex: 1, minWidth: 200 }, value: newCase.preconditions ?? '', placeholder: 'Preconditions, e.g. Membership level ≥ Silver, sufficient account balance',
               onChange: event => setNewCase({ ...newCase, preconditions: event.target.value }),
             }),
           ),
           h('div', { className: FIELD },
-            h('label', {}, '测试步骤（可选，一行一步）'),
+            h('label', {}, 'Test steps (optional, one step per line)'),
             h(TextAreaField, {
               rows: 2, value: newCase.stepsText ?? '',
-              placeholder: '1. 打开积分抵扣页\n2. 选择「抵扣 10 元」\n3. 提交订单',
+              placeholder: '1. Open the points-redemption page\n2. Select "Redeem 10"\n3. Submit the order',
               onChange: event => setNewCase({ ...newCase, stepsText: event.target.value }),
             }),
           ),
           h('div', { className: FIELD },
-            h('label', {}, '多步接口（可选，一行一步：METHOD url | 期望状态码 | 提取变量）'),
+            h('label', {}, 'Multi-step API (optional, one step per line: METHOD url | expected status | extracted variable)'),
             h(TextAreaField, {
               rows: 3, value: newCase.steps,
               placeholder: 'POST /api/auth/login | 200 | data.token\nGET /api/points | 200 |',
               onChange: event => setNewCase({ ...newCase, steps: event.target.value }),
             }),
-            h('div', { className: HINT }, '先登录取 token、再带 token 调业务接口时用；变量写成 {{data.token}} 放进 url 或 body。第一步失败后面不会跑。'),
+            h('div', { className: HINT }, 'Use when you log in to get a token and then call business APIs with it; write variables as {{data.token}} in the url or body. If the first step fails, the rest do not run.'),
           ),
           testPlanBlock(),
         ),
       ),
       h(Section, { pane: 'overview', current: pane, id: 'meta' },
-        h(SectionHead, null, '其它信息'),
+        h(SectionHead, null, 'Other information'),
       h('dl', {
         className: 'grid gap-x-3 gap-y-2 rounded-xl border border-separator-border bg-background-secondary-default p-3 text-caption-1-regular [&>dt]:text-text-tertiary [&>dd]:m-0 [&>dd]:break-all [&>dd]:text-text-primary',
         style: { gridTemplateColumns: '92px 1fr' },
         'data-drawer-kv': '',
       },
-        h('dt', {}, '编号'), h('dd', {}, task.code === undefined || task.code === '' ? '未挂需求（无编号）' : task.code),
-        h('dt', {}, '所属需求'), h('dd', {}, (() => {
+        h('dt', {}, 'Number'), h('dd', {}, task.code === undefined || task.code === '' ? 'No requirement (no number)' : task.code),
+        h('dt', {}, 'Requirement'), h('dd', {}, (() => {
           const req = (state.requirements ?? []).find(item => item.id === task.requirementId)
-          if (req === undefined) return '未挂需求'
+          if (req === undefined) return 'No requirement'
           const label = `${req.code || req.id}｜${req.title}`
           /* 卡 → 需求以前没有入口（纯文本），这里点开需求详情。 */
           return typeof onOpenRequirement === 'function' ? h('button', { className: 'hover:underline', onClick: () => onOpenRequirement(req.id) }, label) : label
         })()),
-        h('dt', {}, '所属项目'), h('dd', {}, (state.config?.projects ?? []).find(item => item.id === task.project)?.name ?? '未归属项目'),
-        h('dt', {}, '迭代'), h('dd', {}, ((state.config?.projects ?? []).find(item => item.id === task.project)?.iterations ?? []).find(item => item.id === task.iteration)?.name ?? '未排期'),
-        h('dt', {}, '服务'), h('dd', {}, (() => {
+        h('dt', {}, 'Project'), h('dd', {}, (state.config?.projects ?? []).find(item => item.id === task.project)?.name ?? 'Not in any project'),
+        h('dt', {}, 'Iteration'), h('dd', {}, ((state.config?.projects ?? []).find(item => item.id === task.project)?.iterations ?? []).find(item => item.id === task.iteration)?.name ?? 'Unscheduled'),
+        h('dt', {}, 'Service'), h('dd', {}, (() => {
           const project = (state.config?.projects ?? []).find(item => item.id === task.project)
-          if ((task.service ?? '') === '') return '未指定（用项目默认目录）'
+          if ((task.service ?? '') === '') return 'Not specified (uses the project default directory)'
           const service = (project?.services ?? []).find(item => item.id === task.service)
-          if (service === undefined) return `${task.service}（已失效）`
+          if (service === undefined) return `${task.service} (no longer valid)`
           const deps = (service.dependsOn ?? [])
             .map(id => (project.services ?? []).find(one => one.id === id))
             .filter(one => one !== undefined)
-          const depNote = deps.length === 0 ? '' : ` · 依赖 ${deps.map(one => one.name).join('、')}`
+          const depNote = deps.length === 0 ? '' : ` · depends on ${deps.map(one => one.name).join(', ')}`
           return `${service.name}${service.repoPath ? ` · ${service.repoPath}` : ''}${depNote}`
         })()),
-        h('dt', {}, '父任务'), h('dd', {}, (() => {
-          if (task.parent === '' || task.parent === undefined) return '无'
+        h('dt', {}, 'Parent task'), h('dd', {}, (() => {
+          if (task.parent === '' || task.parent === undefined) return 'None'
           const parent = (state.tasks ?? []).find(item => item.id === task.parent)
           return parent === undefined ? task.parent : `${parent.code || parent.id}｜${parent.title}`
         })()),
-        h('dt', {}, '来源用例'), h('dd', {}, task.bugSource == null
-          ? '无（不是用例自动开的缺陷）'
-          : `${task.bugSource.code || task.bugSource.taskId} · ${task.bugSource.caseTitle}（判失败于 ${fmtTime(task.bugSource.at)}，${task.bugSource.by || '系统'}）`),
-        h('dt', {}, '关联缺陷'), h('dd', {}, (() => {
+        h('dt', {}, 'Source test case'), h('dd', {}, task.bugSource == null
+          ? 'None (not a bug opened automatically from a test case)'
+          : `${task.bugSource.code || task.bugSource.taskId} · ${task.bugSource.caseTitle} (failed at ${fmtTime(task.bugSource.at)}, ${task.bugSource.by || 'System'})`),
+        h('dt', {}, 'Linked bugs'), h('dd', {}, (() => {
           const bugs = (state.tasks ?? []).filter(item => item.bugSource != null && item.bugSource.taskId === task.id)
           return bugs.length === 0
-            ? '无'
+            ? 'None'
             : bugs.map(item => `${item.code || item.id}（${(state.statuses ?? []).find(entry => entry.id === item.status)?.label ?? item.status}）`).join('、')
         })()),
-        h('dt', {}, '飞书会话'), h('dd', {}, task.feishuThread === '' || task.feishuThread === undefined ? '未关联' : task.feishuThread),
+        h('dt', {}, 'Feishu thread'), h('dd', {}, task.feishuThread === '' || task.feishuThread === undefined ? 'Not linked' : task.feishuThread),
       ),
       (() => {
         /* /state 每轮只带最近 12 条（全量时 75 张卡的 /state 是 1.34 MB，其中 383 KB 是历史里的长备注），
@@ -2998,7 +2998,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
         const full = historyAll === null ? trimmed : historyAll
         const history = [...full].reverse()
         const total = Number(task.historyTotal ?? trimmed.length)
-        if (history.length === 0) return h('div', { className: 'mt-3 ' + HINT, 'data-status-history': '' }, '状态历史：无')
+        if (history.length === 0) return h('div', { className: 'mt-3 ' + HINT, 'data-status-history': '' }, 'Status history: none')
         const row = (item, index) => {
           const label = (state.statuses ?? []).find(entry => entry.id === item.status)?.label ?? String(item.status ?? '')
           return h('li', {
@@ -3019,14 +3019,14 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
         const rest = history.slice(5)
         return h('div', { className: 'mt-3 flex min-w-0 flex-col gap-2', 'data-status-history': '' },
           h('div', { className: 'flex min-w-0 flex-wrap items-center justify-between gap-2' },
-            h('div', { className: 'text-caption-2-medium text-text-secondary' }, `状态历史（${total}）`),
+            h('div', { className: 'text-caption-2-medium text-text-secondary' }, `Status history (${total})`),
             total > trimmed.length && historyAll === null
-              ? h(Button, { variant: 'ghost', size: 'xs', 'data-history-load-all': '', disabled: historyBusy, onClick: loadFullHistory }, historyBusy ? '加载中…' : `加载全部 ${total} 条`)
+              ? h(Button, { variant: 'ghost', size: 'xs', 'data-history-load-all': '', disabled: historyBusy, onClick: loadFullHistory }, historyBusy ? 'Loading…' : `Load all ${total}`)
               : null,
-            h('span', { className: HINT }, '最新的在最上面')),
+            h('span', { className: HINT }, 'Newest first')),
           h('ol', { className: C2 }, recent.map(row)),
           rest.length === 0 ? null : h('details', { className: 'rounded-lg border border-separator-border px-3 py-2', 'data-history-rest': '' },
-            h('summary', { className: 'cursor-pointer text-caption-1-regular text-text-secondary' }, `展开其余 ${rest.length} 条`),
+            h('summary', { className: 'cursor-pointer text-caption-1-regular text-text-secondary' }, `Show the other ${rest.length}`),
             h('ol', { className: 'mt-2 flex min-w-0 flex-col gap-2' }, rest.map(row))),
         )
       })(),
@@ -3034,42 +3034,42 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       /* 删卡入口：`remove()` 之前只有定义、没有按钮（2026-12-02 用户「看不到删卡的地方」——
          一个 refactor 把唯一的入口弄丢了）。放在概览最下面，二次确认走 confirmDialog。 */
       h(Section, { pane: 'overview', current: pane, id: 'danger' },
-        h(SectionHead, null, '危险操作',
-          h('span', { className: HINT }, '删除后不可恢复：卡片会从看板与需求里消失')),
+        h(SectionHead, null, 'Danger zone',
+          h('span', { className: HINT }, 'Cannot be undone after deletion: the card disappears from the board and the requirement')),
         h('div', { className: SECTION_BODY },
           h(Button, {
             variant: 'danger',
             size: 'sm',
             disabled: busy,
             'data-task-delete': '',
-            title: '删除这张卡（会二次确认）',
+            title: 'Delete this card (asks for confirmation)',
             onClick: () => void remove(),
-          }, '删除这张卡'),
+          }, 'Delete this card'),
         ),
       ),
       h(Section, { pane: 'discuss', current: pane, id: 'comments' },
-        h(SectionHead, null, `评论（${commentTotal}）`, h('span', { className: HINT }, '最新的在最上面')),
+        h(SectionHead, null, `Comments (${commentTotal})`, h('span', { className: HINT }, 'Newest first')),
         commentTotal === 0
-          ? h(EmptyState, { title: '还没有评论。', hint: '在下面输入，或用 @专家名 直接点名派活。' })
+          ? h(EmptyState, { title: 'No comments yet.', hint: 'Type below, or @mention an expert to dispatch work directly.' })
           : commentList === null
-            ? h('div', { className: HINT, style: { padding: '8px 2px' } }, '载入评论…')
+            ? h('div', { className: HINT, style: { padding: '8px 2px' } }, 'Loading comments…')
             : h('div', { className: C2, 'data-drawer-comments': '' },
             commentList.slice().reverse().map(item => {
               const experts = state.config?.experts ?? []
               const expert = experts.find(entry => entry.name === item.author)
                 ?? experts.find(entry => item.author !== undefined && item.author !== ''
                   && (entry.name.includes(item.author) || item.author.includes(entry.name)))
-                ?? experts.find(entry => item.author === (ROLE_LABEL[entry.role] ?? ''))
+                ?? experts.find(entry => item.author === (ROLE_LABEL[entry.role] ?? '') || item.author === ({ product: '产品', architect: '架构', dev: '研发', qa: '测试', ops: '运营' }[entry.role] ?? '\u0000'))
               // 没写 kind 的历史评论：作者对不上任何专家、也不像角色名，就按「人」处理，
               // 避免人也画出机器人头像。
-              const looksAi = /产品|架构|研发|开发|测试|运维|专家/.test(String(item.author ?? ''))
+              const looksAi = /产品|架构|研发|开发|测试|运维|专家|Product|Architect|Developer|\bDev\b|\bQA\b|Ops|Expert/i.test(String(item.author ?? ''))
               const human = item.kind === 'human' ? true : item.kind === 'agent' ? false : !(expert !== undefined || looksAi)
               /* 登录后作者记的是登录名：只有它等于当前登录人才显示「我」，
                  否则同事的评论会被误认成自己（以前作者一律写死「人」，所有人都看到「我提出」）。 */
               const me = currentUser()
               const mine = human && (item.author === undefined || item.author === '' || item.author === me)
               const who = human
-                ? (mine ? '我' : item.author)
+                ? (mine ? 'Me' : item.author)
                 : (expert?.name ?? (item.author === '' || item.author === undefined ? 'AI' : item.author))
               // 老评论的作者可能是「架构」「研发」这类简写，或带 emoji 前缀；
               // 能对上专家就统一显示专家本名，对不上原样显示。
@@ -3092,23 +3092,23 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                 h('div', { className: C4 },
                   h('div', { className: C1 },
                     h('span', { className: C5 }, who),
-                    h('span', { className: 'rounded-full border border-separator-border px-2 text-caption-1-regular text-text-tertiary' }, human ? (mine ? '我提出' : '人提出') : 'AI 回复'),
+                    h('span', { className: 'rounded-full border border-separator-border px-2 text-caption-1-regular text-text-tertiary' }, human ? (mine ? 'Raised by me' : 'Raised by a person') : 'AI reply'),
                     expert !== undefined && expert.domain !== '' ? h(ChipField, { variant: 'gray', 'data-role': expert.role }, expert.domain) : null,
                     h('div', { className: 'ml-auto flex items-center gap-1' },
                       h('span', { className: 'text-caption-1-regular text-text-tertiary tabular-nums' }, fmtTime(item.at)),
-                      h(Button, { variant: 'ghost', size: 'xs', disabled: busy, title: '编辑这条评论', 'data-comment-edit': item.id, onClick: () => startCommentEdit(item) }, '编辑'),
-                      h(Button, { variant: 'ghost', size: 'xs', disabled: busy, title: '删除这条评论', 'data-comment-delete': item.id, onClick: () => void removeComment(item) }, '删除'),
+                      h(Button, { variant: 'ghost', size: 'xs', disabled: busy, title: 'Edit this comment', 'data-comment-edit': item.id, onClick: () => startCommentEdit(item) }, 'Edit'),
+                      h(Button, { variant: 'ghost', size: 'xs', disabled: busy, title: 'Delete this comment', 'data-comment-delete': item.id, onClick: () => void removeComment(item) }, 'Delete'),
                     ),
                   ),
                   commentEdit !== null && commentEdit.id === item.id
                     ? h('div', { className: C2 },
                       h(TextAreaField, {
-                        rows: 3, value: commentEdit.body, 'aria-label': '编辑评论',
+                        rows: 3, value: commentEdit.body, 'aria-label': 'Edit comment',
                         onChange: event => setCommentEdit({ ...commentEdit, body: event.target.value }),
                       }),
                       h('div', { className: 'flex justify-end gap-2' },
-                        h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => setCommentEdit(null) }, '取消'),
-                        h(Button, { variant: 'primary', size: 'sm', disabled: busy || commentEdit.body.trim() === '', onClick: () => void saveCommentEdit() }, '保存'),
+                        h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => setCommentEdit(null) }, 'Cancel'),
+                        h(Button, { variant: 'primary', size: 'sm', disabled: busy || commentEdit.body.trim() === '', onClick: () => void saveCommentEdit() }, 'Save'),
                       ),
                     )
                     : h('div', {
@@ -3116,7 +3116,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                         + (human ? 'bg-background-secondary-default ' : 'bg-background-primary-default ')
                         + roleRail,
                     },
-                      bodyNodes.length === 0 ? h('span', { className: HINT }, '（这条评论没有正文）') : bodyNodes),
+                      bodyNodes.length === 0 ? h('span', { className: HINT }, '(this comment has no body)') : bodyNodes),
                 ),
               )
             }),
@@ -3130,8 +3130,8 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
           h(Button, {
             variant: 'secondary', size: 'sm', disabled: busy,
             onClick: () => { setActive(0); setPicker(current => (current === null || current.inline) ? { query: '', from: null, inline: false } : null) },
-          }, picker === null ? `@ 提到谁（${roster.length}）` : '收起名单'),
-          h('span', { className: HINT }, '也可以在输入框里直接打「@」搜'),
+          }, picker === null ? `@ Mention (${roster.length})` : 'Hide list'),
+          h('span', { className: HINT }, 'You can also type "@" in the input to search'),
         ),
         picker !== null
           ? h(MentionPicker, {
@@ -3147,7 +3147,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
         h('div', { className: C2, 'data-drawer-composer': '' },
         h(TextAreaField, {
           style: { minHeight: 58 },
-          placeholder: '支持 Markdown：`# 标题`、`**粗体**`、`` `代码` ``、``` 代码块 ```、`- 列表`、`| 表格 |`；打「@」选专家派活。',
+          placeholder: 'Markdown supported: `# heading`, `**bold**`, `` `code` ``, ``` code block ```, `- list`, `| table |`; type "@" to pick an expert to dispatch.',
           value: comment,
           onFocus: () => setPane('discuss'),
           onChange: e => { setComment(e.target.value); refreshPicker(e.target.value, e.target.selectionStart ?? e.target.value.length) },
@@ -3171,9 +3171,9 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
           },
         }),
         h('div', { className: 'flex flex-wrap items-center gap-2 border-t border-separator-border pt-2' },
-          h('span', { className: HINT + ' mr-auto' }, 'Markdown 可用 · 打 @ 派活 · Ctrl/⌘+Enter 发送'),
-          h('span', { className: 'shrink-0 text-caption-1-regular text-text-tertiary tabular-nums' }, comment.trim() === '' ? '还没写' : `${comment.length} 字`),
-          h(Button, { variant: 'primary', size: 'sm', disabled: busy || comment.trim() === '', onClick: () => void send() }, busy ? '发送中…' : '发表评论'),
+          h('span', { className: HINT + ' mr-auto' }, 'Markdown supported · type @ to dispatch · Ctrl/⌘+Enter to send'),
+          h('span', { className: 'shrink-0 text-caption-1-regular text-text-tertiary tabular-nums' }, comment.trim() === '' ? 'Nothing written yet' : `${comment.length} chars`),
+          h(Button, { variant: 'primary', size: 'sm', disabled: busy || comment.trim() === '', onClick: () => void send() }, busy ? 'Sending…' : 'Post comment'),
         ),
         notice !== null ? h('span', { className: OK_TEXT }, notice) : null,
         error !== null ? h('span', { className: ERR_TEXT }, error) : null,

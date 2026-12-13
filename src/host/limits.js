@@ -1,5 +1,5 @@
-// 数量上限：以前散在路由里硬编码（60 / 60 / 40），超了静默丢数据。
-// 拆出来一是可配置，二是不把 domain.js 撑过 2000 行闸门。
+// Count limits: previously hard-coded in routes (60 / 60 / 40), silently dropping data when exceeded.
+// Extracted so they are configurable and to keep domain.js under its 2000-line gate.
 
 export const LIMIT_DEFAULTS = { casesPerTask: 60, runKeys: 60, artifactsPerTask: 40, overrideMax: 3 }
 
@@ -15,7 +15,7 @@ export function sanitizeLimits(raw) {
     casesPerTask: pick(raw.casesPerTask, base.casesPerTask, 500),
     runKeys: pick(raw.runKeys, base.runKeys, 500),
     artifactsPerTask: pick(raw.artifactsPerTask, base.artifactsPerTask, 500),
-    // 效能页的窗口内允许几次强制放行：超过就标红，提示「这个口子用得太勤了」。
+    // Forced overrides allowed within the Insights window: beyond this it turns red ("this escape hatch is used too often").
     overrideMax: pick(raw.overrideMax, base.overrideMax, 100),
   }
 }

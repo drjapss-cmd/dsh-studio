@@ -49,10 +49,10 @@ function listSection({ h, title, hint, addLabel, onAdd, rows, empty, hook, extra
         hint === undefined || hint === null ? null : h('div', { className: DESC }, hint),
       ),
       extra === undefined || extra === null ? null : extra,
-      h(Button, { variant: 'secondary', size: 'sm', onClick: onAdd }, addLabel ?? '新增'),
+      h(Button, { variant: 'secondary', size: 'sm', onClick: onAdd }, addLabel ?? 'Add'),
     ),
     rows.length === 0
-      ? h(EmptyState, { title: empty ?? '还没有内容。' })
+      ? h(EmptyState, { title: empty ?? 'Nothing here yet.' })
       : h('div', { className: 'flex min-w-0 flex-col' }, rows),
   )
 }
@@ -98,7 +98,7 @@ export function LdapPanel({ config, onChanged }) {
     try {
       await api('/auth/password', { username: localAuth.username, currentPassword: oldPw, newPassword: newPw })
       setOldPw(''); setNewPw('')
-      setPwNote('密码已更新；所有旧会话已失效，开着登录的话请重新登录')
+      setPwNote('Password updated; all old sessions are now invalid, please sign in again if you are signed in')
       onChanged()
     } catch (cause) {
       setPwError(cause instanceof Error ? cause.message : String(cause))
@@ -120,7 +120,7 @@ export function LdapPanel({ config, onChanged }) {
         bindPassword: draft.bindPassword,
       })
       setSteps(payload.steps ?? [])
-      setNote(payload.message ?? '连接正常'); toast(payload.message ?? '连接正常', payload.ok === false ? 'error' : 'success')
+      setNote(payload.message ?? 'Connection OK'); toast(payload.message ?? 'Connection OK', payload.ok === false ? 'error' : 'success')
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause)
       setError(message)
@@ -132,12 +132,12 @@ export function LdapPanel({ config, onChanged }) {
   /* 撤销已保存的服务账号密码：密码只能写不能清的话，泄漏时界面撤不掉。
      单独走一次 /config（clearBindPassword），不并进上面的 save —— 免得「点保存」顺手把密码清了。 */
   const clearBindPassword = async () => {
-    if (!(await confirmDialog('清掉已保存的服务账号密码？清掉后 LDAP 登录会失败，直到重新填一个。', { title: '清除服务账号密码', danger: true, okText: '清除' }))) return
+    if (!(await confirmDialog('Clear the saved service account password? LDAP sign-in will fail until you enter a new one.', { title: 'Clear service account password', danger: true, okText: 'Clear' }))) return
     setBusy(true); setNote(null); setError(null)
     try {
       await api('/config', { ldap: { clearBindPassword: true } })
       patch({ bindPassword: '' })
-      setNote('已清除服务账号密码：重新填一个再保存即可恢复')
+      setNote('Service account password cleared: enter a new one and save to restore')
       await onChanged()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
@@ -167,7 +167,7 @@ export function LdapPanel({ config, onChanged }) {
       if (draft.bindPassword.trim() !== '') body.ldap.bindPassword = draft.bindPassword.trim()
       await api('/config', body)
       patch({ bindPassword: '' })
-      setNote(draft.bindPassword.trim() === '' ? '已保存（服务账号密码没改）' : '已保存，服务账号密码已写入密钥文件')
+      setNote(draft.bindPassword.trim() === '' ? 'Saved (service account password unchanged)' : 'Saved; the service account password was written to the secrets file')
       await onChanged()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
@@ -180,28 +180,28 @@ export function LdapPanel({ config, onChanged }) {
     h('div', { className: SECTION, 'data-section': 'ldap' },
       h('div', { className: SECTION_HEAD },
         h('div', { className: C2 },
-          h('div', { className: SECTION_TITLE }, '统一登录（LDAP）'),
-          h('div', { className: DESC }, ldap.bindPasswordSet === true ? '服务账号密码已保存' : '服务账号密码还没保存'),
+          h('div', { className: SECTION_TITLE }, 'Unified sign-in (LDAP)'),
+          h('div', { className: DESC }, ldap.bindPasswordSet === true ? 'Service account password saved' : 'Service account password not saved yet'),
         ),
       ),
       h('div', { className: HINT },
-        '开启后，页头会出现登录框：用域账号登录，平台拿到的用户名会记进 config.users（首次登录建档、之后只更新最近登录），写操作和审计都挂在这个名字下。'),
+        'When enabled, a sign-in box appears in the header: sign in with a directory account, and the username is recorded in config.users (a record is created on first sign-in, afterwards only the last sign-in is updated); write actions and audit logs are attributed to this name.'),
       h(SwitchToggle, {
         checked: draft.enabled,
-        label: '启用 LDAP 登录',
+        label: 'Enable LDAP sign-in',
         onChange: event => patch({ enabled: event.target.checked }),
       }),
       h(CheckField, {
         checked: draft.requireLogin,
         onChange: event => patch({ requireLogin: event.target.checked }),
-      }, '必须登录才能用（不勾也可以先配好再打开）'),
+      }, 'Sign-in required to use (leave unchecked to configure first and enable later)'),
       h('div', { className: C1 },
         h('div', { className: FIELD, style: { flex: 2 } },
-          h('div', { className: LABEL }, '服务器地址'),
+          h('div', { className: LABEL }, 'Server URL'),
           h(TextField, { value: draft.url, placeholder: 'ldap://host:389', onChange: event => patch({ url: event.target.value }) }),
         ),
         h('div', { className: FIELD, style: { flex: '0 0 110px' } },
-          h('div', { className: LABEL }, '超时（毫秒）'),
+          h('div', { className: LABEL }, 'Timeout (ms)'),
           h(TextField, { value: draft.timeoutMs, onChange: event => patch({ timeoutMs: event.target.value }) }),
         ),
       ),
@@ -211,16 +211,16 @@ export function LdapPanel({ config, onChanged }) {
           h(TextField, { value: draft.baseDN, placeholder: 'DC=LYF,DC=COM', onChange: event => patch({ baseDN: event.target.value }) }),
         ),
         h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, '服务账号 DN'),
+          h('div', { className: LABEL }, 'Service account DN'),
           h(TextField, { value: draft.bindDN, placeholder: 'cn=root', onChange: event => patch({ bindDN: event.target.value }) }),
         ),
       ),
       h('div', { className: C1 },
         h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, ldap.bindPasswordSet === true ? '服务账号密码（留空 = 不改）' : '服务账号密码'),
+          h('div', { className: LABEL }, ldap.bindPasswordSet === true ? 'Service account password (empty = unchanged)' : 'Service account password'),
           h(TextField, {
             type: 'password', value: draft.bindPassword,
-            placeholder: ldap.bindPasswordSet === true ? '已保存，留空表示不修改' : '写一次就进密钥文件',
+            placeholder: ldap.bindPasswordSet === true ? 'Saved; leave empty to keep unchanged' : 'Written once to the secrets file',
             onChange: event => patch({ bindPassword: event.target.value }),
           }),
           ldap.bindPasswordSet === true
@@ -228,87 +228,87 @@ export function LdapPanel({ config, onChanged }) {
               h(Button, {
                 variant: 'secondary', size: 'sm', 'data-clear-bind-password': '', disabled: busy,
                 onClick: () => void clearBindPassword(),
-              }, '清除已保存的密码'))
+              }, 'Clear saved password'))
             : null,
         ),
         h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, '用户过滤器（{user} 会被替换）'),
+          h('div', { className: LABEL }, 'User filter ({user} is replaced)'),
           h(TextField, { value: draft.userFilter, onChange: event => patch({ userFilter: event.target.value }) }),
         ),
       ),
       h('div', { className: C1 },
         h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, '显示名属性'),
+          h('div', { className: LABEL }, 'Display name attribute'),
           h(TextField, { value: draft.nameAttr, onChange: event => patch({ nameAttr: event.target.value }) }),
         ),
         h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, '邮箱属性'),
+          h('div', { className: LABEL }, 'Email attribute'),
           h(TextField, { value: draft.mailAttr, onChange: event => patch({ mailAttr: event.target.value }) }),
         ),
         h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, '部门属性'),
+          h('div', { className: LABEL }, 'Department attribute'),
           h(TextField, { value: draft.deptAttr, onChange: event => patch({ deptAttr: event.target.value }) }),
         ),
       ),
       /* 这个值以前只在保存载荷里带着、界面上没有输入框，而且全仓库没人读（2026-12-01 配置扫描）。 */
       h('div', { className: C1, 'data-ldap-default-role': '' },
         h('div', { className: FIELD, style: { flex: '0 0 220px' } },
-          h('div', { className: LABEL }, '默认角色（成员权限开着时生效）'),
+          h('div', { className: LABEL }, 'Default role (applies when member permissions are on)'),
           h(SelectField, {
-            'aria-label': 'LDAP 首次登录的默认角色',
+            'aria-label': 'Default role for first LDAP sign-in',
             value: draft.defaultRole ?? 'member',
             onChange: event => patch({ defaultRole: event.target.value }),
-          }, [['viewer', '只读'], ['member', '成员'], ['admin', '管理员']].map(([id, label]) => h('option', { key: id, value: id }, label))),
+          }, [['viewer', 'Read-only'], ['member', 'Member'], ['admin', 'Admin']].map(([id, label]) => h('option', { key: id, value: id }, label))),
         ),
         h('div', { className: HINT, style: { flex: 1 } },
-          'LDAP 用户第一次登录时按这个角色自动加进「设置 → 权限与审计」的成员名单；已经在名单里的不会被改。'),
+          'On first sign-in, an LDAP user is automatically added to the member list under "Settings → Permissions & audit" with this role; users already on the list are not changed.'),
       ),
       h('div', { className: ROW },
-        h(Button, { variant: 'secondary', size: 'sm', disabled: testing, onClick: () => void test() }, testing ? '测试中…' : '测试连接'),
-        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void save() }, busy ? '保存中…' : '保存'),
+        h(Button, { variant: 'secondary', size: 'sm', disabled: testing, onClick: () => void test() }, testing ? 'Testing…' : 'Test connection'),
+        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void save() }, busy ? 'Saving…' : 'Save'),
       ),
       steps.length === 0 ? null : h('div', { className: C2 },
         steps.map((step, index) => h('div', { key: `ldap-step-${index}`, className: step.ok === true ? OK : ERR, 'data-ok': step.ok === true ? '1' : '0' },
-          `${step.ok === true ? '成功' : '失败'} · ${step.name}：${step.message}${step.ms > 0 ? `（${step.ms}ms）` : ''}`)),
+          `${step.ok === true ? 'Success' : 'Failed'} · ${step.name}: ${step.message}${step.ms > 0 ? ` (${step.ms}ms)` : ''}`)),
       ),
       note === null ? null : h('div', { className: OK, role: 'status' }, note),
       error === null ? null : h('div', { className: ERR, role: 'alert' }, error),
       h('div', { className: HINT },
-        '依赖系统 ldapsearch（apt-get install ldap-utils）。密码只写进 secrets.json（0600），不进状态/导出/日志。'),
+        'Requires the system ldapsearch (apt-get install ldap-utils). The password is written only to secrets.json (0600) and never to state, exports, or logs.'),
     ),
     h('div', { className: SECTION, 'data-section': 'local-admin' },
-      h('div', { className: SECTION_TITLE }, '本地超管账号'),
+      h('div', { className: SECTION_TITLE }, 'Local super admin account'),
       h('div', { className: HINT },
-        `账号：${localAuth.username ?? 'admin'} · ${localAuth.hasPassword === true ? '已设置自己的密码' : '还在用默认口令 admin'}。没启用 LDAP 时平台默认以这个身份使用，不需要登录；启用 LDAP 后它仍可用来兜底登录。`),
+        `Account: ${localAuth.username ?? 'admin'} · ${localAuth.hasPassword === true ? 'own password set' : 'still using the default password admin'}. When LDAP is not enabled the platform runs as this identity by default and no sign-in is needed; once LDAP is enabled it can still be used as a fallback sign-in.`),
       h('div', { className: 'flex min-w-0 flex-wrap items-end gap-2' },
         h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, '当前密码'),
+          h('div', { className: LABEL }, 'Current password'),
           h(TextField, { type: 'password', value: oldPw, onChange: event => setOldPw(event.target.value) }),
         ),
         h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, '新密码（至少 8 位）'),
+          h('div', { className: LABEL }, 'New password (at least 8 characters)'),
           h(TextField, { type: 'password', value: newPw, onChange: event => setNewPw(event.target.value) }),
         ),
         h(Button, {
           variant: 'secondary', size: 'sm',
           disabled: pwBusy || oldPw === '' || newPw.length < 8,
           onClick: () => void changePassword(),
-        }, pwBusy ? '提交中…' : '改密码'),
+        }, pwBusy ? 'Submitting…' : 'Change password'),
       ),
       pwNote === null ? null : h('div', { className: OK, role: 'status' }, pwNote),
       pwError === null ? null : h('div', { className: ERR, role: 'alert' }, pwError),
     ),
     h('div', { className: SECTION, 'data-section': 'logged-in-users' },
-      h('div', { className: SECTION_TITLE }, `登录过的人（${(config.users ?? []).length}）`),
+      h('div', { className: SECTION_TITLE }, `People who have signed in (${(config.users ?? []).length})`),
       (config.users ?? []).length === 0
-        ? h(EmptyState, { title: '还没有人用 LDAP 登录过。' })
+        ? h(EmptyState, { title: 'Nobody has signed in with LDAP yet.' })
         : h('div', { className: 'flex min-w-0 flex-col' }, (config.users ?? []).slice(0, 20).map(user => h('div', {
           key: user.id,
           className: 'flex min-w-0 flex-col gap-1 border-b border-separator-border py-2 last:border-b-0 last:pb-0 md:flex-row md:items-baseline md:gap-3',
           'data-user-row': '',
         },
           h('div', { className: 'shrink-0 text-body-2-medium text-text-primary' }, user.name),
-          h('div', { className: HINT }, `${user.id} · ${user.dept === '' ? '（无部门）' : user.dept} · 登录 ${user.loginCount} 次 · 最近 ${fmtTime(user.lastLoginAt)}`),
+          h('div', { className: HINT }, `${user.id} · ${user.dept === '' ? '(no department)' : user.dept} · ${user.loginCount} sign-ins · last ${fmtTime(user.lastLoginAt)}`),
         ))),
     ),
   )
@@ -358,17 +358,17 @@ export function CostsPanel({ config, onChanged, suggestModels }) {
         const text = String(value ?? '').trim()
         if (text === '') return 0
         const number = Number(text)
-        if (!Number.isFinite(number) || number < 0) throw new Error(`${label} 不是有效单价：「${text}」`)
+        if (!Number.isFinite(number) || number < 0) throw new Error(`${label} is not a valid unit price: "${text}"`)
         return number
       }
       const cleaned = prices
         .filter(item => String(item.model ?? '').trim() !== '')
         .map((item, index) => ({
           model: String(item.model).trim(),
-          input: toPrice(item.input, `第 ${index + 1} 行输入单价`),
-          output: toPrice(item.output, `第 ${index + 1} 行输出单价`),
-          cacheRead: toPrice(item.cacheRead, `第 ${index + 1} 行缓存读单价`),
-          cacheWrite: toPrice(item.cacheWrite, `第 ${index + 1} 行缓存写单价`),
+          input: toPrice(item.input, `Row ${index + 1} input price`),
+          output: toPrice(item.output, `Row ${index + 1} output price`),
+          cacheRead: toPrice(item.cacheRead, `Row ${index + 1} cache read price`),
+          cacheWrite: toPrice(item.cacheWrite, `Row ${index + 1} cache write price`),
         }))
       await api('/config', {
         costs: {
@@ -379,7 +379,7 @@ export function CostsPanel({ config, onChanged, suggestModels }) {
         },
       })
       setPrices(cleaned)
-      setNote('已保存：价目表 ' + cleaned.length + ' 行')
+      setNote('Saved: price list, ' + cleaned.length + ' rows')
       await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
@@ -392,8 +392,8 @@ export function CostsPanel({ config, onChanged, suggestModels }) {
       const runValue = Number(runs)
       const hourValue = Number(hours)
       const warnValue = Number(warnAt)
-      if (!Number.isFinite(runValue) || runValue <= 0) throw new Error('预算次数要是正整数')
-      if (!Number.isFinite(hourValue) || hourValue <= 0) throw new Error('预算小时要是正整数')
+      if (!Number.isFinite(runValue) || runValue <= 0) throw new Error('Budget run count must be a positive integer')
+      if (!Number.isFinite(hourValue) || hourValue <= 0) throw new Error('Budget hours must be a positive integer')
       await api('/config', {
         costs: {
           budgetRuns: Math.round(runValue),
@@ -403,62 +403,62 @@ export function CostsPanel({ config, onChanged, suggestModels }) {
           prices,
         },
       })
-      setNote('已保存：预算')
+      setNote('Saved: budget')
       await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
   return h('div', { className: PANE, 'data-panel': 'platform-costs' },
     h('div', { className: SECTION, 'data-section': 'budget' },
-      h('div', { className: SECTION_TITLE }, '成本预算'),
+      h('div', { className: SECTION_TITLE }, 'Cost budget'),
       h('div', { className: GRID2 },
-        fieldOf(h, '每月派单次数上限',
+        fieldOf(h, 'Monthly dispatch limit',
           h(TextField, { value: runs, onChange: event => setRuns(event.target.value) })),
-        fieldOf(h, '每月机上时长上限（小时）',
+        fieldOf(h, 'Monthly machine-hours limit (hours)',
           h(TextField, { value: hours, onChange: event => setHours(event.target.value) })),
-        fieldOf(h, '警告阈值（百分比）',
+        fieldOf(h, 'Warning threshold (percent)',
           h(TextField, { value: warnAt, onChange: event => setWarnAt(event.target.value) })),
       ),
-      h('div', { className: HINT }, '效能页「AI 执行成本」读 studio-* 日志算 token；要显示钱就在 config.costs.prices 配价目（单位：元 / 百万 token，示例见 docs/manual.md）；没配价目记「未知」，不按 0 算。'),
+      h('div', { className: HINT }, 'The Insights page "AI run cost" reads studio-* logs to count tokens; to show money, configure prices in config.costs.prices (unit: CNY / million tokens, see docs/manual.md for an example); models without a price are recorded as "unknown", not as 0.'),
       h('div', { className: DIVIDER },
-        h('div', { className: LABEL }, '价目表（元 / 百万 token）'),
+        h('div', { className: LABEL }, 'Price list (CNY / million tokens)'),
         /* 四列都有：以前漏了「缓存写」，而且只有 placeholder 没标签，填进去 0 时看着像空行。 */
         prices.length === 0 ? null : h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2 text-caption-2-medium text-text-tertiary', 'data-price-head': '' },
-          h('span', { style: { flex: '2 1 180px' } }, '模型 id'),
-          h('span', { style: { flex: '1 1 70px' } }, '输入'),
-          h('span', { style: { flex: '1 1 70px' } }, '输出'),
-          h('span', { style: { flex: '1 1 70px' } }, '缓存读'),
-          h('span', { style: { flex: '1 1 70px' } }, '缓存写'),
+          h('span', { style: { flex: '2 1 180px' } }, 'Model id'),
+          h('span', { style: { flex: '1 1 70px' } }, 'Input'),
+          h('span', { style: { flex: '1 1 70px' } }, 'Output'),
+          h('span', { style: { flex: '1 1 70px' } }, 'Cache read'),
+          h('span', { style: { flex: '1 1 70px' } }, 'Cache write'),
           h('span', { style: { flex: '0 0 44px' } }, '')),
         suggested > 0
           ? h('div', { className: 'flex min-w-0 flex-col gap-1 rounded-lg border border-separator-border bg-background-secondary-default p-2', 'data-suggested': String(suggested) },
             h('div', { className: HINT },
-              `已从效能页带过来 ${suggested} 个还没配价目的模型：填好单价再点「保存价目表」。单价留 0 的话仍然算「未知」，不会当成免费。`))
+              `${suggested} models without a price were brought over from Insights: fill in the unit prices, then click "Save price list". A price left at 0 still counts as "unknown", not free.`))
           : null,
         prices.length === 0
-          ? h(EmptyState, { title: '还是空的：只统计 token，不算钱。点「加一行」把常见模型的价格填进来。' })
+          ? h(EmptyState, { title: 'Still empty: only tokens are counted, not money. Click "Add row" to enter prices for common models.' })
           : h('div', { className: 'flex min-w-0 flex-col gap-2' },
             prices.map((item, index) => h('div', { key: index, className: 'flex min-w-0 flex-wrap items-center gap-2', 'data-price-row': '' },
-              h(TextField, { style: { flex: '2 1 180px' }, placeholder: '模型 id（如 deepseek-chat）', 'aria-label': `第 ${index + 1} 行模型 id`, value: item.model ?? '', onChange: event => setPrice(index, 'model', event.target.value) }),
+              h(TextField, { style: { flex: '2 1 180px' }, placeholder: 'Model id (e.g. deepseek-chat)', 'aria-label': `Row ${index + 1} model id`, value: item.model ?? '', onChange: event => setPrice(index, 'model', event.target.value) }),
               /* 四列一起生成：输入 / 输出 / 缓存读 / 缓存写。值保持字符串，小数点能正常输入。 */
-              ...[['input', '输入'], ['output', '输出'], ['cacheRead', '缓存读'], ['cacheWrite', '缓存写']].map(([key, label]) => h(TextField, {
+              ...[['input', 'Input'], ['output', 'Output'], ['cacheRead', 'Cache read'], ['cacheWrite', 'Cache write']].map(([key, label]) => h(TextField, {
                 key,
                 style: { flex: '1 1 70px' },
                 placeholder: '0.00',
                 inputMode: 'decimal',
-                'aria-label': `第 ${index + 1} 行${label}单价（元 / 百万 token）`,
+                'aria-label': `Row ${index + 1} ${label} price (CNY / million tokens)`,
                 value: item[key] ?? '',
                 onChange: event => setPrice(index, key, event.target.value),
               })),
-              h(Button, { variant: 'ghost', size: 'sm', 'aria-label': `删除第 ${index + 1} 行价目`, onClick: () => setPrices(list => list.filter((_, i) => i !== index)) }, '删除'),
+              h(Button, { variant: 'ghost', size: 'sm', 'aria-label': `Delete price row ${index + 1}`, onClick: () => setPrices(list => list.filter((_, i) => i !== index)) }, 'Delete'),
             )),
           ),
         h('div', { className: ROW_END },
-          h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setPrices(list => [...list, { model: '', input: '', output: '', cacheRead: '', cacheWrite: '' }]) }, '加一行'),
-          h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void savePrices() }, busy ? '保存中…' : '保存价目表'),
+          h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setPrices(list => [...list, { model: '', input: '', output: '', cacheRead: '', cacheWrite: '' }]) }, 'Add row'),
+          h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void savePrices() }, busy ? 'Saving…' : 'Save price list'),
         ),
       ),
       h('div', { className: ROW_END },
-        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void save() }, busy ? '保存中…' : '保存预算'),
+        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void save() }, busy ? 'Saving…' : 'Save budget'),
       ),
       note === null ? null : h('div', { className: OK, role: 'status' }, note),
       error === null ? null : h('div', { className: ERR, role: 'alert' }, error),
@@ -481,11 +481,11 @@ export function BusinessPanel({ config, onChanged }) {
     setBusy(true); setError(null); setNote(null)
     try {
       await api('/projects/save', { project: { ...draft, iterations: draft.iterations ?? [] } })
-      setNote('已保存'); toast('已保存'); await onChanged()
+      setNote('Saved'); toast('Saved'); await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
   const remove = async project => {
-    if (!(await confirmDialog(`删除项目「${project.name}」？卡片会保留，但不再归属任何项目。`, { title: '删除项目', danger: true, okText: '删除' }))) return
+    if (!(await confirmDialog(`Delete project "${project.name}"? Cards are kept but will no longer belong to any project.`, { title: 'Delete project', danger: true, okText: 'Delete' }))) return
     setBusy(true); setError(null)
     try { await api('/projects/delete', { id: project.id }); setDraft(null); await onChanged() }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
@@ -531,54 +531,54 @@ export function BusinessPanel({ config, onChanged }) {
   const rows = projects.map(project => h('div', { className: LISTROW, key: project.id, 'data-project-row': '' },
     h('div', { className: LISTROW_MAIN },
       h('div', { className: LISTROW_TITLE }, `${project.key ? `[${project.key}] ` : ''}${project.name}`),
-      h('div', { className: HINT }, `状态 ${PROJECT_STATUS_LABEL[project.status] ?? project.status}${project.lead ? ` · 负责人 ${project.lead}` : ''} · ${(config.projects ?? []).find(x => x.id === project.id)?.iterations?.length ?? 0} 个迭代 · ${(project.services ?? []).length} 个服务${(() => { const edges = (project.services ?? []).reduce((sum, one) => sum + (one.dependsOn ?? []).length, 0); return edges > 0 ? ` · ${edges} 条依赖` : '' })()}${project.description ? ` · ${project.description}` : ''}`),
+      h('div', { className: HINT }, `Status ${PROJECT_STATUS_LABEL[project.status] ?? project.status}${project.lead ? ` · Owner ${project.lead}` : ''} · ${(config.projects ?? []).find(x => x.id === project.id)?.iterations?.length ?? 0} iterations · ${(project.services ?? []).length} services${(() => { const edges = (project.services ?? []).reduce((sum, one) => sum + (one.dependsOn ?? []).length, 0); return edges > 0 ? ` · ${edges} dependencies` : '' })()}${project.description ? ` · ${project.description}` : ''}`),
     ),
     h('div', { className: LISTROW_ACTIONS },
-      tipOf('改项目信息、加迭代', h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft({ ...project }) }, '编辑 / 迭代')),
-      tipOf('删除这个项目（卡不会删）', h(Button, { variant: 'danger', size: 'sm', disabled: busy, onClick: () => void remove(project), 'data-danger': '1' }, '删除')),
+      tipOf('Edit project info, add iterations', h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft({ ...project }) }, 'Edit / Iterations')),
+      tipOf('Delete this project (cards are kept)', h(Button, { variant: 'danger', size: 'sm', disabled: busy, onClick: () => void remove(project), 'data-danger': '1' }, 'Delete')),
     ),
   ))
 
   return h('div', { className: PANE, 'data-panel': 'platform-business' },
     listSection({
       h, hook: 'projects',
-      title: '业务项目（一个项目可以挂很多张卡和很多个迭代）',
-      hint: '项目是看板的第一层分组：卡片挂项目，项目下面划迭代，看板可按项目和迭代筛选，项目页签看每个项目的体检数据。',
-      rows, addLabel: '新增项目',
+      title: 'Business projects (a project can hold many cards and many iterations)',
+      hint: 'Projects are the top-level grouping of the board: cards belong to a project, iterations are cut within a project, the board can be filtered by project and iteration, and the Projects tab shows health data for each project.',
+      rows, addLabel: 'Add project',
       onAdd: () => setDraft({ id: '', name: '', key: '', description: '', lead: '', status: 'active', repos: [], services: [], iterations: [] }),
-      empty: '还没有项目。团队只跑一个产品也可以先不建，直接在看板上干活。',
+      empty: 'No projects yet. A team running a single product can skip this and work directly on the board.',
     }),
     note !== null ? h('div', { className: OK, role: 'status' }, note) : null,
     error !== null && draft === null ? h('div', { className: ERR, role: 'alert' }, error) : null,
     draft === null ? null : h('div', { className: SECTION, 'data-section': 'project-form' },
-      h('div', { className: SECTION_TITLE }, draft.id ? `编辑项目：${draft.name || draft.id}` : '新增项目'),
+      h('div', { className: SECTION_TITLE }, draft.id ? `Edit project: ${draft.name || draft.id}` : 'Add project'),
       h('div', { className: 'flex min-w-0 flex-wrap items-start gap-3' },
         h('div', { className: FIELD, style: { flex: '0 0 110px' } },
-          h('div', { className: LABEL }, '代号'),
+          h('div', { className: LABEL }, 'Code'),
           h(TextField, { value: draft.key ?? '', placeholder: 'ORD', onChange: e => set('key', e.target.value) }),
         ),
         h('div', { className: FIELD, style: { flex: 2 } },
-          h('div', { className: LABEL }, '项目名'),
-          h(TextField, { value: draft.name ?? '', placeholder: '订单中心', onChange: e => set('name', e.target.value) }),
+          h('div', { className: LABEL }, 'Project name'),
+          h(TextField, { value: draft.name ?? '', placeholder: 'Order Center', onChange: e => set('name', e.target.value) }),
         ),
         h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, '状态'),
+          h('div', { className: LABEL }, 'Status'),
           h(SelectField, {
             size: 'md',
             value: draft.status ?? 'active',
-            'aria-label': '项目状态',
+            'aria-label': 'Project status',
             onChange: e => set('status', e.target.value),
           },
             Object.keys(PROJECT_STATUS_LABEL).map(value => h('option', { key: value, value }, PROJECT_STATUS_LABEL[value]))),
         ),
         h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, '业务负责人'),
-          h(TextField, { value: draft.lead ?? '', placeholder: '张伟', onChange: e => set('lead', e.target.value) }),
+          h('div', { className: LABEL }, 'Business owner'),
+          h(TextField, { value: draft.lead ?? '', placeholder: 'Jane Smith', onChange: e => set('lead', e.target.value) }),
         ),
       ),
       h('div', { className: 'flex min-w-0 flex-wrap items-start gap-3' },
         h('div', { className: FIELD, style: { flex: 3 } },
-          h('div', { className: LABEL }, '默认代码目录（没有分服务时用）'),
+          h('div', { className: LABEL }, 'Default code directory (used when there are no services)'),
           h(TextField, {
             value: draft.repoPath ?? '',
             placeholder: '~/repos/order-center',
@@ -586,7 +586,7 @@ export function BusinessPanel({ config, onChanged }) {
           }),
         ),
         h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, '基线分支'),
+          h('div', { className: LABEL }, 'Baseline branch'),
           h(TextField, {
             value: draft.baseBranch ?? '',
             placeholder: 'main',
@@ -594,38 +594,38 @@ export function BusinessPanel({ config, onChanged }) {
           }),
         ),
       ),
-      fieldOf(h, '项目检查命令（服务没配时用它）',
+      fieldOf(h, 'Project check command (used when a service has none)',
         h(TextField, {
           value: draft.qualityCmd ?? '', placeholder: 'npm run check',
           onChange: e => set('qualityCmd', e.target.value),
         })),
-      h('div', { className: HINT }, '配了以后，改过代码的卡在收口前必须跑过这条命令（卡片「执行记录」里有「跑一次」）。默认超时 120 秒。'),
-      h('div', { className: HINT }, '配了代码目录且「代码隔离」选 worktree 时，每张卡会切一条 task/<编号> 分支，互不干扰。项目里有多个服务时，用下面的服务列表分开配。'),
+      h('div', { className: HINT }, 'Once set, cards with code changes must run this command before closing (the card "Run records" has a "Run once" button). Default timeout 120 seconds.'),
+      h('div', { className: HINT }, 'When a code directory is set and "Code isolation" is worktree, each card cuts its own task/<number> branch so cards do not interfere. When a project has several services, configure them separately in the service list below.'),
       h('div', { className: FIELD },
-        h('div', { className: LABEL }, `服务（${services.length}）· 一个服务一个 git 路径，卡片可以指定改哪个`),
+        h('div', { className: LABEL }, `Services (${services.length}) · one git path per service; a card can specify which one to change`),
         services.length === 0
-          ? h(EmptyState, { title: '还没有分服务。只有一个仓库时留空即可，走上面的默认代码目录。' })
+          ? h(EmptyState, { title: 'No services yet. With a single repository, leave this empty and use the default code directory above.' })
           : h('div', { className: 'flex min-w-0 flex-col gap-3' },
             services.map((service, index) => {
               const others = services.filter((one, at) => at !== index && String(one.id ?? '').trim() !== '')
               return h('div', { key: `${service.id}-${index}`, className: 'flex min-w-0 flex-col gap-2 rounded-lg border border-separator-border p-3', 'data-service-row': '' },
                 h('div', { className: 'flex min-w-0 flex-wrap items-end gap-2' },
                   h('div', { className: FIELD, style: { flex: '0 0 150px' } },
-                    h('div', { className: LABEL }, '服务名'),
+                    h('div', { className: LABEL }, 'Service name'),
                     h(TextField, {
                       value: service.name ?? '', placeholder: 'order-service',
                       onChange: e => setService(index, 'name', e.target.value),
                     }),
                   ),
                   h('div', { className: FIELD, style: { flex: 3 } },
-                    h('div', { className: LABEL }, '本机 git 路径'),
+                    h('div', { className: LABEL }, 'Local git path'),
                     h(TextField, {
                       value: service.repoPath ?? '', placeholder: '~/repos/order-service',
                       onChange: e => setService(index, 'repoPath', e.target.value),
                     }),
                   ),
                   h('div', { className: FIELD, style: { flex: '0 0 110px' } },
-                    h('div', { className: LABEL }, '基线分支'),
+                    h('div', { className: LABEL }, 'Baseline branch'),
                     h(TextField, {
                       value: service.baseBranch ?? '', placeholder: 'main',
                       onChange: e => setService(index, 'baseBranch', e.target.value),
@@ -634,39 +634,39 @@ export function BusinessPanel({ config, onChanged }) {
                   repos.length === 0
                     ? null
                     : h('div', { className: FIELD, style: { flex: '0 0 150px' } },
-                      h('div', { className: LABEL }, 'GitLab 仓库'),
+                      h('div', { className: LABEL }, 'GitLab repository'),
                       h(SelectField, {
                         size: 'md',
                         value: service.repoId ?? '',
-                        'aria-label': `第 ${index + 1} 个服务的 GitLab 仓库`,
+                        'aria-label': `GitLab repository of service ${index + 1}`,
                         onChange: e => setService(index, 'repoId', e.target.value),
                       },
-                        h('option', { value: '' }, '不关联'),
+                        h('option', { value: '' }, 'Not linked'),
                         repos.map(repo => h('option', { key: repo.id, value: repo.id }, repo.name || repo.project)),
                       ),
                     ),
-                  h(Button, { variant: 'danger', size: 'sm', type: 'button', 'aria-label': `删除第 ${index + 1} 个服务`, onClick: () => dropService(index), 'data-danger': '1' }, '删除'),
+                  h(Button, { variant: 'danger', size: 'sm', type: 'button', 'aria-label': `Delete service ${index + 1}`, onClick: () => dropService(index), 'data-danger': '1' }, 'Delete'),
                 ),
                 /* 服务的检查命令与「依赖」分开渲染：只有一个服务时 others 为空，
                    以前把整行（含检查命令输入框）一起藏了 —— 单服务项目根本配不了服务级命令，
                    和「留空用项目级」的提示自相矛盾。 */
                 h('div', { className: ROW },
-                  h('span', { className: HINT }, '检查命令'),
+                  h('span', { className: HINT }, 'Check command'),
                   h(TextField, {
-                    value: service.qualityCmd ?? '', placeholder: '留空用项目级',
-                    'aria-label': `第 ${index + 1} 个服务的检查命令`,
+                    value: service.qualityCmd ?? '', placeholder: 'Empty = use project-level',
+                    'aria-label': `Check command of service ${index + 1}`,
                     style: { flex: '0 0 220px' },
                     onChange: e => setService(index, 'qualityCmd', e.target.value),
                   }),
                   others.length === 0
-                    ? h('span', { className: HINT }, '只有一个服务时不用配依赖')
+                    ? h('span', { className: HINT }, 'No dependencies needed with a single service')
                     : [
-                      h('span', { key: 'label', className: HINT }, '依赖（勾上的服务要先完成，本服务的卡才能收口）'),
+                      h('span', { key: 'label', className: HINT }, 'Dependencies (checked services must finish first before cards of this service can close)'),
                       ...others.map(other => h(ChipField, {
                         key: other.id,
                         variant: 'gray',
                         'data-on': (service.dependsOn ?? []).includes(other.id) ? '1' : '0',
-                        title: `依赖 ${other.name || other.id}`,
+                        title: `Depends on ${other.name || other.id}`,
                         style: { cursor: 'pointer' },
                         onClick: () => toggleDep(index, other.id),
                       }, other.name || other.id)),
@@ -676,63 +676,63 @@ export function BusinessPanel({ config, onChanged }) {
             }),
           ),
         h('div', { className: ROW },
-          h(Button, { variant: 'secondary', size: 'sm', type: 'button', onClick: () => addService() }, '加一个服务'),
-          h('span', { className: HINT }, '服务名会被写进任务详情；worktree 从该服务的 git 路径切 task/<编号> 分支。'),
+          h(Button, { variant: 'secondary', size: 'sm', type: 'button', onClick: () => addService() }, 'Add service'),
+          h('span', { className: HINT }, 'The service name is written into the task details; the worktree cuts a task/<number> branch from this service git path.'),
         ),
       ),
-      fieldOf(h, '项目说明',
-        h(TextField, { value: draft.description ?? '', placeholder: '这个项目做什么、给谁用', onChange: e => set('description', e.target.value) })),
+      fieldOf(h, 'Project description',
+        h(TextField, { value: draft.description ?? '', placeholder: 'What this project does and who it is for', onChange: e => set('description', e.target.value) })),
       h('div', { className: ROW },
-        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void save() }, busy ? '保存中…' : '保存项目'),
-        h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft(null) }, '取消'),
+        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void save() }, busy ? 'Saving…' : 'Save project'),
+        h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft(null) }, 'Cancel'),
       ),
       error !== null ? h('div', { className: ERR, role: 'alert' }, error) : null,
     ),
     draft === null || draft.id === '' ? null : h('div', { className: SECTION, 'data-section': 'project-iterations' },
       h('div', { className: SECTION_HEAD },
         h('div', { className: C2 },
-          h('div', { className: SECTION_TITLE }, '迭代'),
-          h('div', { className: DESC }, '迭代用来按时间切需求，看板可按迭代筛选'),
+          h('div', { className: SECTION_TITLE }, 'Iterations'),
+          h('div', { className: DESC }, 'Iterations slice requirements by time; the board can be filtered by iteration'),
         ),
       ),
       (draft.iterations ?? []).length === 0
-        ? h(EmptyState, { title: '还没有迭代。可以先加一个「2026-11 迭代」。' })
+        ? h(EmptyState, { title: 'No iterations yet. You can start by adding "2026-11 Iteration".' })
         : h('div', { className: 'flex min-w-0 flex-col' },
           (draft.iterations ?? []).map(iteration => h('div', { className: LISTROW, key: iteration.id, 'data-iteration-row': '' },
             h('div', { className: LISTROW_MAIN },
               h('div', { className: LISTROW_TITLE }, `${iteration.name} · ${ITERATION_STATUS_LABEL[iteration.status] ?? iteration.status}`),
-              h('div', { className: HINT }, `${iteration.start ? new Date(iteration.start).toISOString().slice(0, 10) : '未定开始'} → ${iteration.due ? new Date(iteration.due).toISOString().slice(0, 10) : '未定结束'}`),
+              h('div', { className: HINT }, `${iteration.start ? new Date(iteration.start).toISOString().slice(0, 10) : 'No start set'} → ${iteration.due ? new Date(iteration.due).toISOString().slice(0, 10) : 'No end set'}`),
             ),
             h('div', { className: LISTROW_ACTIONS },
-              h(Button, { variant: 'ghost', size: 'sm', disabled: busy, 'aria-label': `删除迭代 ${iteration.name}`, onClick: () => void removeIteration(draft, iteration) }, '删除'),
+              h(Button, { variant: 'ghost', size: 'sm', disabled: busy, 'aria-label': `Delete iteration ${iteration.name}`, onClick: () => void removeIteration(draft, iteration) }, 'Delete'),
             ),
           ))),
       h('div', { className: 'flex min-w-0 flex-wrap items-end gap-2' },
         h('div', { className: FIELD, style: { flex: 2 } },
-          h('div', { className: LABEL }, '迭代名'),
-          h(TextField, { value: iter.name, placeholder: '2026-11 迭代', onChange: e => setIter({ ...iter, name: e.target.value }) }),
+          h('div', { className: LABEL }, 'Iteration name'),
+          h(TextField, { value: iter.name, placeholder: '2026-11 Iteration', onChange: e => setIter({ ...iter, name: e.target.value }) }),
         ),
         h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, '开始'),
+          h('div', { className: LABEL }, 'Start'),
           h(DateField, { value: iter.start, onChange: e => setIter({ ...iter, start: e.target.value }) }),
         ),
         h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, '结束'),
+          h('div', { className: LABEL }, 'End'),
           h(DateField, { value: iter.due, onChange: e => setIter({ ...iter, due: e.target.value }) }),
         ),
         h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, '状态'),
+          h('div', { className: LABEL }, 'Status'),
           h(SelectField, {
             size: 'md',
             value: iter.status,
-            'aria-label': '迭代状态',
+            'aria-label': 'Iteration status',
             onChange: e => setIter({ ...iter, status: e.target.value }),
           },
             Object.keys(ITERATION_STATUS_LABEL).map(value => h('option', { key: value, value }, ITERATION_STATUS_LABEL[value]))),
         ),
-        h(Button, { variant: 'secondary', size: 'sm', disabled: busy || iter.name.trim() === '', onClick: () => void addIteration(draft) }, '加迭代'),
+        h(Button, { variant: 'secondary', size: 'sm', disabled: busy || iter.name.trim() === '', onClick: () => void addIteration(draft) }, 'Add iteration'),
       ),
-      h('div', { className: HINT }, '迭代改完会立刻反映到看板的迭代筛选。'),
+      h('div', { className: HINT }, 'Iteration changes show up immediately in the board iteration filter.'),
     ),
   )
 }

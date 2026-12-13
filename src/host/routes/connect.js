@@ -4,7 +4,7 @@ import { sanitizeWeKnoraSink } from '../doc-sink.js'
 import { probeWeknora } from '../weknora-sink.js'
 const INJECTED = ['mirrorCardsToBitable', "applyConfig","installedPackages","publicState","readJsonBody","resolvePackageName","runPluginCli","sendJson","getSyncTimer","upsertById"]
 let host = {
-  mirrorCardsToBitable: () => ({ ok: false, error: '未注入' }),
+  mirrorCardsToBitable: () => ({ ok: false, error: 'Not injected' }),
   applyConfig: () => {},
   installedPackages: () => {},
   publicState: () => {},
@@ -32,7 +32,7 @@ if (method === 'GET' && route === '/market') {
        给一句能照着做的提示，比留一块白板强。 */
     hint: (market.items ?? []).length > 0
       ? ''
-      : '市场目录还没配：面板里点「＋ 添加条目」，或 POST /studio-api/market/save { "item": { "name": "插件名", "spec": "@scope/dsh-xxx@0.1.0", "description": "一句话说明" } }',
+      : 'The market catalog is not configured yet: click "+ Add item" in the panel, or POST /studio-api/market/save { "item": { "name": "plugin-name", "spec": "@scope/dsh-xxx@0.1.0", "description": "One-line description" } }',
   })
   return true
 }
@@ -96,7 +96,7 @@ if (method === 'POST' && route === '/repos/save') {
   // 老前端发 {project}，新脚本发 {repo}，两个都认。
   const incoming = body.repo ?? body.project ?? body
   if (String(incoming.name ?? incoming.project ?? '').trim() === '') {
-    throw new Error('仓库至少要填一个名字（或者 GitLab 项目路径），否则存下来是一条空记录')
+    throw new Error('A repository needs at least a name (or a GitLab project path); otherwise an empty record would be saved')
   }
   const existing = store.snapshot().config.gitlab.projects
   const wantedId = cleanId(incoming.id ?? incoming.name ?? incoming.project, 'repo')
@@ -127,7 +127,7 @@ if (method === 'POST' && route === '/repos/test') {
   const config = store.snapshot().config
   const project = config.gitlab.projects.find(entry => entry.id === cleanId(body.id, 'repo'))
   if (project === undefined) throw new Error('unknown project')
-  if (!projectReady(config, project)) throw new Error('这个仓库还没填全：地址 / 项目路径 / 访问令牌')
+  if (!projectReady(config, project)) throw new Error('This repository is not fully configured: URL / project path / access token')
   const info = await gitlabRequest(config, project, '/issues?per_page=1')
   host.sendJson(res, 200, { ok: true, reachable: true, sample: Array.isArray(info) ? info.length : 0 })
   return true
@@ -135,7 +135,7 @@ if (method === 'POST' && route === '/repos/test') {
 if (method === 'POST' && route === '/bots/save') {
   const body = await host.readJsonBody(req)
   const incoming = body.bot ?? body
-  if (String(incoming.name ?? '').trim() === '') throw new Error('机器人名称不能为空')
+  if (String(incoming.name ?? '').trim() === '') throw new Error('Bot name cannot be empty')
   const existing = store.snapshot().config.feishu.bots
   const wantedId = cleanId(incoming.id ?? incoming.name, 'bot')
   const saved = existing.find(item => item.id === wantedId)
@@ -173,7 +173,7 @@ if (method === 'POST' && route === '/feishu/test') {
   const results = []
   for (const bot of bots) {
     try {
-      const result = await feishuPush(bot.webhook, '【需求&任务工作空间】这是一条测试消息，收到即说明群通知已接通。')
+      const result = await feishuPush(bot.webhook, '[Requirements & Tasks Workspace] This is a test message. If you received it, group notifications are connected.')
       results.push({ bot: bot.id, name: bot.name, ...result })
     } catch (error) {
       results.push({ bot: bot.id, name: bot.name, ok: false, error: String(error?.message ?? error).slice(0, 200) })
@@ -189,7 +189,7 @@ if (method === 'POST' && route === '/docs/test') {
   const sink = sanitizeWeKnoraSink(config.docs?.weknora)
   const result = await probeWeknora({ sink, timeoutMs: 8000 })
   const healthy = result.ok === true && result.knowledgeBaseFound === true
-  markHealth('weknora', healthy ? 'ok' : 'fail', String(result.error ?? (healthy ? '知识库可达' : '连接失败')).slice(0, 160))
+  markHealth('weknora', healthy ? 'ok' : 'fail', String(result.error ?? (healthy ? 'Knowledge base reachable' : 'Connection failed')).slice(0, 160))
   host.sendJson(res, 200, { ok: healthy, ...result })
   return true
 }

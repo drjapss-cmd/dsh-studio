@@ -1,12 +1,12 @@
 // Bundled entry point.
 //
-// 这个文件是「插件工厂」：导出 build(require)，由 web/scripts/wrap-client.mjs 包成
-// `window.__ModuleLoader__.load({ id, factory })`，与手写 client.js 的契约一致。
+// This file is the "plugin factory": it exports build(require), wrapped by web/scripts/wrap-client.mjs into
+// `window.__ModuleLoader__.load({ id, factory })`, matching the contract of the hand-written client.js.
 //
-// 2026-11-30：React / ReactDOM 改从宿主模块表取（factory 的 require 参数），不再打进产物。
-// 宿主的模块表里有 react / react/jsx-runtime / react-dom / react-dom/client（在 dsh 的 web boot
-// 里能读到这份表）。以前把它们打进产物白占 340 kB（占包体 22.9%）。代价是必须与宿主同一个
-// React 实例 —— 所以这些包在 vite 里声明为 external。
+// 2026-11-30: React / ReactDOM now come from the host module table (the factory require argument) and are no longer bundled.
+// The host module table has react / react/jsx-runtime / react-dom / react-dom/client (readable in the dsh web boot
+// ). Bundling them used to waste 340 kB (22.9% of the bundle). The cost is that we must share the host's single
+// React instance — so these packages are declared external in vite.
 import * as React from 'react'
 import tailwindCss from './index.css?inline'
 import { createStudio } from './legacy.js'
@@ -27,8 +27,8 @@ function injectStyles() {
   const style = document.createElement('style')
   style.id = STYLE_ID
   style.textContent = tailwindCss
-  // 挂在 body 末尾：legacy 手写样式在自己 apply 时注入，同特异性按文档顺序解析，
-  // 我们的放最后才能让 token 层赢。
+  // Mounted at the end of body: legacy hand-written styles are injected on their own apply, same specificity resolves by document order,
+  // so ours must come last for the token layer to win.
   ;(document.body ?? document.head).appendChild(style)
 }
 export default function build(require) {
@@ -38,8 +38,8 @@ export default function build(require) {
     // The legacy panel keeps using the React copy it was written against; that
     // copy ships inside this bundle, so hooks have a dispatcher even though the
     // host renders the bridge with its own React.
-    // 原生 <select> → BoardUI Select：legacy 里还有 h('select', {...}, option…)
-    // 这种写法（业务提单表单），补上之后全站就没有原生下拉了。
+    // Native <select> -> BoardUI Select: legacy still has h('select', {...}, option…)
+    // usages (the work-item submission form); with this in place the whole site has no native dropdowns.
     const h = (type, props, ...children) => {
       if (type === 'select') {
         const options = []
@@ -75,8 +75,8 @@ export default function build(require) {
       inject: ['slots'],
       apply(ctx) {
         const disposers = []
-        // 精选插件生态入口（与 legacy 手写半边的 installFeatured 同一份实现）：
-        // 未装完整版时引导一键安装 dsh-featured，已装则让位，不会双 tab。
+        // Featured plugin ecosystem entry (same implementation as installFeatured in the legacy hand-written half):
+        // when the full version is not installed, guide a one-click install of dsh-featured; when installed, step aside so there is no double tab.
         if (typeof studio.installFeatured === 'function') {
           try { disposers.push(studio.installFeatured(ctx)) } catch (error) {
             console.error('[dsh-studio] featured entry failed to register', error)
@@ -86,7 +86,7 @@ export default function build(require) {
           { name: 'main', key: 'studio' }, StudioBridge,
         )))
         disposers.push(ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
-          { name: 'sidebar.panellist', id: 'studio', order: 12, label: () => '需求&任务工作空间' }, studio.StudioIcon,
+          { name: 'sidebar.panellist', id: 'studio', order: 12, label: () => 'Studio' }, studio.StudioIcon,
         )))
         const cleanup = () => { for (const dispose of disposers.splice(0).reverse()) dispose() }
         if (typeof ctx.effect === 'function') ctx.effect(() => cleanup)
@@ -97,13 +97,13 @@ export default function build(require) {
     }
 }
 
-// 原样引入的 BoardUI 组件（验证编译通道；后续按需替换 UI 时直接从这里 import）
+// BoardUI components imported as-is (to verify the compile path; import from here when replacing UI later)
 import "./components/base/buttons/button";
 
-// BoardUI 适配层（Button 等组件原样引入后在这里接线）
+// BoardUI adapter layer (wire up Button and other components here after importing them as-is)
 import "./boardui/index";
 
-// 原样引入的 BoardUI 组件（验证编译通道）
+// BoardUI components imported as-is (to verify the compile path)
 
 import "./components/base/input/input";
 import "./components/base/textarea/textarea";

@@ -19,10 +19,10 @@ import { isExecutable } from './case-strength.js'
 export const CASE_TIERS = ['unit', 'integration', 'e2e', 'other']
 
 export const TIER_LABEL = {
-  unit: '单元测试',
-  integration: '集成测试',
-  e2e: '端到端测试',
-  other: '其它',
+  unit: 'Unit tests',
+  integration: 'Integration tests',
+  e2e: 'End-to-end tests',
+  other: 'Other',
 }
 
 /** 参与「要么有用例、要么写明不适用」判定的三层。 */
@@ -35,7 +35,7 @@ export function sanitizeTier(raw) {
 }
 
 // 端到端优先判：`npm run test:e2e` 同时长得像单测命令，先命中 e2e 才不会被误判成单元。
-const E2E_PATTERN = /(playwright|cypress|selenium|webdriver|puppeteer|testcafe|nightwatch|codecept|\be2e\b|端到端)/i
+const E2E_PATTERN = /(playwright|cypress|selenium|webdriver|puppeteer|testcafe|nightwatch|codecept|\be2e\b|端到端|end-to-end)/i
 // 单元测试的常见跑法：命令里出现这些 runner 就按单元处理。
 const UNIT_PATTERN = /(node\s+--test|jest|vitest|mocha|\bava\b|\btap\b|pytest|py\.test|unittest|go\s+test|cargo\s+test|mvn\s+[^&|]*test|gradle\s+[^&|]*test|dotnet\s+test|phpunit|rspec|mix\s+test|npm\s+(run\s+)?test|pnpm\s+(run\s+)?test|yarn\s+(run\s+)?test|bun\s+test|make\s+test|tox\b)/i
 // 用 curl / http 打接口的 shell 用例，本质是集成。
@@ -152,8 +152,8 @@ export function testPlanGaps(tiers) {
       label: TIER_LABEL[row.tier] ?? row.tier,
       total: Number(row.total ?? 0),
       why: Number(row.total ?? 0) === 0
-        ? '一条用例都没有'
-        : `${row.total} 条用例都跑不了（只有标题，或没有可执行断言）`,
+        ? 'No test case at all'
+        : `None of the ${row.total} test cases can run (title only, or no executable assertion)`,
     }))
 }
 
@@ -163,8 +163,8 @@ export function planLine(summary) {
   return rows
     .filter(row => REQUIRED_TIERS.includes(row.tier))
     .map(row => (row.applicable === false
-      ? `${TIER_LABEL[row.tier]} 不适用（${row.reason || '没写理由'}）`
-      : `${TIER_LABEL[row.tier]} 通过 ${row.pass}/${row.total}${row.executable < row.total ? `（可执行 ${row.executable}）` : ''}`))
+      ? `${TIER_LABEL[row.tier]} not applicable (${row.reason || 'no reason given'})`
+      : `${TIER_LABEL[row.tier]} passed ${row.pass}/${row.total}${row.executable < row.total ? ` (executable ${row.executable})` : ''}`))
     .join(' · ')
 }
 
@@ -172,8 +172,8 @@ export function planLine(summary) {
 export function gapMessage(gaps) {
   const list = Array.isArray(gaps) ? gaps : []
   if (list.length === 0) return ''
-  const names = list.map(gap => `${gap.label}（${gap.why}）`).join('、')
-  return `三条测试线还有缺口：${names}。每条线要么用 studio_task_add_cases 补一条能跑的用例（tier=unit / integration / e2e），要么用 studio_task_test_plan 写明这一层为什么验不了`
+  const names = list.map(gap => `${gap.label} (${gap.why})`).join(', ')
+  return `The three test tiers still have gaps: ${names}. For each tier, either add a runnable test case with studio_task_add_cases (tier=unit / integration / e2e), or use studio_task_test_plan to state why this tier cannot be verified`
 }
 
 /**
@@ -190,7 +190,7 @@ export function applyTierDeclarations(plan, declarations, meta = {}) {
     const item = raw !== null && raw !== undefined && typeof raw === 'object' ? raw : {}
     const tier = String(item.tier ?? '').trim().toLowerCase()
     if (!CASE_TIERS.includes(tier)) {
-      errors.push(`不认识的测试层级「${String(item.tier ?? '')}」：只认 ${CASE_TIERS.join(' / ')}`)
+      errors.push(`Unknown test tier "${String(item.tier ?? '')}": only ${CASE_TIERS.join(' / ')} are accepted`)
       continue
     }
     if (item.applicable === true) {
@@ -201,12 +201,12 @@ export function applyTierDeclarations(plan, declarations, meta = {}) {
       continue
     }
     if (!REQUIRED_TIERS.includes(tier)) {
-      errors.push(`「${TIER_LABEL[tier] ?? tier}」本来就不在三条线里，不用声明不适用`)
+      errors.push(`"${TIER_LABEL[tier] ?? tier}" is not one of the three required tiers, so there is no need to declare it not applicable`)
       continue
     }
     const reason = String(item.reason ?? '').trim().slice(0, 300)
     if (reason === '') {
-      errors.push(`「${TIER_LABEL[tier]}」声明不适用必须写理由：这一层为什么验不了（例如本次只改后端接口，没有前端改动）`)
+      errors.push(`Declaring "${TIER_LABEL[tier]}" not applicable requires a reason: why this tier cannot be verified (e.g. this change only touches a backend API, with no frontend change)`)
       continue
     }
     if (excluded[tier] !== reason) {

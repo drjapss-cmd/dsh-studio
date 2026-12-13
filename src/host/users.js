@@ -1,8 +1,8 @@
-/* 成员（本地/LDAP 登录过的人）的数据形状。从 domain.js 抬出来，给 2000 行闸门留余量。 */
+/* Shape of members (people who have signed in locally / via LDAP). Extracted from domain.js to leave headroom under the 2000-line gate. */
 
 export const ACCESS_ROLES = ['admin', 'member', 'viewer']
 
-/** 登录过的人：最多 500 条，id 统一小写，按最近登录排序。 */
+/** People who have signed in: at most 500 entries, ids lower-cased, sorted by most recent login. */
 export function sanitizeUsers(raw) {
   const list = Array.isArray(raw) ? raw : []
   const out = []

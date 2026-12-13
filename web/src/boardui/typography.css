@@ -1,6 +1,6 @@
 /* ------------------------------------------------------------------------------------
- * BoardUI 的 token / 排版，原样取自 https://github.com/BoardUI/boardui (MIT)。
- * 改动只有一处：dark 用我们的钩子（.dark → 由 scripts/scope-css.mjs 映射到 [data-dsh-studio][data-theme="dark"]）。
+ * BoardUI tokens / typography, taken as-is from https://github.com/BoardUI/boardui (MIT)。
+ * Only one change: dark uses our hook (.dark -> mapped by scripts/scope-css.mjs to [data-dsh-studio][data-theme="dark"]）。
  * ---------------------------------------------------------------------------------- */
 /* ---------------------------------------------------------------------------
  * BoardUI typography

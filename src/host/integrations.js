@@ -23,13 +23,13 @@ export const INTEGRATION = { lastError: '', lastAt: 0, lastSyncError: '', lastPu
  * 「最近一次成功 / 失败 / 连续失败次数」，面板上直接亮红。
  */
 const CHANNELS = {
-  feishu: { label: '飞书群通知', hint: '卡片状态变化往群里发消息的 webhook' },
-  gitlab: { label: 'GitLab', hint: '拉 Issue、回写评论、对 MR' },
-  drive: { label: '飞书云盘归档', hint: '需求文件夹与产物文档（lark-cli）' },
+  feishu: { label: 'Feishu group notifications', hint: 'Webhook that posts a message to the group when a card changes status' },
+  gitlab: { label: 'GitLab', hint: 'Pull issues, write back comments, reconcile MRs' },
+  drive: { label: 'Feishu Drive archive', hint: 'Requirement folders and deliverable documents (lark-cli)' },
   /* WeKnora 出口以前不进健康面板：填错了只能等第一次归档才炸，面板上永远是绿的。 */
-  weknora: { label: 'WeKnora 知识库', hint: '交付物投递到知识库（retrieve 能力）' },
-  worktree: { label: '代码隔离', hint: 'git worktree 的创建与回收' },
-  webhook: { label: '出站 webhook', hint: '卡片流转/用例失败/门禁/回归结果推给外部系统' },
+  weknora: { label: 'WeKnora knowledge base', hint: 'Deliver deliverables to the knowledge base (retrieve capability)' },
+  worktree: { label: 'Code isolation', hint: 'Creation and cleanup of git worktrees' },
+  webhook: { label: 'Outbound webhook', hint: 'Push card transitions / test case failures / gates / regression results to external systems' },
 }
 const HEALTH = new Map()
 export function healthState(channel) {
@@ -127,7 +127,7 @@ export function escalateHealth(channel, entry) {
     const after = Math.max(1, Number(state.config.feishu.escalateAfter) || 3)
     if (hook === '' || entry.failures !== after) return
     const label = CHANNELS[channel]?.label ?? channel
-    void feishuPush(hook, `【集成异常升级】${label} 已连续失败 ${entry.failures} 次\n最近错误：${entry.lastError}\n最近时间：${new Date(entry.lastErrorAt).toLocaleString('zh-CN')}\n去「设置 → 集成健康」看一眼，或人工确认是否可以继续。`)
+    void feishuPush(hook, `[Integration alert] ${label} has failed ${entry.failures} times in a row\nLatest error: ${entry.lastError}\nLatest time: ${new Date(entry.lastErrorAt).toLocaleString('en-US')}\nCheck Settings → Integration Health, or confirm manually whether it is safe to continue.`)
   } catch {
     /* 升级失败只能算了，不能反过来污染健康表 */
   }
@@ -198,7 +198,7 @@ export async function gitlabRequest(config, project, path, init) {
   try {
     response = await fetch(`${base}/api/v4/projects/${slug}${path}`, { ...rest, headers })
   } catch (error) {
-    if (quiet !== true) markHealth('gitlab', 'fail', `连不上 GitLab：${error?.message ?? error}`)
+    if (quiet !== true) markHealth('gitlab', 'fail', `Cannot reach GitLab: ${error?.message ?? error}`)
     throw error
   }
   if (!response.ok) {
@@ -376,7 +376,7 @@ export async function gitlabSyncMergeRequests(store, config, project) {
           commits: Array.from({ length: Math.min(detail.changes.commits, 20) }, (_, index) => ({
             id: `g${index + 1}`,
             sha: '',
-            message: `MR !${iid} 的提交 ${index + 1}`,
+            message: `Commit ${index + 1} of MR !${iid}`,
             at: 0,
             files: 0,
             additions: 0,
@@ -389,26 +389,26 @@ export async function gitlabSyncMergeRequests(store, config, project) {
         target.status = 'review'
         target.role = 'architect'
         target.expert = ''
-        target.history = [...(target.history ?? []), { at: Date.now(), by: 'gitlab', status: 'review', note: `MR !${iid} 已提交，转待评审` }]
+        target.history = [...(target.history ?? []), { at: Date.now(), by: 'gitlab', status: 'review', note: `MR !${iid} submitted, moved to In Review` }]
         target.comments = [...(target.comments ?? []), {
           id: `${Date.now()}-${randomBytes(3).toString('hex')}`,
           at: Date.now(),
           author: 'GitLab',
           kind: 'agent',
-          body: `MR !${iid} 关联到这张卡：${next.title}\n${next.url}\n\n开发阶段结束，已自动推进到「待评审」（原列：${from}）。${next.pipeline === undefined ? '' : `\n流水线：${next.pipeline.status}`}`,
+          body: `MR !${iid} linked to this card: ${next.title}\n${next.url}\n\nDevelopment is finished; automatically advanced to "In Review" (previous column: ${from}).${next.pipeline === undefined ? '' : `\nPipeline: ${next.pipeline.status}`}`,
         }]
       } else if (next.state === 'merged' && (target.status === 'dev' || target.status === 'review')) {
         const from = target.status
         target.status = 'test'
         target.role = 'qa'
         target.expert = ''
-        target.history = [...(target.history ?? []), { at: Date.now(), by: 'gitlab', status: 'test', note: `MR !${iid} 已合并，转待测试` }]
+        target.history = [...(target.history ?? []), { at: Date.now(), by: 'gitlab', status: 'test', note: `MR !${iid} merged, moved to In Test` }]
         target.comments = [...(target.comments ?? []), {
           id: `${Date.now()}-${randomBytes(3).toString('hex')}`,
           at: Date.now(),
           author: 'GitLab',
           kind: 'agent',
-          body: `MR !${iid} 已合并（原列：${from}），自动推进到「待测试」：现在应该在测试环境跑用例，通过后再收口。`,
+          body: `MR !${iid} merged (previous column: ${from}); automatically advanced to "In Test": run the test cases in the test environment now, and close out once they pass.`,
         }]
       }
       if (next.pipeline?.status === 'failed') {
@@ -417,7 +417,7 @@ export async function gitlabSyncMergeRequests(store, config, project) {
           at: Date.now(),
           author: 'GitLab',
           kind: 'agent',
-          body: `流水线失败：pipeline #${next.pipeline.id}（${next.pipeline.ref}）\n${next.pipeline.url}`,
+          body: `Pipeline failed: pipeline #${next.pipeline.id} (${next.pipeline.ref})\n${next.pipeline.url}`,
         }]
       }
     })
@@ -441,7 +441,7 @@ async function refreshMergeGate(store, taskId, sha) {
     const gate = mergeGateFor(state, task)
     if (gate.applicable !== true) return
     if (mergeGateNeedsRefresh(task, { sha, ready: gate.ready }) !== true) return
-    await publishMergeGate(store, taskId, { by: 'GitLab 同步' })
+    await publishMergeGate(store, taskId, { by: 'GitLab sync' })
   } catch { /* 顺手发个状态而已，不能把整轮同步带红 */ }
 }
 
@@ -470,11 +470,11 @@ export async function publishMergeGate(store, taskId, { by = 'agent' } = {}) {
   const task = state.tasks.find(entry => entry.id === taskId)
   if (task === undefined) throw new Error(`no task ${taskId}`)
   const iid = Number(task.gitlabMR?.iid ?? 0)
-  if (iid <= 0) throw new Error('这张卡还没关联 MR：先把 !iid 填进卡片的 GitLab 区块')
+  if (iid <= 0) throw new Error('This card is not linked to an MR yet: enter the !iid in the card\'s GitLab section first')
   const config = state.config
   const projects = config.gitlab?.projects ?? []
   const project = projects.find(item => item.id === task.gitlabProject) ?? projects[0]
-  if (project === undefined) throw new Error('还没配 GitLab 项目（设置 → 代码仓库）')
+  if (project === undefined) throw new Error('No GitLab project configured (Settings → Repositories)')
   const gate = mergeGateFor(state, task)
   const description = mergeGateLine(gate).slice(0, 200)
   let mr = null
@@ -499,9 +499,9 @@ export async function publishMergeGate(store, taskId, { by = 'agent' } = {}) {
     error: '',
   }
   if (sha === '') {
-    const record = sanitizeMergeGate({ ...base, state: 'failed', error: '拿不到 MR 的头提交 sha' })
+    const record = sanitizeMergeGate({ ...base, state: 'failed', error: 'Cannot get the head commit sha of the MR' })
     await writeMergeGate(store, taskId, record)
-    throw new Error('拿不到 MR 的头提交 sha：GitLab 没返回 sha，卡上也还没有提交记录（先提交代码并推到 MR 分支）')
+    throw new Error('Cannot get the head commit sha of the MR: GitLab returned no sha and the card has no commit record yet (commit and push code to the MR branch first)')
   }
   try {
     await gitlabRequest(config, project, `/statuses/${sha}`, {
@@ -531,13 +531,13 @@ export async function mergeMergeRequest(store, taskId, { by = 'agent' } = {}) {
   const task = state.tasks.find(entry => entry.id === taskId)
   if (task === undefined) throw new Error(`no task ${taskId}`)
   const iid = Number(task.gitlabMR?.iid ?? 0)
-  if (iid <= 0) throw new Error('这张卡还没关联 MR：先把 !iid 填进卡片的 GitLab 区块')
+  if (iid <= 0) throw new Error('This card is not linked to an MR yet: enter the !iid in the card\'s GitLab section first')
   const config = state.config
   const projects = config.gitlab?.projects ?? []
   const project = projects.find(item => item.id === task.gitlabProject) ?? projects[0]
-  if (project === undefined) throw new Error('还没配 GitLab 项目（设置 → 代码仓库）')
+  if (project === undefined) throw new Error('No GitLab project configured (Settings → Repositories)')
   const gate = mergeGateFor(state, task)
-  if (gate.ready !== true) throw new Error(`合并门禁没过：${gate.blockers.join('；')}`)
+  if (gate.ready !== true) throw new Error(`Merge gate not passed: ${gate.blockers.join('; ')}`)
 
   let mr
   try {
@@ -547,7 +547,7 @@ export async function mergeMergeRequest(store, taskId, { by = 'agent' } = {}) {
     })
   } catch (error) {
     // 405 / 406 是 GitLab 的「现在合不了」：把它的原话带回去（冲突、pipeline、审批没满足都在这里）
-    throw new Error('GitLab 拒绝合并：' + String(error?.message ?? error).slice(0, 300))
+    throw new Error('GitLab refused the merge: ' + String(error?.message ?? error).slice(0, 300))
   }
   const mergedSha = String(mr?.merge_commit_sha ?? mr?.squash_commit_sha ?? mr?.sha ?? '')
   const at = Date.now()
@@ -558,7 +558,7 @@ export async function mergeMergeRequest(store, taskId, { by = 'agent' } = {}) {
     target.coding = mergeCoding(target.coding ?? null, { mergedBy: String(by).slice(0, 40), mergedAt: at })
     target.history = [...(target.history ?? []), {
       at, by: String(by).slice(0, 40), status: target.status,
-      note: `已在 GitLab 合并 MR !${iid}${mergedSha === '' ? '' : `（merge commit ${mergedSha.slice(0, 8)}）`}`,
+      note: `Merged MR !${iid} in GitLab${mergedSha === '' ? '' : ` (merge commit ${mergedSha.slice(0, 8)})`}`,
     }]
     target.updatedAt = at
   })
@@ -575,7 +575,7 @@ export async function gitlabSync(store, projectId, options = {}) {
   const startedAt = Date.now()
   const projects = (config.gitlab.projects ?? []).filter(project => projectId === undefined || project.id === projectId)
   const ready = projects.filter(project => projectReady(config, project))
-  if (ready.length === 0) throw new Error('GitLab 未配置：请先在设置里添加至少一个项目（地址 / 项目路径 / 访问令牌）')
+  if (ready.length === 0) throw new Error('GitLab is not configured: add at least one project in Settings first (URL / project path / access token)')
   const summary = []
   const skippedProjects = []
   for (const project of ready) {
@@ -684,7 +684,7 @@ export async function feishuPush(webhook, body) {
     return { ok: false, skipped: true }
   }
   const text = feishuText(body)
-  if (text.trim() === '') return { ok: false, skipped: true, error: '通知正文是空的' }
+  if (text.trim() === '') return { ok: false, skipped: true, error: 'Notification body is empty' }
   let lastError = null
   // 群里掉一条消息没人会发现，所以发两次；仍失败才算真的失败。
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -695,12 +695,12 @@ export async function feishuPush(webhook, body) {
         body: JSON.stringify({ msg_type: 'text', content: { text } }),
       })
       const payload = (await response.text()).slice(0, 300)
-      if (!response.ok) throw new Error(`飞书 ${response.status}: ${payload}`)
+      if (!response.ok) throw new Error(`Feishu ${response.status}: ${payload}`)
       // 飞书 webhook 失败时也可能回 200，真正的结果在 body 里。
       try {
         const parsed = JSON.parse(payload)
         const code = Number(parsed?.code ?? parsed?.StatusCode ?? 0)
-        if (code !== 0) throw new Error(`飞书返回 code=${code} ${String(parsed?.msg ?? '').slice(0, 120)}`)
+        if (code !== 0) throw new Error(`Feishu returned code=${code} ${String(parsed?.msg ?? '').slice(0, 120)}`)
       } catch (error) {
         if (error instanceof SyntaxError) {
           /* 不是 JSON，就按 HTTP 状态算成功 */
@@ -716,7 +716,7 @@ export async function feishuPush(webhook, body) {
     }
   }
   markHealth('feishu', 'fail', lastError?.message ?? String(lastError))
-  throw lastError ?? new Error('飞书推送失败')
+  throw lastError ?? new Error('Feishu push failed')
 }
 
 /** 每个群想收哪些事件由 bot.events 决定：change / sla / bug / release。 */
@@ -773,10 +773,10 @@ export function broadcastChange(store, task, from, to, by, kind) {
   const fromLabel = STATUSES.find(entry => entry.id === from)?.label ?? from
   const toLabel = STATUSES.find(entry => entry.id === to)?.label ?? to
   const headline = kind === 'blocked'
-    ? `【阻塞】${task.title}\n停在「${toLabel}」，原因：${task.blocked?.reason || '未填写'}\n操作人：${by}`
+    ? `[Blocked] ${task.title}\nStopped at "${toLabel}", reason: ${task.blocked?.reason || 'not provided'}\nBy: ${by}`
     : kind === 'unblocked'
-      ? `【解除阻塞】${task.title}\n继续在「${toLabel}」\n操作人：${by}`
-      : `【需求&任务工作空间】${task.title}\n${fromLabel} → ${toLabel}\n操作人：${by}`
+      ? `[Unblocked] ${task.title}\nContinuing at "${toLabel}"\nBy: ${by}`
+      : `[Requirements & Delivery Workspace] ${task.title}\n${fromLabel} → ${toLabel}\nBy: ${by}`
   const line = kind === 'blocked' || kind === 'unblocked' ? headline : headline
   feishuBroadcast(config, line).catch(error => {
     INTEGRATION.lastPushError = String(error?.message ?? error).slice(0, 300)
@@ -784,10 +784,10 @@ export function broadcastChange(store, task, from, to, by, kind) {
   const project = projectOf(config, task)
   if (project !== undefined && projectReady(config, project) && Number.isFinite(Number(task.gitlabIid))) {
     const note = kind === 'blocked'
-      ? `阻塞：停在「${toLabel}」，原因：${task.blocked?.reason || '未填写'}（${by}）`
+      ? `Blocked: stopped at "${toLabel}", reason: ${task.blocked?.reason || 'not provided'} (${by})`
       : kind === 'unblocked'
-        ? `解除阻塞：继续在「${toLabel}」（${by}）`
-        : `需求&任务工作空间：${fromLabel} → ${toLabel}（${by}）`
+        ? `Unblocked: continuing at "${toLabel}" (${by})`
+        : `Requirements & Delivery Workspace: ${fromLabel} → ${toLabel} (${by})`
     gitlabRequest(config, project, `/issues/${Number(task.gitlabIid)}/notes`, {
       method: 'POST',
       body: JSON.stringify({ body: note }),
@@ -796,10 +796,10 @@ export function broadcastChange(store, task, from, to, by, kind) {
   // 有 MR 的卡，状态变化也写回 MR 讨论区——评审的人在 MR 里就能看到卡走到哪了。
   if (project !== undefined && projectReady(config, project) && Number(task.gitlabMR?.iid ?? 0) > 0) {
     const mrNote = kind === 'blocked'
-      ? `看板：这张 MR 对应的卡被标阻塞，停在「${toLabel}」，原因：${task.blocked?.reason || '未填写'}（${by}）`
+      ? `Board: the card for this MR is marked Blocked, stopped at "${toLabel}", reason: ${task.blocked?.reason || 'not provided'} (${by})`
       : kind === 'unblocked'
-        ? `看板：阻塞已解除，继续在「${toLabel}」（${by}）`
-        : `看板：${fromLabel} → ${toLabel}（${by}）`
+        ? `Board: block cleared, continuing at "${toLabel}" (${by})`
+        : `Board: ${fromLabel} → ${toLabel} (${by})`
     gitlabRequest(config, project, `/merge_requests/${Number(task.gitlabMR.iid)}/notes`, {
       method: 'POST',
       body: JSON.stringify({ body: mrNote }),

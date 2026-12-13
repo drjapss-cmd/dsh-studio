@@ -130,13 +130,13 @@ async function skillFromZip(buffer) {
     const listing = await runCommand('unzip', ['-Z1', tmp], 15000)
     if (!listing.ok) {
       const hint = String(listing.stderr || '').split('\n')[0].slice(0, 120)
-      return { ok: false, error: `服务器上解不了 .zip（${hint || 'unzip 不可用'}）。可以直接上传 SKILL.md。` }
+      return { ok: false, error: `Cannot unpack .zip on the server (${hint || 'unzip is not available'}). You can upload SKILL.md directly.` }
     }
     const entries = listing.stdout.split('\n').map(line => line.trim()).filter(Boolean)
     const target = entries.find(entry => /(^|\/)SKILL\.md$/i.test(entry))
-    if (target === undefined) return { ok: false, error: '压缩包里没有 SKILL.md：技能包应该把 SKILL.md 放在根目录或同名子目录里。' }
+    if (target === undefined) return { ok: false, error: 'No SKILL.md in the archive: a skill package should put SKILL.md in the root directory or in a subdirectory with the same name.' }
     const dump = await runCommand('unzip', ['-p', tmp, target], 15000)
-    if (!dump.ok) return { ok: false, error: `解压失败：${String(dump.stderr).split('\n')[0].slice(0, 160)}` }
+    if (!dump.ok) return { ok: false, error: `Unpack failed: ${String(dump.stderr).split('\n')[0].slice(0, 160)}` }
     return { ok: true, fileName: target, text: dump.stdout }
   } finally {
     await rm(tmp, { force: true }).catch(() => {})
@@ -257,7 +257,7 @@ class SkillLibrary {
   /** Create or replace one skill and push it to disk. */
   async save(input) {
     const skill = sanitizeSkill({ ...input, updatedAt: new Date().toISOString() })
-    if (skill === undefined) throw new Error('技能名必须是 kebab-case（小写字母、数字、连字符），例如 release-checklist')
+    if (skill === undefined) throw new Error('The skill name must be kebab-case (lowercase letters, digits, hyphens), e.g. release-checklist')
     return this.mutate(async draft => {
       const index = draft.skills.findIndex(entry => entry.name === skill.name)
       if (index === -1) draft.skills.push(skill)
@@ -270,7 +270,7 @@ class SkillLibrary {
       } catch (error) {
         // Keep the row: the body is still worth keeping, and the next boot
         // sync will retry the write.
-        warning = `技能已存库，但写入 SKILL.md 失败：${error instanceof Error ? error.message : String(error)}`
+        warning = `The skill was saved to the library, but writing SKILL.md failed: ${error instanceof Error ? error.message : String(error)}`
       }
       return { skill, file, warning }
     })
@@ -791,10 +791,10 @@ function buildAnalytics(state, options = {}) {
       medianDays: percentile(cycleValues, 0.5) / DAY,
       p90Days: percentile(cycleValues, 0.9) / DAY,
       buckets: [
-        { id: 'fast', label: '≤1 天', count: buckets.fast },
-        { id: 'normal', label: '1–3 天', count: buckets.normal },
-        { id: 'slow', label: '3–7 天', count: buckets.slow },
-        { id: 'verySlow', label: '>7 天', count: buckets.verySlow },
+        { id: 'fast', label: '≤1 day', count: buckets.fast },
+        { id: 'normal', label: '1–3 days', count: buckets.normal },
+        { id: 'slow', label: '3–7 days', count: buckets.slow },
+        { id: 'verySlow', label: '>7 days', count: buckets.verySlow },
       ],
     },
     rework: {
@@ -858,8 +858,8 @@ function releaseRuleViolations(state, release) {
   if (rules.requireStaging === true) {
     const staging = (state.config.environments ?? []).filter(env => env.kind === 'staging').map(env => env.id)
     const deployed = (release.deployLog ?? []).filter(entry => entry.action === 'deploy' && staging.includes(String(entry.env ?? '')))
-    if (staging.length === 0) violations.push('还没配「预发」环境（设置 → 部署环境里把某个环境设成 staging）')
-    else if (deployed.length === 0) violations.push('这个版本还没登记过预发部署（版本详情 → 登记部署）')
+    if (staging.length === 0) violations.push('No staging environment is configured (Settings → Deployment environments: set one environment to staging)')
+    else if (deployed.length === 0) violations.push('No staging deployment has been recorded for this release (Release details → Record deployment)')
   }
   if (rules.requireRequirementSignoff === true) {
     const reqs = releaseRequirements(state, release)
@@ -867,7 +867,7 @@ function releaseRuleViolations(state, release) {
       const found = state.requirements.find(req => req.id === item.id)
       return found !== undefined && (found.signoff === null || found.signoff === undefined)
     })
-    if (unsigned.length > 0) violations.push(`关联需求还没验收签字：${unsigned.map(item => item.code || item.title).join('、')}`)
+    if (unsigned.length > 0) violations.push(`Linked requirements have not been signed off: ${unsigned.map(item => item.code || item.title).join(', ')}`)
   }
   return violations
 }
@@ -1055,7 +1055,7 @@ async function applyConfig(store, patch) {
       const next = sanitizeRoles(patch.roles)
       const used = new Set([...config.experts.map(expert => expert.role ?? '').filter(Boolean), ...rolesInColumns(config.columns)])
       const dropped = [...used].filter(role => !next.includes(role))
-      if (dropped.length > 0) throw new Error(`角色 ${dropped.join(' / ')} 还在用（专家或列负责人）：先把它们改掉，再从角色位里删`)
+      if (dropped.length > 0) throw new Error(`Roles ${dropped.join(' / ')} are still in use (by experts or column owners): change those first, then remove them from the role slots`)
       config.roles = next
       config.experts = sanitizeExperts(config.experts, next)
       config.columns = sanitizeColumns(config.columns, config.experts, config.teams, next)
@@ -1317,7 +1317,7 @@ async function createTask(store, input) {
     const twin = findDuplicateBug(store.snapshot(), title, task.bugSource?.caseId ?? '')
     if (twin !== undefined) {
       task.duplicateOf = twin.id
-      task.tags = [...new Set([...task.tags, '疑似重复'])]
+      task.tags = [...new Set([...task.tags, 'Suspected duplicate'])]
     }
   }
   // 服务必须属于所选项目：传了不对的服务就当没选（不要让卡挂着一个不存在的路径）。
@@ -1343,7 +1343,7 @@ async function createTask(store, input) {
   if (task.duplicateOf !== '') {
     const twin = store.snapshot().tasks.find(entry => entry.id === task.duplicateOf)
     if (twin !== undefined) {
-      await commentTask(store, twin.id, `又收到一张疑似重复的缺陷：${task.code === '' ? task.id : task.code}「${task.title}」。如果是同一件事，在缺陷上标一下重复并关掉一张。`, '系统', 'agent')
+      await commentTask(store, twin.id, `Received another suspected duplicate bug: ${task.code === '' ? task.id : task.code} "${task.title}". If it is the same issue, mark it as a duplicate on the bug and close one of them.`, 'System', 'agent')
     }
   }
   return task
@@ -1352,7 +1352,7 @@ async function createTask(store, input) {
 /** 标题归一后比较：把 emoji、标点、空格都去掉，再看有没有同名在办缺陷。 */
 function bugTitleKey(title) {
   return String(title ?? '')
-    .replace(/^\[用例失败\]\s*/, '')
+    .replace(/^\[(?:用例失败|Test case failed)\]\s*/, '')
     .replace(/[\s，,。.、:：;；!！?？"'“”‘’()（）[\]【】<>《》-]/g, '')
     .toLowerCase()
 }
@@ -1378,7 +1378,7 @@ function task_status_of(patch) {
 function isEnvFailure(text) {
   const value = String(text ?? '')
   if (value === '') return false
-  return /ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|ESOCKETTIMEDOUT|socket hang up|getaddrinfo|connect ECONN|connection refused|Network Error|network error|timed out|timeout of \d+|502 Bad Gateway|504 Gateway|Bad Gateway|ENV_UNAVAILABLE|连不上|连接被拒绝|不可达|服务未就绪|环境不可用|环境没起来|baseUrl 没配/i.test(value)
+  return /ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|ESOCKETTIMEDOUT|socket hang up|getaddrinfo|connect ECONN|connection refused|Network Error|network error|timed out|timeout of \d+|502 Bad Gateway|504 Gateway|Bad Gateway|ENV_UNAVAILABLE|连不上|连接被拒绝|不可达|服务未就绪|环境不可用|环境没起来|baseUrl 没配|cannot connect|unreachable|service not ready|environment unavailable|environment did not start|baseUrl not configured/i.test(value)
 }
 
 /**
@@ -1395,31 +1395,31 @@ async function autoBugFromCase(store, task, item, by) {
   const requirement = snapshot.requirements.find(entry => entry.id === task.requirementId)
   if (existing !== undefined) {
     await commentTask(store, existing.id, [
-      `用例再次失败（${new Date(item.at || Date.now()).toLocaleString('zh-CN')}）。`,
-      item.note === '' ? '' : `实际：${item.note}`,
+      `Test case failed again (${new Date(item.at || Date.now()).toLocaleString('en-US')}).`,
+      item.note === '' ? '' : `Actual: ${item.note}`,
     ].filter(Boolean).join('\n'), by, 'agent')
     return { bug: existing, created: false }
   }
   const evidence = [item.note, item.actual, item.error].map(value => String(value ?? '')).filter(value => value !== '').join(' · ')
   if (isEnvFailure(evidence)) {
     await commentTask(store, task.id, [
-      `用例「${item.title}」判为失败，但失败信息像是环境/连接问题，按规则**不开缺陷**（先修环境再复跑）。`,
-      evidence === '' ? '' : `证据：${evidence}`,
+      `Test case "${item.title}" was judged failed, but the failure looks like an environment/connection problem, so by rule **no bug is opened** (fix the environment first, then rerun).`,
+      evidence === '' ? '' : `Evidence: ${evidence}`,
     ].filter(Boolean).join('\n'), by, 'agent')
     return { bug: null, created: false, skipped: 'env' }
   }
   const bug = await createTask(store, {
-    title: `[用例失败] ${item.title}`,
+    title: `[Test case failed] ${item.title}`,
     type: 'bug',
     // 严重级别跟着用例优先级走：p0 → p0，p3 → p3；已完成/待验收的卡上失败算回归，升一级
     ...bugSeverityFor(item.priority, task.status),
     status: 'dev_ready',
     requirement: [
-      `来源：${task.code === '' ? task.id : task.code}「${task.title}」的测试用例`,
-      `用例：${item.title}`,
-      item.expected === '' ? '' : `期望：${item.expected}`,
-      item.note === '' ? '' : `实际：${item.note}`,
-      requirement === undefined ? '' : `所属需求：${requirement.code} ${requirement.title}`,
+      `Source: test case of ${task.code === '' ? task.id : task.code} "${task.title}"`,
+      `Test case: ${item.title}`,
+      item.expected === '' ? '' : `Expected: ${item.expected}`,
+      item.note === '' ? '' : `Actual: ${item.note}`,
+      requirement === undefined ? '' : `Requirement: ${requirement.code} ${requirement.title}`,
     ].filter(line => line !== '').join('\n'),
     requirementId: task.requirementId,
     project: task.project,
@@ -1437,17 +1437,17 @@ async function autoBugFromCase(store, task, item, by) {
       at: item.at || Date.now(),
     },
   })
-  await commentTask(store, task.id, `用例「${item.title}」判为失败，已自动登记缺陷 ${bug.code === '' ? bug.id : bug.code}（父任务挂了本卡）。`, '系统', 'agent')
+  await commentTask(store, task.id, `Test case "${item.title}" was judged failed; bug ${bug.code === '' ? bug.id : bug.code} was registered automatically (its parent task is this card).`, 'System', 'agent')
   await commentTask(store, bug.id, [
-    '自动化用例失败后自动创建。',
-    `复现：执行 ${task.code === '' ? task.id : task.code} 的用例「${item.title}」。`,
-    item.expected === '' ? '' : `期望结果：${item.expected}`,
-    item.note === '' ? '' : `实际结果：${item.note}`,
-  ].filter(line => line !== '').join('\n'), '系统', 'agent')
+    'Created automatically after an automated test case failed.',
+    `Reproduce: run test case "${item.title}" of ${task.code === '' ? task.id : task.code}.`,
+    item.expected === '' ? '' : `Expected result: ${item.expected}`,
+    item.note === '' ? '' : `Actual result: ${item.note}`,
+  ].filter(line => line !== '').join('\n'), 'System', 'agent')
   // 自动开出来的缺陷要有人看见：群里推一条，别让它躺在待开发列里没人领。
   feishuBroadcast(
     store.snapshot().config,
-    `【新缺陷】${bug.code || bug.id} ${bug.title}\n来源用例：${item.title}\n从「${task.code === '' ? task.id : task.code} ${task.title}」自动开出，去「待开发」看一眼。`,
+    `[New bug] ${bug.code || bug.id} ${bug.title}\nSource test case: ${item.title}\nOpened automatically from "${task.code === '' ? task.id : task.code} ${task.title}"; take a look in "Ready for Dev".`,
     'bug',
   ).catch(() => undefined)
   return { bug, created: true }
@@ -1464,13 +1464,13 @@ async function resetOriginCase(store, bug) {
     task.cases = (Array.isArray(task.cases) ? task.cases : []).map(item => {
       if (item.id !== source.caseId) return item
       changed = true
-      return { ...item, result: 'pending', note: `回归中（${bug.code === '' ? bug.id : bug.code} 已修复待验证）`, by: '系统', at: Date.now() }
+      return { ...item, result: 'pending', note: `Regression in progress (${bug.code === '' ? bug.id : bug.code} fixed, awaiting verification)`, by: 'System', at: Date.now() }
     })
     if (changed) task.updatedAt = Date.now()
   })
   if (changed) {
-    await commentTask(store, source.taskId, `${bug.code === '' ? bug.id : bug.code} 已进入待测试，原用例「${source.caseTitle}」已重置为待执行，请复跑确认。`, '系统', 'agent')
-    await commentTask(store, bug.id, `已把来源用例「${source.caseTitle}」重置为待执行，测试复跑通过后本卡即可关闭。`, '系统', 'agent')
+    await commentTask(store, source.taskId, `${bug.code === '' ? bug.id : bug.code} has entered In Test; the original test case "${source.caseTitle}" was reset to pending, please rerun to confirm.`, 'System', 'agent')
+    await commentTask(store, bug.id, `The source test case "${source.caseTitle}" was reset to pending; once the rerun passes, this card can be closed.`, 'System', 'agent')
   }
   return changed ? source : null
 }
@@ -1556,18 +1556,18 @@ async function ensureWorktree(store, task, config) {
   const enabled = String(config?.agents?.isolation ?? 'none') === 'worktree'
   if (!enabled) return { skipped: 'isolation=none' }
   const project = workProjectOf(config, task)
-  if (project === undefined) return { skipped: '卡没挂业务项目' }
+  if (project === undefined) return { skipped: 'The card is not linked to a business project' }
   const service = serviceOf(config, task)
   /* 没配「本机代码目录」时退回兜底工作区（默认 ~/dsh-workspace）：只要它是本地 git 仓库，
      就能做 worktree 隔离，**不需要远程 GitLab 仓库**。不是 git 仓库时下面 probe 会带原因跳过。 */
   const picked = worktreeRepoFor(config, project, service), repo = picked.repo
   if (repo.length === 0) {
-    return { skipped: service === undefined ? `项目「${project.name}」没配本机代码目录` : `服务「${service.name}」没配本机代码目录` }
+    return { skipped: service === undefined ? `Project "${project.name}" has no local code directory configured` : `Service "${service.name}" has no local code directory configured` }
   }
   const probe = await runCommand('git', ['-C', repo, 'rev-parse', '--is-inside-work-tree'], 20000)
   if (!probe.ok) {
     /* 兜底工作区不是 git 仓库时把话说清楚：只需要本地 git，不需要远程仓库。 */
-    const tail = picked.fallback ? `项目和兜底工作区都不是本地 git 仓库（${repo}）：把「本机代码目录」指到一个本地 git 仓库即可，不需要远程仓库` : `${repo} 不是 git 仓库（${(probe.stderr || '').trim().split('\n')[0] ?? ''}）`
+    const tail = picked.fallback ? `Neither the project nor the fallback workspace is a local git repository (${repo}): point "Local code directory" at a local git repository; no remote repository is needed` : `${repo} is not a git repository (${(probe.stderr || '').trim().split('\n')[0] ?? ''})`
     return { skipped: tail.slice(0, 300) }
   }
   const existing = task?.worktree
@@ -1597,8 +1597,8 @@ async function ensureWorktree(store, task, config) {
     : await runCommand('git', ['-C', repo, 'worktree', 'add', '-b', branch, path, base], 60000)
   if (!added.ok) {
     const message = (added.stderr || added.stdout || '').trim().split('\n')[0] ?? ''
-    markHealth('worktree', 'fail', message || 'git worktree add 失败')
-    return { skipped: `git worktree 失败：${message}`.slice(0, 300) }
+    markHealth('worktree', 'fail', message || 'git worktree add failed')
+    return { skipped: `git worktree failed: ${message}`.slice(0, 300) }
   }
   markHealth('worktree', 'ok')
   const info = {
@@ -1629,10 +1629,10 @@ async function ensureRequirementWorktree(store, task, config, listWorkspaces) {
 /** 回收 worktree（卡已完成且策略是 on_done 时调用）。 */
 async function removeWorktree(store, task, config) {
   const info = task?.worktree
-  if (info === undefined || info === null) return { ok: false, skipped: '没有 worktree' }
-  if (info.shared === true) return { ok: false, skipped: '需求级共享 worktree 不随单卡回收' }
+  if (info === undefined || info === null) return { ok: false, skipped: 'No worktree' }
+  if (info.shared === true) return { ok: false, skipped: 'A requirement-level shared worktree is not reclaimed with a single card' }
   const repo = String(info.repo ?? '').trim()
-  if (repo.length === 0) return { ok: false, skipped: 'worktree 记录里没有仓库' }
+  if (repo.length === 0) return { ok: false, skipped: 'No repository in the worktree record' }
   const removed = await runCommand('git', ['-C', repo, 'worktree', 'remove', '--force', String(info.path)], 60000)
   await runCommand('git', ['-C', repo, 'branch', '-D', String(info.branch)], 20000)
   try {
@@ -1655,28 +1655,28 @@ function taskLine(task) {
   const status = STATUSES.find(s => s.id === task.status)
   const kind = task.type === 'bug' ? `[BUG ${String(task.severity || 'p2').toUpperCase()}] ` : ''
   const flags = []
-  if (task.blocked !== null && task.blocked !== undefined) flags.push('⛔阻塞')
-  if ((Number(task.reopenCount) || 0) > 0) flags.push(`重开${task.reopenCount}次`)
+  if (task.blocked !== null && task.blocked !== undefined) flags.push('⛔Blocked')
+  if ((Number(task.reopenCount) || 0) > 0) flags.push(`Reopened ${task.reopenCount}x`)
   const checkTotal = (task.checklist ?? []).length
-  if (checkTotal > 0) flags.push(`清单 ${(task.checklist ?? []).filter(item => item.done).length}/${checkTotal}`)
-  if ((task.artifacts ?? []).length > 0) flags.push(`产物 ${task.artifacts.length}`)
+  if (checkTotal > 0) flags.push(`Checklist ${(task.checklist ?? []).filter(item => item.done).length}/${checkTotal}`)
+  if ((task.artifacts ?? []).length > 0) flags.push(`Deliverables ${task.artifacts.length}`)
   const cases = task.cases ?? []
   if (cases.length > 0) {
     const bad = cases.filter(item => item.result === 'fail').length
-    flags.push(`用例 ${cases.filter(item => item.result === 'pass').length}/${cases.length}${bad > 0 ? `（${bad} 不通过）` : ''}`)
+    flags.push(`Cases ${cases.filter(item => item.result === 'pass').length}/${cases.length}${bad > 0 ? ` (${bad} not passed)` : ''}`)
   }
-  if ((task.gitlabMR?.iid ?? 0) > 0) flags.push(`MR !${task.gitlabMR.iid}${task.gitlabMR.state === 'merged' ? '已合并' : ''}`)
+  if ((task.gitlabMR?.iid ?? 0) > 0) flags.push(`MR !${task.gitlabMR.iid}${task.gitlabMR.state === 'merged' ? ' merged' : ''}`)
   const coding = task.coding ?? null
   if (coding !== null && (coding.files.length > 0 || coding.commits.length > 0)) {
     const ut = coding.unitTests
-    flags.push(`代码 ${coding.files.length} 文件/${coding.commits.length} 提交${ut.total > 0 ? `/单测 ${ut.passed}/${ut.total}` : ''}${coding.review.status === 'approved' ? '/评审通过' : coding.review.status === 'changes_requested' ? '/评审待改' : ''}`)
+    flags.push(`Code ${coding.files.length} files/${coding.commits.length} commits${ut.total > 0 ? `/unit tests ${ut.passed}/${ut.total}` : ''}${coding.review.status === 'approved' ? '/review approved' : coding.review.status === 'changes_requested' ? '/review changes requested' : ''}`)
   }
-  if (task.dueAt > 0) flags.push(`截止 ${new Date(task.dueAt).toISOString().slice(0, 10)}`)
-  if (task.bugSource != null) flags.push(`来源用例 ${task.bugSource.code || task.bugSource.taskId}`)
-  if (String(task.duplicateOf ?? '') !== '') flags.push(`重复于 ${task.duplicateOf}`)
+  if (task.dueAt > 0) flags.push(`Due ${new Date(task.dueAt).toISOString().slice(0, 10)}`)
+  if (task.bugSource != null) flags.push(`Source case ${task.bugSource.code || task.bugSource.taskId}`)
+  if (String(task.duplicateOf ?? '') !== '') flags.push(`Duplicate of ${task.duplicateOf}`)
   const runs = Array.isArray(task.testRuns) ? task.testRuns : []
   const lastRun = runs.length > 0 ? runs[runs.length - 1] : null
-  if (lastRun !== null) flags.push(`最近执行 ${lastRun.passed}/${lastRun.total}${lastRun.failed > 0 ? `（${lastRun.failed} 失败）` : ''}`)
+  if (lastRun !== null) flags.push(`Last run ${lastRun.passed}/${lastRun.total}${lastRun.failed > 0 ? ` (${lastRun.failed} failed)` : ''}`)
   const suffix = flags.length > 0 ? ` · ${flags.join(' · ')}` : ''
   const project = task.project !== undefined && task.project.length > 0 ? ` {${task.project}}` : ''
   const code = task.code !== undefined && task.code.length > 0 ? `${task.code} ` : ''
@@ -1794,7 +1794,7 @@ function resolveActor(req, config) {
   const locked = ldap.enabled === true && ldap.requireLogin === true
   if (locked) return ''
   const local = sanitizeLocalAuth(config?.localAuth)
-  return local.username === 'admin' ? '超管 admin' : local.username
+  return local.username === 'admin' ? 'Super Admin admin' : local.username
 }
 
 /** 谁能操作：先看这次请求算出来的身份（会话 / 超管），再看请求头 x-studio-user，最后当「人」。 */
@@ -1803,12 +1803,12 @@ function operatorOf(req) {
   if (actor !== '') return actor.slice(0, 40)
   const raw = req.headers['x-studio-user']
   const value = Array.isArray(raw) ? raw[0] : raw
-  if (typeof value !== 'string' || value.trim() === '') return '人'
+  if (typeof value !== 'string' || value.trim() === '') return 'User'
   try {
     const text = decodeURIComponent(value).trim().slice(0, 40)
-    return text === '' ? '人' : text
+    return text === '' ? 'User' : text
   } catch {
-    return value.trim().slice(0, 40) || '人'
+    return value.trim().slice(0, 40) || 'User'
   }
 }
 
@@ -1892,14 +1892,14 @@ function ldapAttr(entry, name) {
 /** 把 ldapsearch 的报错翻成一句人话。 */
 function ldapProblemMessage(result) {
   const stderr = String(result?.stderr ?? '')
-  if (/Can't contact LDAP server/i.test(stderr)) return '连不上 LDAP 服务器：检查地址、端口和网络（这台机器能不能访问到）；现在可以先用本地超管账号登录'
-  if (/Invalid credentials/i.test(stderr) || /\(49\)/.test(stderr)) return '账号或密码不对'
-  if (/No such object/i.test(stderr)) return 'BASE DN 下找不到这个条目：检查 BASE DN 和过滤器'
-  if (/No such file|ENOENT/i.test(stderr)) return '这台机器上没有 ldapsearch：先装 ldap-utils'
+  if (/Can't contact LDAP server/i.test(stderr)) return 'Cannot reach the LDAP server: check the address, port and network (can this machine reach it?); you can log in with the local super admin account for now'
+  if (/Invalid credentials/i.test(stderr) || /\(49\)/.test(stderr)) return 'Wrong username or password'
+  if (/No such object/i.test(stderr)) return 'Entry not found under BASE DN: check the BASE DN and the filter'
+  if (/No such file|ENOENT/i.test(stderr)) return 'ldapsearch is not installed on this machine: install ldap-utils first'
   // 被 runCommand 超时杀掉时拿不到退出码，也没有 stderr —— 多半是网络不通（包被丢）
-  if (result?.code === null || result?.code === undefined) return '连不上 LDAP 服务器：超时没响应，先确认这台机器能访问它的地址和端口；现在可以先用本地超管账号登录'
+  if (result?.code === null || result?.code === undefined) return 'Cannot reach the LDAP server: the request timed out; first confirm this machine can reach its address and port; you can log in with the local super admin account for now'
   const tail = stderr.split('\n').map(line => line.trim()).filter(Boolean).slice(-2).join(' ')
-  return (tail === '' ? `ldapsearch 退出码 ${result?.code ?? '未知'}` : tail).slice(0, 200)
+  return (tail === '' ? `ldapsearch exit code ${result?.code ?? 'unknown'}` : tail).slice(0, 200)
 }
 
 /**
@@ -1954,19 +1954,19 @@ async function ldapVerifyPassword(settings, dn, password) {
   })
   if (result.ok) return { ok: true }
   const stderr = String(result.stderr ?? '')
-  if (/Invalid credentials/i.test(stderr) || /\(49\)/.test(stderr)) return { ok: false, message: '账号或密码不对' }
+  if (/Invalid credentials/i.test(stderr) || /\(49\)/.test(stderr)) return { ok: false, message: 'Wrong username or password' }
   return { ok: false, message: ldapProblemMessage(result) }
 }
 
 /** 完整登录：服务账号查人 → 用户 DN 验密码 → canonical 用户名。 */
 async function ldapAuthenticate(settings, username, password) {
-  if (settings.enabled !== true) return { ok: false, code: 'disabled', message: '统一登录没有开启（设置 → 统一登录）' }
-  if (String(settings.bindPassword ?? '').trim() === '') return { ok: false, code: 'nobind', message: '服务账号密码还没保存（设置 → 统一登录 → 保存）' }
+  if (settings.enabled !== true) return { ok: false, code: 'disabled', message: 'Unified login is not enabled (Settings → Unified login)' }
+  if (String(settings.bindPassword ?? '').trim() === '') return { ok: false, code: 'nobind', message: 'The service account password has not been saved (Settings → Unified login → Save)' }
   const name = String(username ?? '').trim()
-  if (name === '' || String(password ?? '') === '') return { ok: false, code: 'empty', message: '用户名和密码都要填' }
+  if (name === '' || String(password ?? '') === '') return { ok: false, code: 'empty', message: 'Both username and password are required' }
   const lookup = await ldapLookup(settings, name)
   if (!lookup.ok) return { ok: false, code: 'directory', message: lookup.message }
-  if (lookup.entries.length === 0) return { ok: false, code: 'notfound', message: `LDAP 里没有「${name}」这个账号` }
+  if (lookup.entries.length === 0) return { ok: false, code: 'notfound', message: `No account "${name}" in LDAP` }
   const entry = lookup.entries[0]
   const verified = await ldapVerifyPassword(settings, entry.dn, password)
   if (!verified.ok) return { ok: false, code: 'badpass', message: verified.message }
@@ -2175,7 +2175,7 @@ function burndownReport(state, options = {}) {
 }
 
 /** 把一张缺陷标成另一张的重复（人决定的，不是脚本猜的）。 */
-async function markDuplicate(store, id, targetId, by = '人') {
+async function markDuplicate(store, id, targetId, by = 'User') {
   const state = store.snapshot()
   const task = state.tasks.find(item => item.id === id)
   /* 目标既认 id 也认编号（BUG-001）：人手里拿到的通常是卡号，脚本也一样。 */
@@ -2185,12 +2185,12 @@ async function markDuplicate(store, id, targetId, by = '人') {
   await store.mutate(current => {
     const entry = current.tasks.find(item => item.id === id)
     entry.duplicateOf = target === undefined ? '' : target.id
-    entry.tags = target === undefined ? entry.tags.filter(tag => tag !== '疑似重复') : [...new Set([...entry.tags, '重复'])].filter(tag => tag !== '疑似重复')
+    entry.tags = target === undefined ? entry.tags.filter(tag => tag !== '疑似重复' && tag !== 'Suspected duplicate') : [...new Set([...entry.tags, 'Duplicate'])].filter(tag => tag !== '疑似重复' && tag !== 'Suspected duplicate')
     entry.updatedAt = Date.now()
   })
   if (target !== undefined) {
-    await commentTask(store, id, `标记为重复：${target.code === '' ? target.id : target.code}「${target.title}」。`, by, 'human')
-    await commentTask(store, target.id, `${task.code === '' ? task.id : task.code}「${task.title}」被标成了这张的重复。`, by, 'human')
+    await commentTask(store, id, `Marked as a duplicate of: ${target.code === '' ? target.id : target.code} "${target.title}".`, by, 'human')
+    await commentTask(store, target.id, `${task.code === '' ? task.id : task.code} "${task.title}" was marked as a duplicate of this card.`, by, 'human')
   }
   return store.snapshot().tasks.find(item => item.id === id)
 }
@@ -2222,10 +2222,10 @@ function registerRoutes(webCtx, store, ctx, getDispatcher = () => undefined) {
         if (session !== null) {
           req.studioActor = String(session.user.name ?? session.user.id ?? '').slice(0, 40)
         } else if (!locked) {
-          req.studioActor = localNow.username === 'admin' ? '超管 admin' : localNow.username
+          req.studioActor = localNow.username === 'admin' ? 'Super Admin admin' : localNow.username
         }
         if (locked && !openRoutes.has(route) && session === null) {
-          sendJson(res, 401, { ok: false, code: 'login_required', error: '需要登录（统一登录已开启）' })
+          sendJson(res, 401, { ok: false, code: 'login_required', error: 'Login required (unified login is enabled)' })
           return
         }
         if (locked && (route === '/state' || route === '/') && session === null) {
@@ -2312,7 +2312,7 @@ function registerRoutes(webCtx, store, ctx, getDispatcher = () => undefined) {
     /* 跨站 POST 一律拒绝（详见 access.js 的 isCrossSiteRequest）：恶意网页能用
        no-cors 简单请求打进来，而 readJsonBody 不校验 content-type。 */
     if (method === 'POST' && isCrossSiteRequest(req)) {
-      sendJson(res, 403, { ok: false, code: 'bad_origin', error: '跨站请求被拒绝' })
+      sendJson(res, 403, { ok: false, code: 'bad_origin', error: 'Cross-site request rejected' })
       return
     }
     /* body 先解析再判权限：只读判定要看 action（取交付物正文 / worktree list / 设计只读）。
@@ -2337,18 +2337,18 @@ function registerRoutes(webCtx, store, ctx, getDispatcher = () => undefined) {
     /* 没开登录时 admin 级操作（装插件/恢复快照/改权限…）只允许本机来源，其余照旧
        （判据见 src/host/access.js 的 needsLocalSource）。多人协作去「设置 → 权限与审计」开登录。 */
     if (needsLocalSource(route, level, store.snapshot().config) && !isLoopbackRequest(req)) {
-      await recordAudit(store, { by: operator, route, level, status: 403, ok: false, summary: '敏感操作只允许本机来源' })
-      sendJson(res, 403, { ok: false, code: 'local_only', error: '未启用登录时，插件安装/卸载、快照恢复与审计导出只允许在服务器本机（127.0.0.1）执行。要在局域网里做这些，请先到「设置 → 权限与审计」开启登录。' })
+      await recordAudit(store, { by: operator, route, level, status: 403, ok: false, summary: 'Sensitive operations are only allowed from the local machine' })
+      sendJson(res, 403, { ok: false, code: 'local_only', error: 'When login is not enabled, plugin install/uninstall, snapshot restore and audit export are only allowed on the server itself (127.0.0.1). To do these over the LAN, first enable login under "Settings → Permissions & audit".' })
       return
     }
     /* 破坏性操作要显式确认：缺 confirm 或词不对就 400，别让"空 body 打一下"就删掉审计/成员/任务。 */
     const requiredWord = needsConfirm(route, method, req.__studioBody ?? {})
     if (requiredWord !== null) {
-      await recordAudit(store, { by: operator, route, level, status: 400, ok: false, summary: '破坏性操作缺少确认' })
+      await recordAudit(store, { by: operator, route, level, status: 400, ok: false, summary: 'Destructive operation is missing confirmation' })
       sendJson(res, 400, {
         ok: false,
         code: 'confirm_required',
-        error: `这是破坏性操作，请带 \`confirm: "${requiredWord}"\` 再试`,
+        error: `This is a destructive operation; retry with \`confirm: "${requiredWord}"\``,
       })
       return
     }
@@ -2356,7 +2356,7 @@ function registerRoutes(webCtx, store, ctx, getDispatcher = () => undefined) {
     let denied = checkAccess(store.snapshot().config, operator, level, trusted)
     if (accessEscapeHatch({ denial: denied, route, loopback: isLoopbackRequest(req), config: store.snapshot().config })) {
       denied = null
-      await recordAudit(store, { by: operator, route, level, status: 200, ok: true, summary: '成员权限自锁：本机逃生舱放行' })
+      await recordAudit(store, { by: operator, route, level, status: 200, ok: true, summary: 'Member permissions self-lockout: allowed through the local escape hatch' })
     }
     if (denied !== null) {
       await recordAudit(store, { by: operator, route, level, status: 403, ok: false, summary: `${denied}${summary === '' ? '' : ` | ${summary}`}` })
@@ -2381,7 +2381,7 @@ function registerRoutes(webCtx, store, ctx, getDispatcher = () => undefined) {
       if (IDEMPOTENCY_GATE.claim(scope) === false) {
         /* 同一个 key 的另一个请求还在跑：不能重复执行（并发重试全部穿透就是这里漏了）。
            让它稍后用同一个 key 再试，那会拿到第一次的响应。 */
-        sendJson(res, 409, { ok: false, code: 'idempotent_inflight', error: '同一个 Idempotency-Key 的请求正在处理中：稍后用同一个 key 重试会拿到第一次的结果' })
+        sendJson(res, 409, { ok: false, code: 'idempotent_inflight', error: 'A request with the same Idempotency-Key is still being processed: retry later with the same key to get the result of the first request' })
         return
       }
       res.__idemCapture = { scope, status: 0, body: null }
@@ -2447,25 +2447,25 @@ async function listModels(ctx) {
 /** Agent-facing tools. */
 
 /** The agent-facing protocol section. */
-const PROTOCOL = `# Studio 工作看板协议
+const PROTOCOL = `# Studio Work Board Protocol
 
-本环境有一个跨角色的工作看板（工具前缀 studio_）。专家（产品、架构、研发、测试，以及公司自己配置的其他专家）和专家团通过它交接工作，人通过 Web 端「需求&任务工作空间」面板查看同一份数据。
+This environment has a cross-role work board (tool prefix studio_). Experts (Product, Architect, Developer, QA, and any other experts the company configures) and teams hand work off through it, while humans view the same data in the web "Requirements & Tasks Workspace" panel.
 
-- 接活前先 studio_task_list 找到指派给自己或待处理的卡，再 studio_task_get 读全量与评论。多项目并行时先看卡上的 project 字段，别把两个项目的事混在一起。
-- **需求是链路的锚点**：每张卡都应该挂在一个需求（REQ-YYYY-NNN）下，卡上会带一个编号（DEV-001 / TEST-001 / BUG-001）。开新卡时用 requirementId 挂到对应需求；用 studio_requirement_get 能看到这条需求下面的全部卡片、产物、用例和 MR。找不到对应需求就先 studio_requirement_save 建一条，别让卡悬空。
-- **需求要收到完工才算交付**：一条需求的所有卡都完成、功能点都有通过用例覆盖、没有阻塞和未结缺陷后，用 studio_requirement_signoff 写上验收结论签字；签字前 requirement_get 返回的 progress.gate.blockers 会列出还差什么。
-- 状态推进：待澄清 → 待方案 → 待开发 → 开发中 → 待评审 → 待测试 → 待验收 → 已完成；卡住时用 studio_task_block 打阻塞标记（卡留在原列，不自动往下派，等人来定怎么继续），能继续了再由人解除。
-- 研发提了 MR 就会被同步到卡上（gitlabMR），并自动进入「待评审」；架构师评审通过才放行到「待测试」，不通过就 @ 开发退回「开发中」。
-- **研发必须留执行记录**：改完代码调 studio_task_coding 登记 agent/model、分支、commits、改动文件、单测结果；评审的人在同一张卡上 action=review 写结论。谁照着哪版需求改了什么，靠这份记录回答。
-- 测试环节用 studio_task_case 把用例登记到卡上（做什么、期望什么）。**能写成接口调用的用例，就把 method/url/expectStatus/expectContains 一起写上**，然后用 studio_test_run 真的跑一遍——平台发请求、比对结果、写回状态、留下执行记录；跑不了的（需要人工操作、看 UI、连设备）才自己执行并回填 result。**用例判 fail 平台会自动开缺陷卡（父任务指向测试卡），不要手工重复建 Bug**；缺陷卡修好进「待测试」时，平台会自动把来源用例重置为待执行，测试复跑通过即可关闭缺陷。
-- 每完成一步用 studio_task_comment 留下证据（方案要点、改动文件、测试命令与结果、MR 链接），不要只改状态。
-- **交付物要落到卡上，并归档到云盘**：每做完一件能给人看的东西（需求说明、方案文档、MR、用例集、测试报告、发布说明），就用 studio_task_artifact 登记一条（kind + title + ref + **content 正文**）。登记时默认会把它写成飞书云盘里「该需求文件夹」下的一份 Markdown 文档（同名会覆盖更新）。只在评论里说"已经完成"不算交付。需求文件夹用 studio_requirement_folder 查看或补建。
-- **验收清单就是"做完"的定义**：用 studio_task_check 勾掉你实际做完的条目，附证据（命令输出、文件路径、测试结果）。没做完的不要勾。
-- 评论里用 @专家名 或 @专家团名 可以点名让某个专家接着做——被 @ 的专家会收到这条评论并开始工作。需要别的角色配合时，在评论里 @ 对方，而不是自己代做。
-- 专家团协作时由团长拆活、给成员派活、汇总结论；成员之间用 @ 互相接棒。
-- 评审不通过时把卡退回上一状态并说明原因，不要新建重复卡。发现缺陷时新开一张 type=bug 的卡，并用 parent 指回它来自的那张需求卡。
-- 一次只推进一张卡；不要把无关工作塞进同一张卡。
-- 技能库：用 studio_skill_list 看公司积累的技能，studio_skill_get 读全文，skill 工具加载后照着做。这次摸索出可复用的做法（命令、坑、检查清单）就用 studio_skill_save 写成一条技能，下次别的专家直接能用——不要让它停留在这次对话里。`
+- Before taking work, use studio_task_list to find cards assigned to you or pending, then studio_task_get to read the full card and its comments. When several projects run in parallel, check the card's project field first and do not mix up the work of two projects.
+- **A requirement is the anchor of the chain**: every card should hang under a requirement (REQ-YYYY-NNN), and cards carry a code (DEV-001 / TEST-001 / BUG-001). When opening a new card, attach it to the right requirement with requirementId; studio_requirement_get shows all cards, deliverables, test cases and MRs under that requirement. If no matching requirement exists, create one with studio_requirement_save first; do not leave a card dangling.
+- **A requirement counts as delivered only when it is fully done**: once all of its cards are done, every feature point is covered by a passing test case, and there are no blockers or open bugs, sign it off with studio_requirement_signoff and write the acceptance conclusion. Before signing, progress.gate.blockers in the requirement_get result lists what is still missing.
+- Status flow: Clarify → Design → Ready for Dev → In Development → In Review → In Test → Awaiting Acceptance → Done. When stuck, use studio_task_block to set a Blocked flag (the card stays in its column and is not auto-dispatched further until a human decides how to proceed); a human clears it once work can continue.
+- When a developer opens an MR it is synced onto the card (gitlabMR) and the card automatically enters "In Review"; it is released to "In Test" only after the Architect approves the review, and if not approved, @ the developer to send it back to "In Development".
+- **Developers must leave a run record**: after changing code, call studio_task_coding to register agent/model, branch, commits, changed files and unit-test results; the reviewer writes the conclusion on the same card with action=review. This record answers who changed what, against which version of the requirement.
+- In the test stage, use studio_task_case to register test cases on the card (what to do, what is expected). **For a test case that can be written as an API call, also write method/url/expectStatus/expectContains**, then run it for real with studio_test_run -- the platform sends the request, compares the result, writes back the status and leaves a run record; only cases that cannot be run that way (manual operation, UI checks, device connection) are executed by you, with the result filled in afterwards. **When a case is judged fail the platform opens a bug card automatically (its parent task points to the test card); do not create a duplicate Bug by hand**; when a bug card is fixed and enters "In Test", the platform automatically resets the source test case to pending, and once the rerun passes the bug can be closed.
+- After each step, leave evidence with studio_task_comment (solution key points, changed files, test commands and results, MR link); do not just change the status.
+- **Deliverables must land on the card and be archived to the Drive**: each time you finish something a human can look at (requirement description, design document, MR, test case set, test report, release notes), register it with studio_task_artifact (kind + title + ref + **content body**). By default, registering writes it as a Markdown document under "that requirement's folder" in the Feishu Drive (a document with the same name is overwritten). Merely saying "done" in a comment does not count as delivery. Use studio_requirement_folder to view or create the requirement folder.
+- **The acceptance checklist is the definition of "done"**: use studio_task_check to tick the items you actually finished, with evidence (command output, file paths, test results). Do not tick anything you did not finish.
+- In a comment, use @expert-name or @team-name to call on a specific expert to continue -- the @-mentioned expert receives the comment and starts work. When you need another role's help, @ them in a comment instead of doing it on their behalf.
+- When a team collaborates, the team lead breaks down the work, dispatches it to members and summarizes conclusions; members hand off to each other with @.
+- When a review fails, send the card back to the previous status and explain why; do not create a duplicate card. When you find a bug, open a new card with type=bug and point parent back to the requirement card it came from.
+- Advance only one card at a time; do not stuff unrelated work into the same card.
+- Skill library: use studio_skill_list to see the skills the company has accumulated, studio_skill_get to read the full text, and load the skill with the skill tool and follow it. When this task yields a reusable approach (commands, pitfalls, checklists), write it up as a skill with studio_skill_save so other experts can use it next time -- do not let it stay in this conversation.`
 
 let syncTimer
 let activeDispatcher
@@ -2643,8 +2643,8 @@ export function apply(ctx) {
        等宿主服务（compaction / tokenMeter）挂好再跑，否则量不到压力等于白跑。 */
     setTimeout(() => {
       void dispatcher.healContexts?.()
-        .then(count => console.log(`[dsh-studio] 启动上下文自愈：压缩 ${count} 个会话`))
-        .catch(error => console.error('[dsh-studio] 启动上下文自愈失败', error))
+        .then(count => console.log(`[dsh-studio] Startup context self-heal: compacted ${count} sessions`))
+        .catch(error => console.error('[dsh-studio] Startup context self-heal failed', error))
     }, 8000).unref?.()
     dispatcher.start()
     const offStatus = dispatcherCtx.on('agent/status', ({ agent, status }) => {
@@ -2675,7 +2675,7 @@ export function apply(ctx) {
       const parsed = parseStudioSession(String(request?.agent?.id ?? ''))
       if (parsed === null) return next()
       const decision = escalationFor(store.snapshot().config, parsed.expertId)
-      void commentTask(store, parsed.taskId, approvalNote(request, decision.mode), '系统', 'agent').catch(() => {})
+      void commentTask(store, parsed.taskId, approvalNote(request, decision.mode), 'System', 'agent').catch(() => {})
       return escalationOutcome(decision.mode)
     })
     return () => {

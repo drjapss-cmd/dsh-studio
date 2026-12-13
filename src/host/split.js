@@ -30,14 +30,14 @@ export async function splitRequirement(store, input, createTask) {
 
   const approved = (requirement.review ?? null)?.status === 'approved'
   const started = ['active', 'delivered', 'closed'].includes(requirement.status)
-  if (!approved && !started) throw new Error('需求还没评审通过，先过评审再拆卡（studio_requirement_review decision=approve）')
+  if (!approved && !started) throw new Error('The requirement has not passed review yet; get it reviewed before splitting into cards (studio_requirement_review decision=approve)')
   const gaps = discoveryGaps(requirement)
-  if (gaps.length > 0) throw new Error('拆卡前先把澄清答完：' + gaps.join('；'))
+  if (gaps.length > 0) throw new Error('Finish the clarification questions before splitting into cards: ' + gaps.join('; '))
 
   const points = (requirement.points ?? []).filter(point => requested.length === 0 || requested.includes(point.id))
-  if (points.length === 0) throw new Error('这条需求没有可拆的功能点：先用 studio_requirement_save 的 points 写进去')
+  if (points.length === 0) throw new Error('This requirement has no feature points to split: add them first via the points of studio_requirement_save')
   const uncovered = points.filter(point => !before.tasks.some(task => task.requirementId === requirement.id && task.pointId === point.id))
-  if (uncovered.length === 0) throw new Error('这些功能点都已经有卡了')
+  if (uncovered.length === 0) throw new Error('All of these feature points already have cards')
 
   /* 产品这一棒的价值在「把需求挖到能验收」：功能点没有可判定的验收条件就不许拆卡。
      没有验收条件的卡，研发只能猜、测试只能编，后面的门禁全是空转。
@@ -47,9 +47,9 @@ export async function splitRequirement(store, input, createTask) {
     const bare = uncovered.filter(point => (Array.isArray(point.acceptance) ? point.acceptance : [])
       .every(item => String(item?.text ?? '').trim() === ''))
     if (bare.length > 0) {
-      throw new Error('这些功能点还没有可判定的验收条件，先补上再拆卡：'
-        + bare.map(point => `${point.id} ${point.title}`).join('、')
-        + '（用 studio_requirement_save 的 points[].acceptance 写；确实不适用可在设置里关 requirementGate.requireAcceptance）')
+      throw new Error('These feature points have no verifiable acceptance criteria yet; add them before splitting into cards: '
+        + bare.map(point => `${point.id} ${point.title}`).join(', ')
+        + ' (write them via points[].acceptance of studio_requirement_save; if they truly do not apply, turn off requirementGate.requireAcceptance in Settings)')
     }
   }
 
@@ -75,7 +75,7 @@ export async function splitRequirement(store, input, createTask) {
     })
     /* 产品确认（拆卡）就把用例草稿按验收条件铺到卡上：以前要等测试开工才「生成用例」，
        产品觉得方案已经定了、卡上却一条用例都没有（2026-12-01 真机）。 */
-    try { await addDraftCases(store, task.id, '产品') } catch {}
+    try { await addDraftCases(store, task.id, 'Product') } catch {}
     created.push(task)
   }
   return { requirement, created, warnings: splitWarnings(requirement) }

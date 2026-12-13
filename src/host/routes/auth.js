@@ -42,9 +42,9 @@ export async function handleAuthRoute({ method, route, req, res, store, url }) {
     const local = mode === 'ldap' ? { ok: false, reason: 'skipped' } : verifyLocalPassword(config.localAuth, username, password)
     if (local.ok === true) {
       const localUser = sanitizeLocalAuth(config.localAuth)
-      const user = { id: localUser.username, name: '超级管理员', role: 'admin', source: 'local', mail: '', dept: '' }
+      const user = { id: localUser.username, name: 'Super Admin', role: 'admin', source: 'local', mail: '', dept: '' }
       const session = host.issueSession(user, ip)
-      await host.recordAudit(store, { by: user.name, route, level: 'read', status: 200, ok: true, summary: `本地超管登录成功：${user.id}` })
+      await host.recordAudit(store, { by: user.name, route, level: 'read', status: 200, ok: true, summary: `Local super admin login succeeded: ${user.id}` })
       host.sendJson(res, 200, { ok: true, token: session.token, expiresAt: session.expiresAt, user, state: host.publicState(store) })
       return true
     }
@@ -53,13 +53,13 @@ export async function handleAuthRoute({ method, route, req, res, store, url }) {
       const localUser = sanitizeLocalAuth(config.localAuth)
       const hint =
         local.reason === 'nouser'
-          ? `没有这个本地账号（本地超管是 ${localUser.username}）`
+          ? `No such local account (the local super admin is ${localUser.username})`
           : local.reason === 'form'
-            ? '账号和密码都要填'
+            ? 'Both username and password are required'
             : wideChar
-              ? `口令里有全角字符（中文输入法打出来的），切到英文输入法再输一次；账号 ${localUser.username}${localUser.password === null ? '，默认口令是 admin' : ''}`
-              : `本地超管的账号或口令不对（账号 ${localUser.username}${localUser.password === null ? '，还没改过口令就是默认的 admin' : ''}）`
-      await host.recordAudit(store, { by: username === '' ? '匿名' : username.slice(0, 40), route, level: 'read', status: 401, ok: false, summary: `本地登录失败：${hint}` })
+              ? `The password contains full-width characters (typed with a CJK input method); switch to an English input method and enter it again. Username: ${localUser.username}${localUser.password === null ? ', default password is admin' : ''}`
+              : `Wrong username or password for the local super admin (username: ${localUser.username}${localUser.password === null ? ', the password has not been changed, so it is still the default admin' : ''}）`
+      await host.recordAudit(store, { by: username === '' ? 'Anonymous' : username.slice(0, 40), route, level: 'read', status: 401, ok: false, summary: `Local login failed: ${hint}` })
       host.sendJson(res, 401, { ok: false, code: 'local', error: hint })
       return true
     }
@@ -68,9 +68,9 @@ export async function handleAuthRoute({ method, route, req, res, store, url }) {
     if (result.ok !== true) {
       const hint =
         result.code === 'disabled' && local.reason === 'badpass'
-          ? `用户名或密码不对（本地超管账号是 ${sanitizeLocalAuth(config.localAuth).username}；LDAP 登录还没启用）`
+          ? `Wrong username or password (the local super admin username is ${sanitizeLocalAuth(config.localAuth).username}; LDAP login is not enabled yet)`
           : result.message
-      await host.recordAudit(store, { by: username === '' ? '匿名' : username.slice(0, 40), route, level: 'read', status: 401, ok: false, summary: `登录失败：${hint}` })
+      await host.recordAudit(store, { by: username === '' ? 'Anonymous' : username.slice(0, 40), route, level: 'read', status: 401, ok: false, summary: `Login failed: ${hint}` })
       host.sendJson(res, 401, { ok: false, code: result.code, error: hint })
       return true
     }
@@ -85,11 +85,11 @@ export async function handleAuthRoute({ method, route, req, res, store, url }) {
         await store.mutate(state => {
           state.config.access.members = [...(state.config.access.members ?? []), { name, role: settings.defaultRole }]
         })
-        await host.recordAudit(store, { by: name, route, level: 'read', status: 200, ok: true, summary: `LDAP 首次登录：按「默认角色」自动登记为 ${settings.defaultRole}` })
+        await host.recordAudit(store, { by: name, route, level: 'read', status: 200, ok: true, summary: `LDAP first login: auto-registered as ${settings.defaultRole} per "Default role"` })
       }
     }
     const session = host.issueSession(result.user, ip)
-    await host.recordAudit(store, { by: result.user.name, route, level: 'read', status: 200, ok: true, summary: `LDAP 登录成功：${result.user.id}` })
+    await host.recordAudit(store, { by: result.user.name, route, level: 'read', status: 200, ok: true, summary: `LDAP login succeeded: ${result.user.id}` })
     const saved = (store.snapshot().config.users ?? []).find(item => item.id === result.user.id) ?? {}
     host.sendJson(res, 200, { ok: true, token: session.token, expiresAt: session.expiresAt, user: { ...result.user, ...saved }, state: host.publicState(store) })
     return true
@@ -102,16 +102,16 @@ export async function handleAuthRoute({ method, route, req, res, store, url }) {
     const currentPassword = String(body.currentPassword ?? '').normalize('NFKC')
     const check = verifyLocalPassword(local, username, currentPassword)
     if (check.ok !== true) {
-      host.sendJson(res, 401, { ok: false, code: check.reason, error: check.reason === 'nouser' ? '没有这个本地账号' : '当前密码不对' })
+      host.sendJson(res, 401, { ok: false, code: check.reason, error: check.reason === 'nouser' ? 'No such local account' : 'Current password is incorrect' })
       return true
     }
     const next = String(body.newPassword ?? '').normalize('NFKC')
     if (body.reset !== true && next.length < 8) {
-      host.sendJson(res, 400, { ok: false, error: '新密码至少 8 位' })
+      host.sendJson(res, 400, { ok: false, error: 'The new password must be at least 8 characters' })
       return true
     }
     if (body.reset !== true && next === currentPassword) {
-      host.sendJson(res, 400, { ok: false, error: '新密码和当前密码一样' })
+      host.sendJson(res, 400, { ok: false, error: 'The new password is the same as the current password' })
       return true
     }
     await store.mutate(state => {
@@ -123,14 +123,14 @@ export async function handleAuthRoute({ method, route, req, res, store, url }) {
     })
     /* 改口令 = 吊销所有旧会话：否则泄露的 token 仍然能用旧口令的授权。 */
     host.clearSessions()
-    await host.recordAudit(store, { by: host.operatorOf(req), route, level: 'admin', status: 200, ok: true, summary: body.reset === true ? '重置本地超管密码为默认' : '修改本地超管密码' })
+    await host.recordAudit(store, { by: host.operatorOf(req), route, level: 'admin', status: 200, ok: true, summary: body.reset === true ? 'Reset local super admin password to default' : 'Changed local super admin password' })
     host.sendJson(res, 200, { ok: true, state: host.publicState(store) })
     return true
   }
   if (method === 'GET' && route === '/auth/me') {
     const found = host.sessionOf(req, store.snapshot().config)
     if (found === null) {
-      host.sendJson(res, 401, { ok: false, error: '没有登录或会话已过期' })
+      host.sendJson(res, 401, { ok: false, error: 'Not logged in or the session has expired' })
       return true
     }
     host.sendJson(res, 200, { ok: true, user: found.user, expiresAt: found.session.expiresAt })
@@ -156,24 +156,24 @@ export async function handleAuthRoute({ method, route, req, res, store, url }) {
        等于让调用方指定目标、由我们的服务账号去 bind（口令以明文 simple bind 送出去）。 */
     const previousUrl = String((config.ldap ?? {}).url ?? '')
     if (String(incoming.url ?? '') !== '' && String(incoming.url ?? '') !== previousUrl && String(body.bindPassword ?? '') === '') {
-      host.sendJson(res, 400, { ok: false, error: '换了 LDAP 地址必须重新输入服务账号口令（不会沿用已保存的）' })
+      host.sendJson(res, 400, { ok: false, error: 'After changing the LDAP address you must re-enter the service account password (the saved one will not be reused)' })
       return true
     }
     const steps = []
     const started = Date.now()
     const lookup = await host.ldapLookup(settings, String(body.username ?? '').trim() || '*')
-    steps.push({ name: '服务账号绑定并查询', ok: lookup.ok === true, message: lookup.ok === true ? `查到 ${lookup.entries.length} 条` : lookup.message, ms: Date.now() - started })
+    steps.push({ name: 'Service account bind and lookup', ok: lookup.ok === true, message: lookup.ok === true ? `Found ${lookup.entries.length} entries` : lookup.message, ms: Date.now() - started })
     if (lookup.ok === true && lookup.entries.length > 0) {
       const entry = lookup.entries[0]
       steps.push({
-        name: '第一个命中的账号',
+        name: 'First matching account',
         ok: true,
-        message: `${host.ldapAttr(entry, 'sAMAccountName') || host.ldapAttr(entry, 'uid') || '(无 sAMAccountName)'} · ${host.ldapAttr(entry, settings.nameAttr) || host.ldapAttr(entry, 'cn') || '(无显示名)'} · ${entry.dn}`,
+        message: `${host.ldapAttr(entry, 'sAMAccountName') || host.ldapAttr(entry, 'uid') || '(no sAMAccountName)'} · ${host.ldapAttr(entry, settings.nameAttr) || host.ldapAttr(entry, 'cn') || '(no display name)'} · ${entry.dn}`,
         ms: 0,
       })
     }
     const ok = steps.every(step => step.ok === true)
-    host.sendJson(res, ok ? 200 : 400, { ok, steps, message: ok ? '连接正常，可以保存' : steps.find(step => step.ok !== true)?.message ?? '测试没通过' })
+    host.sendJson(res, ok ? 200 : 400, { ok, steps, message: ok ? 'Connection OK, ready to save' : steps.find(step => step.ok !== true)?.message ?? 'Test failed' })
     return true
   }
   return false

@@ -1,18 +1,18 @@
-// 事件总线：平台内部发生的事，外面也应该能知道（CI 触发、IM 通知、工单同步）。
-// 订阅者可以注册任意多个；一个订阅者抛错不影响其它订阅者，也不影响主流程。
+// Event bus: what happens inside the platform should be knowable outside too (CI triggers, IM notifications, ticket sync).
+// Any number of subscribers can register; one subscriber throwing affects neither the others nor the main flow.
 //
-// 两类订阅者，语义不同：
-//   subscribe()        —— 进程内、同步、立即。给内部逻辑用（测试也靠它断言同步扇出）。
-//   subscribeDurable() —— **先落账再投递**。给外部（webhook）用：投出去的事件一定已经
-//                         在 events 账本里，能按 seq 查回来（产品定义第 7 条：无幻影事件）。
+// Two kinds of subscriber with different semantics:
+//   subscribe()        -- in-process, synchronous, immediate. For internal logic (tests also use it to assert synchronous fan-out).
+//   subscribeDurable() -- **record first, then deliver**. For external consumers (webhook): any event sent out is already
+//                         in the events ledger and can be looked up by seq (product rule #7: no phantom events).
 import { appendEvents, sanitizeLedger, EVENT_LEDGER_SIDE_KEY } from './event-ledger.js'
 
 const subscribers = []
 const durableSubscribers = []
 
-/** 订阅：返回取消订阅的函数。 */
+/** Subscribe: returns the unsubscribe function. */
 export function subscribe(handler) {
-  if (typeof handler !== 'function') throw new Error('subscribe 需要函数')
+  if (typeof handler !== 'function') throw new Error('subscribe requires a function')
   subscribers.push(handler)
   return () => {
     const at = subscribers.indexOf(handler)
@@ -20,9 +20,9 @@ export function subscribe(handler) {
   }
 }
 
-/** 落账之后的订阅（webhook 用这个）：handler 收到的事件一定带 seq，且已在 events 账本里。 */
+/** Subscription after recording (used by webhook): events the handler receives always carry a seq and are already in the events ledger. */
 export function subscribeDurable(handler) {
-  if (typeof handler !== 'function') throw new Error('subscribeDurable 需要函数')
+  if (typeof handler !== 'function') throw new Error('subscribeDurable requires a function')
   durableSubscribers.push(handler)
   return () => {
     const at = durableSubscribers.indexOf(handler)
@@ -30,8 +30,8 @@ export function subscribeDurable(handler) {
   }
 }
 
-/* 账本读写由 index.js 注入（store 有 readSide/writeSide）。
-   没注入时（单元测试、纯逻辑）就退化成"不落账、直接投递"，不阻断业务。 */
+/* Ledger read/write is injected by index.js (store has readSide/writeSide).
+   When not injected (unit tests, pure logic) it degrades to "don't record, deliver directly" and never blocks business logic. */
 let sink = null
 export function configureEventLedger(store) {
   sink = store ?? null
@@ -40,18 +40,18 @@ export function configureEventLedger(store) {
 let queue = []
 let flushing = null
 
-/** 发事件：同步扇出给进程内订阅者，同时排队落账，落账成功后再投给 durable 订阅者。 */
+/** Emit an event: fan out synchronously to in-process subscribers, queue it for recording, and deliver to durable subscribers once recorded. */
 export function emitEvent(type, payload = {}) {
   const event = { type: String(type), at: Date.now(), payload }
   for (const handler of subscribers) {
-    try { handler(event) } catch { /* 订阅者自己的事 */ }
+    try { handler(event) } catch { /* the subscriber's own problem */ }
   }
   queue.push(event)
   void drain()
   return event
 }
 
-/** 把队列里的写进账本，然后投递。返回一个 promise，测试与 verify 脚本可以等它。 */
+/** Write the queue into the ledger, then deliver. Returns a promise that tests and verify scripts can await. */
 export function flushEvents() {
   return drain()
 }
@@ -59,12 +59,12 @@ export function flushEvents() {
 function drain() {
   if (flushing !== null) return flushing
   flushing = (async () => {
-    // 让出一次事件循环：同一轮里连着发的事件合并成一批，少写几次盘。
+    // Yield one event-loop turn: events emitted back-to-back are merged into one batch to write to disk less often.
     await new Promise(resolve => setTimeout(resolve, 0))
     while (queue.length > 0) {
       const batch = queue.splice(0)
       if (sink === null) {
-        // 没接账本（比如纯函数测试）：直接投递，seq 缺省为 0，调用方自己知道没账本。
+        // No ledger attached (e.g. pure-function tests): deliver directly, seq defaults to 0; the caller knows there is no ledger.
         for (const event of batch) fanOutDurable(event)
         continue
       }
@@ -75,7 +75,7 @@ function drain() {
         await sink.writeSide(EVENT_LEDGER_SIDE_KEY, result.ledger)
         stamped = result.stamped
       } catch {
-        /* 落账失败就不投递：宁可外部收不到，也不能让它收到一条查不回来的事件。 */
+        /* If recording fails, do not deliver: better that external consumers miss an event than receive one that cannot be looked up. */
         continue
       }
       for (const event of stamped) fanOutDurable(event)
@@ -89,7 +89,7 @@ function drain() {
 
 function fanOutDurable(event) {
   for (const handler of durableSubscribers) {
-    try { handler(event) } catch { /* 同上 */ }
+    try { handler(event) } catch { /* same as above */ }
   }
 }
 

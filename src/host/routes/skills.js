@@ -13,15 +13,15 @@ let host = {
   getSkills: () => undefined,
   getRuntimeSkills: () => undefined,
 }
-/** 技能库的读写与上传路由。宿主能力由 configureSkillsRoutes() 注入。 */
+/** Read/write and upload routes for the skill library. Host capabilities are injected by configureSkillsRoutes(). */
 export function configureSkillsRoutes(services) {
   host = { ...host, ...(services ?? {}) }
 }
 
 export async function handleSkillsRoute({ method, route, req, res, store, url }) {
 if (method === 'POST' && route === '/skill/mine') {
-  // 技能沉淀：把一张卡上真实发生过的证据汇总成一条技能草稿（默认停用，人看过再启用）。
-  if (host.getSkills() === undefined) throw new Error('技能库尚未就绪')
+  // Skill distillation: aggregate the evidence that really happened on a card into one skill draft (disabled by default; a human reviews it before enabling).
+  if (host.getSkills() === undefined) throw new Error('The skill library is not ready yet')
   const body = await host.readJsonBody(req)
   const state = store.snapshot()
   const task = state.tasks.find(entry => entry.id === String(body.taskId ?? body.id ?? ''))
@@ -47,9 +47,9 @@ if (method === 'POST' && route === '/skill/mine') {
   return true
 }
 if (route.startsWith('/skills')) {
-  if (host.getSkills() === undefined) throw new Error('技能库尚未就绪')
+  if (host.getSkills() === undefined) throw new Error('The skill library is not ready yet')
   if (method === 'GET' && route === '/skills') {
-    // 顺带把「被用上过没有」算出来：技能库光有正文看不出价值，得配上台账里的使用证据。
+    // Also work out "has it been used": a skill library with only bodies shows no value; it needs the usage evidence from the ledger.
     const usage = new Map(skillUsage(store.snapshot()).map(row => [row.name, row]))
     host.sendJson(res, 200, {
       ok: true,
@@ -86,8 +86,8 @@ if (route.startsWith('/skills')) {
     let sourceName = fileName
     if (encoded !== '') {
       const buffer = Buffer.from(encoded, 'base64')
-      if (buffer.length === 0) throw new Error('上传的文件是空的')
-      if (buffer.length > 1_400_000) throw new Error('文件太大：技能包请控制在 1.4MB 以内（正文本身上限 6 万字）')
+      if (buffer.length === 0) throw new Error('The uploaded file is empty')
+      if (buffer.length > 1_400_000) throw new Error('File too large: keep the skill package under 1.4 MB (the body itself is limited to 60,000 characters)')
       if (buffer.subarray(0, 2).toString('latin1') === 'PK') {
         const unzipped = await host.skillFromZip(buffer)
         if (!unzipped.ok) throw new Error(unzipped.error)
@@ -97,14 +97,14 @@ if (route.startsWith('/skills')) {
         text = buffer.toString('utf8')
       }
     }
-    if (String(text).trim() === '') throw new Error('没读到内容：请上传 SKILL.md，或包含 SKILL.md 的 .zip')
+    if (String(text).trim() === '') throw new Error('No content found: upload SKILL.md, or a .zip that contains SKILL.md')
     const draft = host.skillFromMarkdown(sourceName, text)
     if (!host.isSkillName(draft.name)) {
-      throw new Error('从文件里推不出合法的技能名（kebab-case）：在 frontmatter 里加一行 name: my-skill 再传')
+      throw new Error('Could not infer a valid skill name (kebab-case) from the file: add a line `name: my-skill` to the frontmatter and upload again')
     }
     const existing = host.getSkills().get(draft.name)
     if (existing !== undefined && body.overwrite !== true) {
-      throw new Error(`技能「${draft.name}」已经在库里了：换个文件名，或勾上「覆盖同名技能」再传。`)
+      throw new Error(`Skill "${draft.name}" is already in the library: use a different file name, or check "Overwrite skill with the same name" and upload again.`)
     }
     const { skill, file, warning } = await host.getSkills().save(draft)
     host.sendJson(res, 200, { ok: true, skill, file, warning, overwritten: existing !== undefined, skills: host.getSkills().list() })

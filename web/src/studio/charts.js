@@ -1,17 +1,17 @@
 /* Page-level components lifted out of client.src.js; shared handles come from the studio context.
  *
- * 外观全部走 BoardUI token：
- *   - 进度条：宿主的 ProgressBar（BoardUI Meter）在就用它；取不到时用同一条轨道 + token 底色，
- *     不再自己写轨道 / 填充那套手写类；
- *   - 燃尽图：SVG 的填充/描边走 Tailwind 的 fill-* / stroke-*（accent 色族），
- *     不再依赖 legacy CSS 里的手写规则；
- *   - 空态：boardui/empty-state。
+ * All styling goes through BoardUI tokens:
+ *   - Progress bar: use the host ProgressBar (BoardUI Meter) when available; otherwise the same track + token background,
+ *     instead of hand-written track / fill classes;
+ *   - Burndown chart: SVG fill/stroke use Tailwind fill-* / stroke-* (accent family),
+ *     no longer relying on hand-written rules in legacy CSS;
+ *   - Empty state: boardui/empty-state.
  */
 
 import { client } from './context.js'
 import { EmptyState } from '../boardui/empty-state'
 
-/* 轨道与填充：accent 是 BoardUI 的主色族；over/warn 用 status 的 rose / orange。 */
+/* Track and fill: accent is the BoardUI primary family; over/warn use the status rose / orange. */
 const TRACK = 'relative h-1.5 w-full overflow-hidden rounded-full bg-border-button-default'
 const FILL = 'block h-full rounded-full transition-[width] duration-200'
 const FILL_TONE = {
@@ -33,7 +33,7 @@ export function ProgressField({ value, tone }) {
 export function BurnChart({ series }) {
   const { h } = client()
   const points = Array.isArray(series) ? series : []
-  if (points.length === 0) return h(EmptyState, { title: '还没有数据。' })
+  if (points.length === 0) return h(EmptyState, { title: 'No data yet.' })
   const values = points.map(item => Math.max(0, Number(item.remaining) || 0))
   const max = Math.max(1, ...values)
   const step = points.length === 1 ? 100 : 100 / (points.length - 1)
@@ -47,12 +47,12 @@ export function BurnChart({ series }) {
   const area = `${line} L100,40 L0,40 Z`
   const last = coords[coords.length - 1]
   return h('div', { className: 'flex flex-col gap-1', 'data-burn-chart': '' },
-    /* 图高从 h-10 提到 h-28：原来 40px 高、700px 宽 = 18:1，爬升/回落几乎看不出来（评审 P1-7）。
-       preserveAspectRatio="none" 会把圆点横向拉成短横线，所以**点改由 HTML 画**（正圆），
-       SVG 只画线与面积。 */
+    /* Chart height raised from h-10 to h-28: 40px tall by 700px wide = 18:1 made rises/falls nearly invisible (review P1-7).
+       preserveAspectRatio="none" stretches dots into short dashes, so **dots are drawn in HTML** (true circles),
+       and SVG only draws the line and area. */
     h('div', { className: 'relative h-28', 'data-burn-plot': '' },
-      h('svg', { viewBox: '0 0 100 40', preserveAspectRatio: 'none', className: 'h-full w-full', role: 'img', 'aria-label': `燃尽趋势：从 ${coords[0].remaining} 张降到 ${last.remaining} 张`, 'data-burn-svg': '' },
-        h('title', null, '燃尽趋势'),
+      h('svg', { viewBox: '0 0 100 40', preserveAspectRatio: 'none', className: 'h-full w-full', role: 'img', 'aria-label': `Burndown trend: from ${coords[0].remaining} cards down to ${last.remaining}`, 'data-burn-svg': '' },
+        h('title', null, 'Burndown trend'),
         h('path', { d: area, className: 'fill-accent-500/10 stroke-none' }),
         h('path', { d: line, className: 'fill-none stroke-accent-500', strokeWidth: '1', vectorEffect: 'non-scaling-stroke' }),
       ),
@@ -61,8 +61,8 @@ export function BurnChart({ series }) {
         style: { left: '100%', top: `${Math.min(96, Math.max(4, (last.y / 40) * 100))}%` },
         'aria-hidden': 'true',
       }),
-      h('span', { className: 'absolute left-0 top-0 text-caption-2-medium tabular-nums text-text-secondary' }, `起点 ${coords[0].remaining}`),
-      h('span', { className: 'absolute right-0 text-caption-2-medium tabular-nums text-text-secondary', style: { top: `${Math.min(96, Math.max(4, (last.y / 40) * 100))}%`, transform: 'translateY(-50%)' } }, `剩 ${last.remaining}`),
+      h('span', { className: 'absolute left-0 top-0 text-caption-2-medium tabular-nums text-text-secondary' }, `Start ${coords[0].remaining}`),
+      h('span', { className: 'absolute right-0 text-caption-2-medium tabular-nums text-text-secondary', style: { top: `${Math.min(96, Math.max(4, (last.y / 40) * 100))}%`, transform: 'translateY(-50%)' } }, `${last.remaining} left`),
     ),
     h('div', { className: 'flex justify-between text-caption-2-regular text-text-secondary', 'data-burn-axis': '' },
       h('span', {}, coords[0].day),

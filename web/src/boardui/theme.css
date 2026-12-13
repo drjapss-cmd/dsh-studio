@@ -1,4 +1,4 @@
-/* BoardUI tokens (MIT) — https://github.com/BoardUI/boardui。全量版本，供原样引入的组件使用。 */
+/* BoardUI tokens (MIT) — https://github.com/BoardUI/boardui. Full version, for components imported as-is. */
 
 /* ---------------------------------------------------------------------------
  * BoardUI theme tokens
@@ -411,7 +411,7 @@
   --color-chart-agents-bar-active: var(--color-purple-400);
 
   /* Button gradients */
-  /* 白字压在 accent-500 上只有 3.76:1（hover 3.14）—— 全站主行动不达 AA。起点提到 accent-600（5.25:1）。 */
+  /* White text on accent-500 is only 3.76:1 (3.14 on hover) — primary actions site-wide miss AA. Start from accent-600 (5.25:1). */
   --gradient-button-primary-default:  linear-gradient(180deg, var(--color-accent-600)    0%, var(--color-accent-700)    100%);
   --gradient-button-primary-hover:    linear-gradient(180deg, var(--color-accent-400)    0%, var(--color-accent-500)    100%);
   --gradient-button-primary-active:   linear-gradient(180deg, var(--color-accent-600)    0%, var(--color-accent-700)    100%);
@@ -440,8 +440,8 @@
 
   /* Text */
   --color-text-primary:  var(--color-neutral-50);
-  /* 深色主题以前只改了 tertiary，**没有** --color-text-secondary —— 灰字一路继承浅色的
-     neutral-500，落在 neutral-800 的底色上只有 ~2.6:1。两个都按 AA 提到 neutral-400/300。 */
+  /* The dark theme used to override only tertiary, **not** --color-text-secondary — gray text kept inheriting the light
+     neutral-500, which is only ~2.6:1 on a neutral-800 background. Both are raised to neutral-400/300 for AA. */
   --color-text-secondary:       var(--color-neutral-300);
   --color-text-tertiary:        var(--color-neutral-400);
   --color-state-success-text:   var(--color-lime-500);

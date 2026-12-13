@@ -56,7 +56,7 @@ export function overrideSummary(state, options = {}) {
   let byHuman = 0
   let byUnknown = 0
   for (const item of list) {
-    const key = item.by.trim() === '' ? '（没记签名人）' : item.by
+    const key = item.by.trim() === '' ? '(signer not recorded)' : item.by
     counts.set(key, (counts.get(key) ?? 0) + 1)
     // 和签字同一套口径：专家名册里的名字算 AI，会话痕迹算 AI，其余算人。
     if (item.by.trim() === '') byUnknown += 1

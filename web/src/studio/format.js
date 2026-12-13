@@ -14,7 +14,7 @@ export function fmtDate(value) {
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
-/** token 数：5.2k / 908.5k / 2.5M —— 和宿主「Token 统计」面板同一套写法。 */
+/** Token count: 5.2k / 908.5k / 2.5M -- same notation as the host "Token statistics" panel. */
 export function fmtTokens(value) {
   const size = Number(value) || 0
   if (size >= 1000000) return (size / 1000000).toFixed(1) + 'M'
@@ -24,14 +24,14 @@ export function fmtTokens(value) {
 }
 
 /**
- * 时长：101ms / 42.6s / 3m41s / 7h12m / 18d21h（紧凑写法，和「3m41s」一致）。
- * 长跨度不写成「27192m60s」：超过 1 小时按 h/m、超过 1 天按 d/h 记（会话被隔了半个月再唤醒时，
- * 墙钟跨度就是这么长）；秒先四舍五入再进位，避免出现 60 秒。
+ * Duration: 101ms / 42.6s / 3m41s / 7h12m / 18d21h (compact notation, consistent with "3m41s").
+ * Long spans are not written as "27192m60s": over 1 hour uses h/m, over 1 day uses d/h (when a session is woken up after half a month,
+ * the wall-clock span really is that long); seconds are rounded first and then carried, so 60 seconds never appears.
  */
 export function fmtDuration(ms) {
   const value = Math.max(0, Number(ms) || 0)
   if (value < 1000) return Math.round(value) + 'ms'
-  // 59.5s 往上交给分钟那条路：否则 toFixed(1) 会写出「60.0s」
+  // From 59.5s upward hand over to the minutes path: otherwise toFixed(1) would print "60.0s"
   if (value < 59500) return (value / 1000).toFixed(1) + 's'
   let seconds = Math.round(value / 1000)
   const days = Math.floor(seconds / 86400)
@@ -46,8 +46,8 @@ export function fmtDuration(ms) {
 }
 
 /**
- * 环形图分段：把 [{key, value}] 变成每一段的圆弧长度与起点偏移（SVG circle 的 dasharray/offset 用）。
- * 纯函数，自己算周长，方便单测 —— 段长为 0 的段也要留位置，否则后续段会错位。
+ * Donut segments: turns [{key, value}] into each segment's arc length and start offset (for the SVG circle dasharray/offset).
+ * Pure function that computes the circumference itself, easy to unit test -- zero-length segments still keep their slot, otherwise later segments would shift.
  */
 export function donutSegments(parts, radius = 40) {
   const circumference = 2 * Math.PI * radius
@@ -63,11 +63,11 @@ export function donutSegments(parts, radius = 40) {
     return row
   })
 }
-/** 时长（毫秒 → 人话）：不到 1 分钟用秒，否则用分；「平均耗时 2344 秒」应写「39 分钟」。 */
+/** Duration (milliseconds → human-readable): seconds under 1 minute, otherwise minutes; "average 2344 seconds" should read "39 minutes". */
 export function fmtElapsed(ms) {
   const total = Math.max(0, Math.round((Number(ms) || 0) / 1000))
-  if (total < 60) return total + ' 秒'
+  if (total < 60) return total + ' s'
   const minutes = Math.floor(total / 60)
   const seconds = total % 60
-  return seconds === 0 ? minutes + ' 分钟' : minutes + ' 分 ' + seconds + ' 秒'
+  return seconds === 0 ? minutes + ' min' : minutes + ' min ' + seconds + ' s'
 }

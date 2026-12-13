@@ -34,14 +34,14 @@ import { dirname, join } from 'node:path'
 
 /** Board columns, in render order. */
 export const STATUSES = [
-  { id: 'clarify', label: '待澄清', role: 'product' },
-  { id: 'design', label: '待方案', role: 'architect' },
-  { id: 'dev_ready', label: '待开发', role: 'dev' },
-  { id: 'dev', label: '开发中', role: 'dev' },
-  { id: 'review', label: '待评审', role: 'architect' },
-  { id: 'test', label: '待测试', role: 'qa' },
-  { id: 'accept', label: '待验收', role: 'product' },
-  { id: 'done', label: '已完成', role: 'product' },
+  { id: 'clarify', label: 'Clarify', role: 'product' },
+  { id: 'design', label: 'Design', role: 'architect' },
+  { id: 'dev_ready', label: 'Ready for Dev', role: 'dev' },
+  { id: 'dev', label: 'In Development', role: 'dev' },
+  { id: 'review', label: 'In Review', role: 'architect' },
+  { id: 'test', label: 'In Test', role: 'qa' },
+  { id: 'accept', label: 'Awaiting Acceptance', role: 'product' },
+  { id: 'done', label: 'Done', role: 'product' },
 ]
 
 /** 阻塞不是车道，是卡上的一个标记：卡留在原列，等人决定怎么继续。 */
@@ -81,7 +81,7 @@ export const ISOLATION_MODES = ['none', 'worktree']
  * 成员角色：管理员能改配置与删除，成员能推进卡，只读只能看。
  * 没启用成员权限时所有人按管理员算（向后兼容单机用法）。
  */
-export const ACCESS_ROLE_LABEL = { admin: '管理员', member: '成员', viewer: '只读' }
+export const ACCESS_ROLE_LABEL = { admin: 'Admin', member: 'Member', viewer: 'Read-only' }
 export const ROLE_LEVEL = { viewer: 0, member: 1, admin: 2 }
 export const LEVEL_RANK = { read: 0, write: 1, admin: 2 }
 
@@ -104,10 +104,10 @@ export const ADMIN_ROUTES = new Set([
  * 需求一旦「active」，下游每小时都在拿它当唯一真相，所以它自己也要有状态机。
  */
 export const REQ_STATUSES = ['draft', 'review', 'active', 'delivered', 'closed']
-export const REQ_STATUS_LABEL = { draft: '草稿', review: '待评审', active: '进行中', delivered: '已交付', closed: '已关闭' }
+export const REQ_STATUS_LABEL = { draft: 'Draft', review: 'In Review', active: 'In Progress', delivered: 'Delivered', closed: 'Closed' }
 /** 需求评审结论：提交评审 → 通过 / 打回。 */
 export const REQ_REVIEW_STATUS = ['pending', 'approved', 'changes_requested']
-export const REQ_REVIEW_LABEL = { pending: '待评审', approved: '已通过', changes_requested: '已打回' }
+export const REQ_REVIEW_LABEL = { pending: 'In Review', approved: 'Approved', changes_requested: 'Changes requested' }
 /** 卡片编号前缀：同一需求下 DEV-001、TEST-001、BUG-001 各自递增。
     需求卡（拆卡产物，type=requirement）不用这里的前缀，而是「需求编号-NN」（`REQ-2026-003-01`），
     见 nextRequirementTaskCode()：卡号自带需求归属，也不会和需求编号本身混成一个。 */
@@ -116,13 +116,13 @@ export const CODE_PREFIX = { requirement: 'REQ', design: 'DES', dev: 'DEV', test
 /** 每种卡片默认要交什么，建卡时铺成验收清单（可在设置里改）。 */
 export function defaultTemplates() {
   return {
-    requirement: ['需求说明写清楚背景、目标与边界', '验收标准可逐条验证', '影响范围与数据口径说明'],
-    design: ['技术方案（含接口与数据改动）', '改动边界与回滚方案', '风险与依赖列清楚'],
-    dev: ['代码已提交并提 MR', '自测通过（附命令与结果）', '必要文档与注释已更新'],
-    review: ['MR 已关联到这张卡', '改动说明与影响范围写清楚', '评审意见已处理或明确记录'],
-    test: ['测试用例覆盖主流程与边界', '执行记录（环境、版本、结果）', '缺陷已登记、复现步骤齐全'],
-    bug: ['复现步骤与影响面', '根因定位结论', '修复验证与回归点'],
-    ops: ['变更步骤与回滚预案', '执行记录', '监控与告警确认'],
+    requirement: ['Requirement states background, goals and boundaries clearly', 'Acceptance criteria can be verified one by one', 'Impact scope and data definitions explained'],
+    design: ['Technical design (including API and data changes)', 'Change boundaries and rollback plan', 'Risks and dependencies listed'],
+    dev: ['Code committed and MR opened', 'Self-test passed (with commands and results)', 'Necessary docs and comments updated'],
+    review: ['MR linked to this card', 'Change description and impact scope are clear', 'Review comments resolved or explicitly recorded'],
+    test: ['Test cases cover the main flow and edge cases', 'Run record (environment, version, result)', 'Bugs registered with complete reproduction steps'],
+    bug: ['Reproduction steps and affected scope', 'Root cause conclusion', 'Fix verification and regression points'],
+    ops: ['Change steps and rollback plan', 'Run record', 'Monitoring and alerting confirmed'],
   }
 }
 
@@ -181,7 +181,7 @@ export function seedExperts() {
 export function defaultConfig() {
   return {
     schema: 9,
-    board: { title: '需求&任务工作空间' },
+    board: { title: 'Requirements & Delivery Workspace' },
     /** 角色位白名单：defaultColumns 之外的自定义岗位（运营 / 财务 / 支持…）在这里登记后，列负责人和专家都能选（issue #150）。 */
     roles: [...ROLE_IDS],
     experts: seedExperts(),
@@ -219,7 +219,7 @@ export function defaultConfig() {
     /** 成本闸门：只统计「跑了多少次、花了多少机上时间」，宿主没把 token 用量回传给插件。 */
     costs: { budgetRuns: 500, budgetHours: 80, warnAt: 80 },
     /** The company catalogue: entries are npm specs or local bundle paths. */
-    market: { title: '公司内部市场', items: [] },
+    market: { title: 'Company Marketplace', items: [] },
     /** Automatic hand-off of a card to its role agent when it enters a column. */
     agents: {
       enabled: false,
@@ -403,7 +403,7 @@ export function mergeConfig(saved) {
     })
   }
   if (feishu.bots.length === 0 && feishu.webhook.length > 0) {
-    feishu.bots.push({ id: 'default', name: '默认群', webhook: feishu.webhook, chatId: feishu.chatId, notifyOnChange: feishu.notifyOnChange, enabled: true })
+    feishu.bots.push({ id: 'default', name: 'Default group', webhook: feishu.webhook, chatId: feishu.chatId, notifyOnChange: feishu.notifyOnChange, enabled: true })
   }
   return {
     schema: Number.isInteger(saved.schema) ? saved.schema : 1,
@@ -457,7 +457,7 @@ export function assertConfigKeys(patch) {
   const allowed = new Set(Object.keys(defaultConfig()))
   const unknown = Object.keys(body).filter(key => !allowed.has(key) && !CONFIG_META_KEYS.has(key))
   if (unknown.length === 0) return body
-  const error = new Error(`/config 不认这些顶层键：${unknown.join('、')}。配置是分组形状——并发上限写 {"agents":{"maxConcurrent":3}}，而 {"agentsMaxConcurrent":3} 会被拒。可用键：${[...allowed].join('、')}`)
+  const error = new Error(`/config does not recognize these top-level keys: ${unknown.join(', ')}. The config is grouped -- write the concurrency limit as {"agents":{"maxConcurrent":3}}; {"agentsMaxConcurrent":3} is rejected. Allowed keys: ${[...allowed].join(', ')}`)
   error.code = 'config_unknown_key'
   error.unknown = unknown
   throw error
@@ -767,7 +767,7 @@ export function sanitizeServices(raw, legacyPath) {
   }
   // 老数据只有项目级 repoPath：折成一个默认服务，行为不变。
   if (out.length === 0 && String(legacyPath ?? '').trim().length > 0) {
-    out.push({ id: 'svc-default', name: '默认服务', repoId: '', repoPath: String(legacyPath).trim().slice(0, 400), baseBranch: 'main', dependsOn: [] })
+    out.push({ id: 'svc-default', name: 'Default service', repoId: '', repoPath: String(legacyPath).trim().slice(0, 400), baseBranch: 'main', dependsOn: [] })
   }
   return out
 }
@@ -808,7 +808,7 @@ export function sanitizeWorkProjects(input) {
 
 /** 需求：整条交付链路的锚点，所有下游产物都挂在它下面。 */
 export const REQ_DOC_KINDS = ['prd', 'proto', 'acceptance', 'other']
-export const REQ_DOC_KIND_LABEL = { prd: 'PRD', proto: '原型', acceptance: '验收标准', other: '其它' }
+export const REQ_DOC_KIND_LABEL = { prd: 'PRD', proto: 'Prototype', acceptance: 'Acceptance criteria', other: 'Other' }
 export const REQ_DOC_STATUS = ['draft', 'review', 'baseline']
 
 export function sanitizeReqDoc(raw, index) {
@@ -1216,7 +1216,7 @@ export function sanitizeArtifacts(input) {
 export const CASE_RESULTS = ['pending', 'pass', 'fail', 'skip']
 /** 用例的类型与优先级：让测试计划能按类型/优先级挑，而不是只有一句标题。 */
 export const CASE_TYPES = ['functional', 'api', 'ui', 'performance', 'security', 'other']
-export const CASE_TYPE_LABEL = { functional: '功能', api: '接口', ui: '界面', performance: '性能', security: '安全', other: '其它' }
+export const CASE_TYPE_LABEL = { functional: 'Functional', api: 'API', ui: 'UI', performance: 'Performance', security: 'Security', other: 'Other' }
 export const CASE_PRIORITIES = ['p0', 'p1', 'p2', 'p3']
 
 /** 第一版执行器只跑 HTTP 请求：方法白名单里没有的按 GET 处理。 */
@@ -1445,9 +1445,9 @@ export const DEPLOY_ENV_KINDS = ['dev', 'staging', 'prod', 'other']
 
 export function defaultDeployEnvs() {
   return [
-    { id: 'dev', name: '开发', kind: 'dev', note: '开发自测环境' },
-    { id: 'staging', name: '预发', kind: 'staging', note: '上线前最后一关' },
-    { id: 'prod', name: '生产', kind: 'prod', note: '真实用户' },
+    { id: 'dev', name: 'Dev', kind: 'dev', note: 'Developer self-test environment' },
+    { id: 'staging', name: 'Staging', kind: 'staging', note: 'Last stop before go-live' },
+    { id: 'prod', name: 'Production', kind: 'prod', note: 'Real users' },
   ]
 }
 
@@ -1668,12 +1668,12 @@ export function codingSummary(coding) {
   if (coding === null || coding === undefined) return ''
   const parts = []
   if (coding.agent !== '') parts.push(coding.agent)
-  if (coding.files.length > 0) parts.push(`${coding.files.length} 个文件`)
-  if (coding.commits.length > 0) parts.push(`${coding.commits.length} 次提交`)
-  if (coding.unitTests.total > 0) parts.push(`单测 ${coding.unitTests.passed}/${coding.unitTests.total}`)
-  if (coding.review.status === 'approved') parts.push('评审通过')
-  else if (coding.review.status === 'changes_requested') parts.push('评审待改')
-  if (coding.mergedAt > 0) parts.push(`已合并 ${coding.mergedBy || ''}`.trim())
+  if (coding.files.length > 0) parts.push(`${coding.files.length} files`)
+  if (coding.commits.length > 0) parts.push(`${coding.commits.length} commits`)
+  if (coding.unitTests.total > 0) parts.push(`unit tests ${coding.unitTests.passed}/${coding.unitTests.total}`)
+  if (coding.review.status === 'approved') parts.push('review approved')
+  else if (coding.review.status === 'changes_requested') parts.push('review needs changes')
+  if (coding.mergedAt > 0) parts.push(`merged ${coding.mergedBy || ''}`.trim())
   return parts.join(' · ')
 }
 
@@ -1756,7 +1756,7 @@ export function normalizePatch(input, roles = ROLE_IDS) {
     /* 角色位白名单来自 config.roles（默认四岗 + 运营）；调用方传了配置就按配置校验，
        否则按默认。非法值直接报错并列出可选值，别静默清空（issue #150 第 3 条）。 */
     const allowed = roleIdsOf(roles)
-    if (role !== '' && !allowed.includes(role)) throw new Error(`unknown role ${role}（可选：${allowed.join(' / ')}）`)
+    if (role !== '' && !allowed.includes(role)) throw new Error(`unknown role ${role} (allowed: ${allowed.join(' / ')})`)
     patch.role = role
   }
   if (input.status !== undefined) {
@@ -1886,7 +1886,7 @@ export function sanitizeRelease(raw, index = 0) {
     /** 灰度批次：先 10% 再 50% 再全量，每批谁确认的都要留下。 */
     grayBatches: (Array.isArray(raw.grayBatches) ? raw.grayBatches : []).slice(0, 20).map((entry, at) => ({
       id: String(entry?.id ?? '').trim() || `g${at + 1}`,
-      name: String(entry?.name ?? '').slice(0, 120) || `第 ${at + 1} 批`,
+      name: String(entry?.name ?? '').slice(0, 120) || `Batch ${at + 1}`,
       percent: Math.max(0, Math.min(100, Number(entry?.percent) || 0)),
       status: ['pending', 'running', 'passed', 'rolled_back'].includes(String(entry?.status)) ? String(entry.status) : 'pending',
       by: String(entry?.by ?? '').slice(0, 120),
@@ -1910,11 +1910,11 @@ export function sanitizeRelease(raw, index = 0) {
 export const RELEASE_STATUSES = ['draft', 'candidate', 'approved', 'released', 'rolled_back']
 
 export const RELEASE_STATUS_LABEL = {
-  draft: '草稿',
-  candidate: '待发布',
-  approved: '已审批',
-  released: '已发布',
-  rolled_back: '已回滚',
+  draft: 'Draft',
+  candidate: 'Pending release',
+  approved: 'Approved',
+  released: 'Released',
+  rolled_back: 'Rolled back',
 }
 
 export function sanitizeSmokeItem(raw, index) {

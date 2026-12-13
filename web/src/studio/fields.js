@@ -3,14 +3,14 @@
    They only need `h` and `kit`, so they are created by a factory instead of
    importing the panel runtime. */
 
-// 表单控件换成 BoardUI 的源码实现（TextField + InputBase / TextareaBase / Checkbox）。
-// 适配层负责把 legacy 的 value / onChange(e) 语义翻译成 react-aria 的 value / onChange(string)。
+// Form controls are replaced with the BoardUI source implementations (TextField + InputBase / TextareaBase / Checkbox).
+// The adapter layer translates legacy value / onChange(e) semantics into react-aria value / onChange(string).
 import { Input as BoarduiInput, Textarea as BoarduiTextarea, Checkbox as BoarduiCheckbox, Select as BoarduiSelect, Chip as BoarduiChip, SwitchField as BoarduiSwitchField, DateField as BoarduiDateField, SearchInput as BoarduiSearchInput } from '../boardui/index'
 
 export function createFields({ h, kit, React }) {
-    /* 可访问名称兜底：无障碍树探针发现「只有 placeholder、没有 label」的输入框
-       在读屏里是空名字（只念"编辑框"）。这里统一补一个 aria-label：
-       显式传了 aria-label 就用它，否则用 label，再否则用 placeholder。 */
+    /* Accessible-name fallback: the accessibility-tree probe found inputs with "only a placeholder and no label"
+       have an empty name in screen readers (they only announce "edit box"). An aria-label is added here uniformly:
+       use an explicit aria-label if given, otherwise label, otherwise placeholder. */
     function withAccessibleName(props) {
       const name = props['aria-label'] ?? props['aria-labelledby'] ?? props.label ?? props.placeholder
       if (name === undefined || name === null || String(name).trim() === '') return props
@@ -22,13 +22,13 @@ export function createFields({ h, kit, React }) {
     function TextAreaField(props) {
       return h(BoarduiTextarea, withAccessibleName(props))
     }
-    /* 状态标签。legacy 写法把类名塞进 h(ChipField, { className }, 文本)，
-       语义（阻塞 / 缺陷 / 代码 / 普通）由适配层翻成 BoardUI Chip 的颜色。 */
+    /* Status chip. The legacy form passes the class name via h(ChipField, { className }, text);
+       the semantics (blocked / bug / code / normal) are mapped to BoardUI Chip colors by the adapter layer. */
     function ChipField({ className, variant, ...rest }) {
       return h(BoarduiChip, { className, variant, ...rest })
     }
-    /* 布尔开关。legacy 写法是 h(CheckField, { checked, onChange(e) })， */
-    /* BoardUI 的 Checkbox 用 isSelected + onChange(boolean)，适配层已翻译。 */
+    /* Boolean toggle. The legacy form is h(CheckField, { checked, onChange(e) }), */
+    /* while the BoardUI Checkbox uses isSelected + onChange(boolean); the adapter layer translates. */
     function CheckField(props) {
       return h(BoarduiCheckbox, props)
     }
@@ -44,30 +44,30 @@ export function createFields({ h, kit, React }) {
     })
     return out
   }
-  /* 下拉：调用点写的是原生 <option> 子节点，这里先拍平成 {value,label}，
-     再交给 BoardUI 的 Select（react-aria 的 Select 要 id + textValue）。
-     空字符串选项的哨兵映射在适配层里做。 */
+  /* Dropdown: call sites pass native <option> children, flattened here to {value,label},
+     then handed to the BoardUI Select (the react-aria Select needs id + textValue).
+     The sentinel mapping for the empty-string option is done in the adapter layer. */
   function SelectField({ className, children, value, onChange, disabled, ...rest }) {
       const options = optionListOf(children)
       return h(BoarduiSelect, { ...rest, className, options, value, onChange, disabled })
     }
 
-  /* 开关：启用/停用这类即时生效的布尔状态，用官方 Switch（不是勾选框） */
+  /* Switch: for instantly-effective booleans such as enable/disable, use the official Switch (not a checkbox) */
   function SwitchToggle(props) {
     return h(BoarduiSwitchField, props)
   }
 
-  /* 日期：官方 DatePicker（字符串 'YYYY-MM-DD' 进出） */
+  /* Date: the official DatePicker (string 'YYYY-MM-DD' in and out) */
   function DateField(props) {
     return h(BoarduiDateField, props)
   }
 
-  /* 搜索框：官方 SearchField（放大镜 + 清除键 + role=searchbox），
-     看板工具栏那一个输入框用它，其余文本输入仍是 Input。 */
-  /* 搜索框也要有可访问名称：无障碍树探针发现它只有 placeholder 时才带名字，
-     没有 placeholder 的那些（需求页/版本页的搜索）在读屏里是空名字。 */
+  /* Search box: the official SearchField (magnifier + clear button + role=searchbox),
+     used for the single input in the board toolbar; other text inputs remain Input. */
+  /* The search box needs an accessible name too: the probe found it only has a name when a placeholder exists,
+     so those without a placeholder (searches on the Requirements / Releases pages) are empty-named in screen readers. */
   function SearchField(props) {
-    return h(BoarduiSearchInput, withAccessibleName({ 'aria-label': '搜索', ...props }))
+    return h(BoarduiSearchInput, withAccessibleName({ 'aria-label': 'Search', ...props }))
   }
 
   return { TextField, TextAreaField, ChipField, CheckField, SelectField, SwitchToggle, DateField, SearchField }

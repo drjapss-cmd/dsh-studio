@@ -12,24 +12,24 @@ export async function ensureRequirementWorktree({ store, task, config, workProje
   if (!enabled) return { skipped: 'isolation=none' }
   const requirement = (store.snapshot().requirements ?? []).find(item => item.id === String(task?.requirementId ?? ''))
   const reqCode = String(requirement?.code ?? '').trim() || String(requirement?.id ?? '').trim()
-  if (reqCode === '') return { skipped: '卡没挂需求' }
+  if (reqCode === '') return { skipped: 'Card is not linked to a requirement' }
   const project = workProjectOf(config, task)
-  if (project === undefined) return { skipped: '卡没挂业务项目' }
+  if (project === undefined) return { skipped: 'Card is not linked to a business project' }
   const service = serviceOf(config, task)
   /* 与卡级 worktree 同一口径：项目/服务没配本机代码目录时退回兜底工作区，
      只要它是本地 git 仓库就能隔离——不需要远程仓库。 */
   const picked = worktreeRepoFor(config, project, service)
   const repo = picked.repo
-  if (repo.length === 0) return { skipped: '项目没配本机代码目录' }
+  if (repo.length === 0) return { skipped: 'Project has no local code directory configured' }
   const probe = await runCommandFn('git', ['-C', repo, 'rev-parse', '--is-inside-work-tree'], 20000)
   if (!probe.ok) {
-    return { skipped: (picked.fallback ? `项目与兜底工作区都不是本地 git 仓库（${repo}）` : `${repo} 不是 git 仓库`).slice(0, 300) }
+    return { skipped: (picked.fallback ? `Neither the project nor the fallback workspace is a local git repository (${repo})` : `${repo} is not a git repository`).slice(0, 300) }
   }
   /* 已经有同名工作区（老的一卡一 worktree 时代留下的）就复用它：新派单挂进旧文件夹，
      不再新建一个同名文件夹。清理脚本会保证同名只留一个。 */
   const title = project.name !== undefined && String(project.name).trim() !== ''
     ? `${String(project.name).trim()} · ${reqCode}`
-    : `Studio 工作区 · ${reqCode}`
+    : `Studio workspace · ${reqCode}`
   let reuse = null
   try {
     const list = typeof listWorkspaces === 'function' ? listWorkspaces() : []
@@ -72,7 +72,7 @@ export async function ensureRequirementWorktree({ store, task, config, workProje
     : await runCommandFn('git', ['-C', repo, 'worktree', 'add', '-b', branch, path, base], 60000)
   if (!added.ok) {
     const message = (added.stderr || added.stdout || '').trim().split('\n')[0] ?? ''
-    return { skipped: `需求 worktree 失败：${message}`.slice(0, 300) }
+    return { skipped: `Requirement worktree failed: ${message}`.slice(0, 300) }
   }
   return { path, branch, repo, base, service: String(service?.id ?? ''), serviceName: String(service?.name ?? project.name ?? ''), at: Date.now(), shared: true }
 }

@@ -1,7 +1,7 @@
-// dsh-studio · 跨卡用例的聚合与回归汇总（纯函数，不碰台账）
-// 从 domain.js 拆出来：那边有 2000 行的硬上限（tests/repo.test.mjs 会拦）。
+// dsh-studio · aggregation of cross-card cases and regression summary (pure functions, no ledger access)
+// Split out of domain.js: that one has a hard 2000-line limit (tests/repo.test.mjs enforces it).
 
-/** 一批回归跑完后的汇总记录（写给「最近回归」用，不占 state、不涨 revision）。 */
+/** Summary record after a batch of regression runs (for "latest regression"; takes no state, does not bump revision). */
 export function summarizeRun(results, by, at = Date.now()) {
   const rows = Array.isArray(results) ? results : []
   const sum = key => rows.reduce((n, item) => n + (Number(item[key]) || 0), 0)
@@ -17,7 +17,7 @@ export function summarizeRun(results, by, at = Date.now()) {
   }
 }
 
-/** 把 "taskId:caseId" 的键按卡分组（跨卡回归就是这么拆成一轮一轮跑的）；坏键直接丢掉。 */
+/** Group "taskId:caseId" keys by card (this is how cross-card regression is split into rounds); bad keys are dropped. */
 export function groupCaseKeys(keys) {
   const byTask = new Map()
   for (const key of Array.isArray(keys) ? keys : []) {
@@ -32,7 +32,7 @@ export function groupCaseKeys(keys) {
   return byTask
 }
 
-/** 跨卡用例总览：把每张卡上的用例摊成一张表，带上卡片与需求的上下文。纯函数，方便单测。 */
+/** Cross-card case overview: lay out the cases of every card as one table, with card and requirement context. Pure function, easy to unit test. */
 export function collectCases(state) {
   const requirementById = new Map((state?.requirements ?? []).map(item => [item.id, item]))
   const out = []
@@ -51,15 +51,15 @@ export function collectCases(state) {
         http: item.http !== null && item.http !== undefined,
     shell: item.shell !== null && item.shell !== undefined,
     db: item.db !== null && item.db !== undefined,
-    /* 浏览器用例也要下发类型：面板的类型列以前只认 http/shell/db，
-       浏览器用例被显示成「无断言」（跑不了、不计覆盖率），却又被「全选可跑」选中真跑。 */
+    /* Browser cases must also ship their type: the panel's type column used to recognize only http/shell/db,
+       so browser cases were shown as "no assertion" (cannot run, not counted in coverage) yet were picked by "select all runnable" and really run. */
     browser: item.browser !== null && item.browser !== undefined,
-    // 能跑的四种：接口 / shell / 数据库 / 浏览器。以前界面只认 http，另外几种建得出来却跑不了。
+    // The four runnable kinds: API / shell / database / browser. Previously the UI recognized only http; the others could be created but never run.
     runnable: item.http != null || item.shell != null || item.db != null || item.browser != null,
-    // 草稿 = 生成器留下的、没有可执行断言的用例。旧数据没有这个标记，前端退一步按「无断言」显示。
+    // Draft = a case left by the generator with no executable assertion. Old data has no such marker, so the frontend falls back to showing "no assertion".
     draft: item.draft === true,
         lastRunAt: item.lastRun?.at ?? 0,
-        // 失败时最想看的三样：错在哪、返回了什么、上一次的结论文案。
+        // The three things most wanted on failure: where it went wrong, what came back, the previous conclusion text.
         lastError: String(item.lastRun?.error ?? '').slice(0, 300),
         lastStatus: Number(item.lastRun?.status) || 0,
         lastPreview: String(item.lastRun?.preview ?? '').slice(0, 400),
@@ -78,24 +78,24 @@ export function collectCases(state) {
 }
 
 
-// ---------------------------------------------------------------- 回归套件
-// 套件 = 一组规则（需求 / 优先级 / 是否接口用例）+ 手工挑的用例键。
-// 规则在跑的时候才解析成具体用例，所以新加的用例会自动进套件，不用回来改。
+// ---------------------------------------------------------------- Regression suites
+// Suite = a set of rules (requirement / priority / whether API case) + hand-picked case keys.
+// Rules are resolved into concrete cases only at run time, so newly added cases enter the suite automatically with no need to come back and edit.
 
 const SUITES_KEY = 'suites'
 
-/** 建套件时的默认规则：老口径是只跑接口（httpOnly=true）；新套件由界面显式传 false。
- *  false 的含义是「所有能跑的用例」——接口 / shell / 数据库 / 浏览器，草稿仍然排除。 */
+/** Default rules when creating a suite: the old behavior was API-only (httpOnly=true); new suites pass false explicitly from the UI.
+ *  false means "all runnable cases" - API / shell / database / browser; drafts are still excluded. */
 export const SUITE_DEFAULTS = { rules: { requirementIds: [], priorities: [], httpOnly: false }, keys: [] }
 
-/** 套件清洗：名字必有、规则白名单、手工键只留 "taskId:caseId" 形状的。 */
+/** Suite sanitizing: name is required, rules are allowlisted, hand-picked keys keep only the "taskId:caseId" shape. */
 export function sanitizeSuite(raw) {
   const source = raw !== null && typeof raw === 'object' ? raw : {}
   const rules = source.rules !== null && typeof source.rules === 'object' ? source.rules : {}
   const id = String(source.id ?? '').trim() || `suite-${Math.random().toString(36).slice(2, 8)}`
   return {
     id,
-    name: String(source.name ?? '').trim().slice(0, 40) || '未命名套件',
+    name: String(source.name ?? '').trim().slice(0, 40) || 'Untitled suite',
     note: String(source.note ?? '').slice(0, 200),
     rules: {
       requirementIds: (Array.isArray(rules.requirementIds) ? rules.requirementIds : []).map(String).filter(Boolean).slice(0, 20),
@@ -112,10 +112,10 @@ export function sanitizeSuite(raw) {
   }
 }
 
-/** 套件解析成具体的用例键（去重）。
- *  httpOnly=true 是历史口径（只跑接口用例）；false = 所有**能跑**的用例
- *  （接口 / shell / 数据库 / 浏览器），草稿（没有可执行断言）仍然排除：
- *  草稿跑不出结论，混进回归只会制造假失败。 */
+/** Resolve a suite into concrete case keys (deduplicated).
+ *  httpOnly=true is the historical behavior (API cases only); false = all **runnable** cases
+ *  (API / shell / database / browser); drafts (no executable assertion) are still excluded:
+ *  a draft yields no conclusion, and mixing it into regression only creates false failures. */
 export function resolveSuiteKeys(suite, cases) {
   const rules = suite?.rules ?? {}
   const requirementIds = Array.isArray(rules.requirementIds) ? rules.requirementIds.map(String) : []
@@ -140,7 +140,7 @@ export async function loadSuites(store) {
   return Array.isArray(saved) ? saved.map(sanitizeSuite) : []
 }
 
-/** 存整套：同一个时刻只允许一个默认套件（夜间跑的就是它）。 */
+/** Save the whole set: only one default suite is allowed at a time (the nightly run is that one). */
 export async function saveSuites(store, list) {
   const suites = (Array.isArray(list) ? list : []).map(sanitizeSuite)
   const firstDefault = suites.findIndex(item => item.isDefault === true)

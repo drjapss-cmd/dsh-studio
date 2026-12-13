@@ -2,7 +2,7 @@ import { REQ_STATUS_LABEL, STATUSES } from '../domain.js'
 
 let host = { sendCsv: () => {}, requirementProgress: () => null, sessions: new Map(), sessionKeyFor: token => token }
 
-/** 导出类路由（CSV）。宿主能力由 configureExportRoutes() 注入，避免反向 import index.js。 */
+/** Export routes (CSV). Host capabilities are injected by configureExportRoutes(), avoiding a reverse import of index.js. */
 export function configureExportRoutes(services) {
   host = { ...host, ...(services ?? {}) }
 }
@@ -10,7 +10,7 @@ export function configureExportRoutes(services) {
 export function handleExportRoute({ method, route, url, res, store, sendJson }) {
   if (method === 'GET' && route === '/export/tasks.csv') {
     const snapshot = store.snapshot()
-    const rows = [['编号', '标题', '类型', '状态', '负责人', '需求', '项目', '迭代', '版本', '阻塞', '截止', '用例通过', '用例总数', '交付物', '更新时间']]
+    const rows = [['ID', 'Title', 'Type', 'Status', 'Owner', 'Requirement', 'Project', 'Iteration', 'Release', 'Blocked', 'Due', 'Cases passed', 'Total cases', 'Deliverables', 'Updated at']]
     for (const task of snapshot.tasks) {
       const requirement = snapshot.requirements.find(item => item.id === task.requirementId)
       const project = snapshot.config.projects.find(item => item.id === task.project)
@@ -27,7 +27,7 @@ export function handleExportRoute({ method, route, url, res, store, sendJson }) 
         project?.name ?? '',
         iteration?.name ?? '',
         release?.version ?? '',
-        task.blocked === null || task.blocked === undefined ? '' : `是：${String(task.blocked.reason ?? '').slice(0, 60)}`,
+        task.blocked === null || task.blocked === undefined ? '' : `Yes: ${String(task.blocked.reason ?? '').slice(0, 60)}`,
         task.dueAt > 0 ? new Date(task.dueAt).toISOString().slice(0, 10) : '',
         cases.filter(item => item.result === 'pass').length,
         cases.length,
@@ -40,7 +40,7 @@ export function handleExportRoute({ method, route, url, res, store, sendJson }) 
   }
   if (method === 'GET' && route === '/export/requirements.csv') {
     const snapshot = store.snapshot()
-    const rows = [['需求编号', '标题', '状态', '负责人', '项目', '功能点', '已覆盖', '卡数', '已完成', '用例通过', '用例总数', '交付物', '签字', '更新时间']]
+    const rows = [['Requirement ID', 'Title', 'Status', 'Owner', 'Project', 'Feature points', 'Covered', 'Cards', 'Done', 'Cases passed', 'Total cases', 'Deliverables', 'Sign-off', 'Updated at']]
     for (const requirement of snapshot.requirements) {
       const progress = host.requirementProgress(snapshot, requirement)
       rows.push([
@@ -67,12 +67,12 @@ export function handleExportRoute({ method, route, url, res, store, sendJson }) 
     const snapshot = store.snapshot()
     const cfg = snapshot.config
     if (cfg?.ldap?.enabled === true && cfg?.ldap?.requireLogin === true) {
-      /* 优先认请求头（x-studio-session），URL 里的 token 只作锚点下载的兜底。 */
+      /* Prefer the request header (x-studio-session); the token in the URL is only a fallback for anchor downloads. */
       const header = String(req.headers['x-studio-session'] ?? '').trim()
       const token = header !== '' ? header : String(url.searchParams.get('token') ?? '')
       const session = token === '' ? null : host.sessions.get(host.sessionKeyFor(token))
       if (session === null || (Number(session.expiresAt) || 0) <= Date.now()) {
-        sendJson(res, 401, { ok: false, error: '导出审计日志要先登录' })
+        sendJson(res, 401, { ok: false, error: 'Log in before exporting the audit log' })
         return
       }
     }
@@ -82,14 +82,14 @@ export function handleExportRoute({ method, route, url, res, store, sendJson }) 
     const list = (snapshot.audit ?? []).filter(item => (by === '' || item.by === by)
       && (onlyFailed === false || item.ok === false)
       && (keyword === '' || `${item.route} ${item.by} ${item.summary}`.toLowerCase().includes(keyword)))
-    const csvRows = [['时间', '操作人', '动作', '详情', '结果']]
+    const csvRows = [['Time', 'Actor', 'Action', 'Details', 'Result']]
     for (const item of list.slice(0, 5000)) {
       csvRows.push([
         new Date(item.at).toISOString().slice(0, 19).replace('T', ' '),
         item.by,
         item.route,
         item.summary,
-        item.ok ? '成功' : `失败 ${item.status}`,
+        item.ok ? 'Success' : `Failed ${item.status}`,
       ])
     }
     host.sendCsv(res, csvRows, `audit-${new Date().toISOString().slice(0, 10)}.csv`)
@@ -99,12 +99,12 @@ export function handleExportRoute({ method, route, url, res, store, sendJson }) 
     const snapshot = store.snapshot()
     const cfg = snapshot.config
     if (cfg?.ldap?.enabled === true && cfg?.ldap?.requireLogin === true) {
-      /* 优先认请求头（x-studio-session），URL 里的 token 只作锚点下载的兜底。 */
+      /* Prefer the request header (x-studio-session); the token in the URL is only a fallback for anchor downloads. */
       const header = String(req.headers['x-studio-session'] ?? '').trim()
       const token = header !== '' ? header : String(url.searchParams.get('token') ?? '')
       const session = token === '' ? null : host.sessions.get(host.sessionKeyFor(token))
       if (session === null || (Number(session.expiresAt) || 0) <= Date.now()) {
-        sendJson(res, 401, { ok: false, error: '导出派单日志要先登录' })
+        sendJson(res, 401, { ok: false, error: 'Log in before exporting the dispatch log' })
         return
       }
     }
@@ -112,10 +112,10 @@ export function handleExportRoute({ method, route, url, res, store, sendJson }) 
     const onlyFailed = url.searchParams.get('failed') === '1'
     const list = (snapshot.agents?.log ?? []).filter(entry => {
       const line = String(entry?.line ?? '')
-      if (onlyFailed && !/失败|错误|异常|拦|拒绝/.test(line)) return false
+      if (onlyFailed && !/失败|错误|异常|拦|拒绝|fail|error|exception|block|reject|denied/i.test(line)) return false
       return keyword === '' || line.toLowerCase().includes(keyword)
     })
-    const csvRows = [['时间', '内容']]
+    const csvRows = [['Time', 'Content']]
     for (const entry of list.slice(0, 2000)) {
       csvRows.push([new Date(Number(entry.at) || 0).toISOString().slice(0, 19).replace('T', ' '), String(entry.line ?? '')])
     }

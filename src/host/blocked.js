@@ -1,25 +1,25 @@
-// 「阻塞」只保留一个口径：**未完成且挂着阻塞标记**。
+// "Blocked" has only one definition: **not done and carrying a blocked marker**.
 //
-// 为什么要单独一个模块：同一份快照里这个数曾经有 3 个口径 ——
-//   工作台只算未完成（0）、看板算全量（1，把已完成的卡也算进来）、
-//   发布门禁算全量（1）→ 出现「3/3 卡完成、未完成 0、阻塞 1」这种永远发不出去的版本。
-// 「阻塞」是「这活儿卡住了」，已完成的卡不再卡住任何人；残留在已完成卡上的标记应当提示清掉，而不是拦路。
+// Why a separate module: this count once had 3 definitions within one snapshot -
+//   the Dashboard counted only not-done (0), the Board counted everything (1, including Done cards),
+//   the release gate counted everything (1) -> a release that could never ship, "3/3 cards done, 0 not done, 1 blocked".
+// "Blocked" means "this work is stuck"; a Done card no longer blocks anyone; a leftover marker on a Done card should prompt cleanup, not block the way.
 
-/** 这张卡是不是「未完成且挂阻塞」。任务已完成（done）不算。 */
+/** Is this card "not done and blocked"? A task that is done does not count. */
 export function isOpenBlocked(task) {
   if (task === null || task === undefined) return false
   if (task.blocked === null || task.blocked === undefined) return false
   return String(task.status ?? '') !== 'done'
 }
 
-/** 卡上还挂着阻塞标记、但任务已经完成 —— 不拦路，值得提示清掉。 */
+/** The card still carries a blocked marker but the task is already done - does not block, worth prompting cleanup. */
 export function isStaleBlocked(task) {
   if (task === null || task === undefined) return false
   if (task.blocked === null || task.blocked === undefined) return false
   return String(task.status ?? '') === 'done'
 }
 
-/** 给出「未完成且挂阻塞」的卡；doneStatuses 兼容自定义完成列。 */
+/** Returns cards that are "not done and blocked"; doneStatuses supports custom done columns. */
 export function openBlockedOf(tasks, doneStatuses = ['done']) {
   const done = new Set(doneStatuses.map(String))
   return (Array.isArray(tasks) ? tasks : []).filter(task =>
@@ -28,7 +28,7 @@ export function openBlockedOf(tasks, doneStatuses = ['done']) {
     && !done.has(String(task.status ?? '')))
 }
 
-/** 已完成却还挂着阻塞标记的卡。 */
+/** Cards that are done but still carry a blocked marker. */
 export function staleBlockedOf(tasks, doneStatuses = ['done']) {
   const done = new Set(doneStatuses.map(String))
   return (Array.isArray(tasks) ? tasks : []).filter(task =>
@@ -37,4 +37,4 @@ export function staleBlockedOf(tasks, doneStatuses = ['done']) {
     && done.has(String(task.status ?? '')))
 }
 
-export const STALE_BLOCKED_NOTE = '已完成卡上还挂着阻塞标记，不拦路，建议清掉'
+export const STALE_BLOCKED_NOTE = 'A Done card still carries a blocked marker; it does not block, consider clearing it'

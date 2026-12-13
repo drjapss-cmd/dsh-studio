@@ -12,7 +12,7 @@ const itemsOf = data => data?.items ?? data?.files ?? []
  * 2026-11-20 真机上交付物就一直没进「01 需求文档」子目录，查了两轮才定位到是漏传参数。
  */
 function needLark(larkJson, name) {
-  if (typeof larkJson !== 'function') throw new Error(`${name} 需要传入 larkJson（云盘调用入口），当前是 ${typeof larkJson}`)
+  if (typeof larkJson !== 'function') throw new Error(`${name} requires larkJson (the Drive call entry point); got ${typeof larkJson}`)
 }
 // 不要加 --page-all：它会把『[page 1] fetching...』打到 stdout，和 JSON 混在一起导致解析失败（真机踩过）。
 // 一个父目录下 200 条足够；真超了也只是复用不上、会多建一个目录，不会出错。
@@ -23,7 +23,7 @@ export async function ensureProjectFolder(store, requirement, larkJson) {
   needLark(larkJson, 'ensureProjectFolder')
   const state = store.snapshot()
   const root = String(state.config.feishu.driveFolder ?? '').trim()
-  if (root === '') throw new Error('还没配置飞书云盘根文件夹（设置 → 飞书 · 云盘根文件夹）')
+  if (root === '') throw new Error('The Feishu Drive root folder is not configured yet (Settings → Feishu · Drive root folder)')
   const projects = state.config.projects ?? []
   const project = String(requirement?.project ?? '') === '' ? undefined : projects.find(item => item.id === requirement.project)
   const key = project === undefined ? '__unassigned__' : String(project.id)
@@ -61,7 +61,7 @@ export async function ensureRequirementFolder(store, requirementId, larkJson) {
   if (String(current.token ?? '').trim().length > 0) return backfillKindFolders(store, requirementId, larkJson)
   const projectFolder = await ensureProjectFolder(store, requirement, larkJson)
   const parent = String(projectFolder.token ?? '').trim()
-  if (parent === '') throw new Error(projectFolder.error ?? '项目文件夹没建好')
+  if (parent === '') throw new Error(projectFolder.error ?? 'The project folder has not been created')
   const name = requirementFolderNameOf(requirement)
   const listed = await larkJson(driveArgs(parent), 45000)
   const existing = listed.ok ? findFolder(itemsOf(listed.data), name) : undefined
@@ -124,14 +124,14 @@ export async function ensureAllKindFolders(store, requirementId, larkJson) {
   if (requirement === undefined) throw new Error(`no requirement ${requirementId}`)
   const folder = requirement.folder ?? {}
   const parent = String(folder.token ?? '').trim()
-  if (parent === '') throw new Error('需求文件夹还没建好，先建一次文件夹')
+  if (parent === '') throw new Error('The requirement folder has not been created yet; create the folder first')
   const cached = folder.kinds ?? {}
   const missing = ARTIFACT_FOLDER_LIST.filter(name => String(cached[name]?.token ?? '').trim() === '')
   const report = { ok: true, names: [...ARTIFACT_FOLDER_LIST], created: [], reused: [], errors: [], skipped: ARTIFACT_FOLDER_LIST.length - missing.length }
   if (missing.length === 0) return report
   const saved = {}
   const remember = () => {
-    const kindsError = report.errors.length === 0 ? '' : report.errors.map(item => `${item.name}：${item.error}`).join('；').slice(0, 300)
+    const kindsError = report.errors.length === 0 ? '' : report.errors.map(item => `${item.name}: ${item.error}`).join('; ').slice(0, 300)
     return store.mutate(draft => {
       const target = draft.requirements.find(item => item.id === requirementId)
       if (target === undefined) return
@@ -141,7 +141,7 @@ export async function ensureAllKindFolders(store, requirementId, larkJson) {
   const listed = await larkJson(driveArgs(parent), 45000)
   if (!listed.ok) {
     report.ok = false
-    report.errors.push({ name: '*', error: String(listed.error ?? '列目录失败').slice(0, 300) })
+    report.errors.push({ name: '*', error: String(listed.error ?? 'Failed to list the folder').slice(0, 300) })
     await remember()
     return report
   }
@@ -162,7 +162,7 @@ export async function ensureAllKindFolders(store, requirementId, larkJson) {
     const token = created.ok ? String(created.data.folder_token ?? '').trim() : ''
     if (!created.ok || token === '') {
       report.ok = false
-      report.errors.push({ name, error: String(created.ok ? '云盘没返回 folder_token' : created.error ?? '建目录失败').slice(0, 300) })
+      report.errors.push({ name, error: String(created.ok ? 'Drive returned no folder_token' : created.error ?? 'Failed to create the folder').slice(0, 300) })
       continue
     }
     saved[name] = { token, url: String(created.data.url ?? ''), name, at: Date.now() }
@@ -184,7 +184,7 @@ export async function ensureKindFolder(store, requirementId, kind, larkJson) {
   const cached = (folder.kinds ?? {})[name]
   if (String(cached?.token ?? '').trim().length > 0) return cached
   const parent = String(folder.token ?? '').trim()
-  if (parent === '') throw new Error('需求文件夹还没建好，先建一次文件夹')
+  if (parent === '') throw new Error('The requirement folder has not been created yet; create the folder first')
   const listed = await larkJson(driveArgs(parent), 45000)
   const existing = listed.ok ? findFolder(itemsOf(listed.data), name) : undefined
   let saved
@@ -215,7 +215,7 @@ export async function deleteRequirementFolder(store, requirementId, larkJson) {
   const requirement = state.requirements.find(item => item.id === requirementId)
   const folder = requirement?.folder ?? {}
   const token = String(folder.token ?? '').trim()
-  if (token === '') return { ok: true, skipped: '这条需求没有云盘目录' }
+  if (token === '') return { ok: true, skipped: 'This requirement has no Drive folder' }
   const removed = await larkJson(['drive', '+delete', '--file-token', token, '--type', 'folder', '--yes'], 60000)
   if (!removed.ok) return { ok: false, error: removed.error }
   // 需求马上要被删掉；如果还在，就把 folder 清空，别留一个指向回收站的 token
@@ -236,7 +236,7 @@ export async function deleteProjectFolder(store, projectId, larkJson) {
   const state = store.snapshot()
   const folders = state.config.feishu.projectFolders ?? {}
   const folder = folders[String(projectId)]
-  if (folder === undefined || String(folder.token ?? '').trim() === '') return { ok: true, skipped: '这个项目没有云盘目录' }
+  if (folder === undefined || String(folder.token ?? '').trim() === '') return { ok: true, skipped: 'This project has no Drive folder' }
   const removed = await larkJson(['drive', '+delete', '--file-token', String(folder.token), '--type', 'folder', '--yes'], 60000)
   if (!removed.ok) return { ok: false, error: removed.error }
   await store.mutate(draft => {

@@ -34,7 +34,7 @@ import {
 import { runSuite } from '../executor.js'
 import { caseNeedsRerun, requirementDocUpdatedAt } from '../impact.js'
 
-/** 请求落在哪个地址上（用于"没配测试环境时回退到宿主自身"）。 */
+/** Which address the request landed on (used to "fall back to the host itself when no test environment is configured"). */
 function originOf(req) {
   const proto = String(req?.headers?.['x-forwarded-proto'] ?? 'http').split(',')[0].trim() || 'http'
   const host = String(req?.headers?.host ?? '').trim()
@@ -58,27 +58,27 @@ let host = {
   upsertById: () => [],
 }
 
-/** 卡片（任务 / 专家 / 列）相关路由。宿主能力由 configureTaskRoutes() 注入。 */
+/** Card (task / expert / column) routes. Host capabilities are injected by configureTaskRoutes(). */
 export function configureTaskRoutes(services) {
   host = { ...host, ...(services ?? {}) }
 }
 
 /**
- * 跑一批用例键：先探环境，再按卡分组一轮一轮跑，最后记一笔「最近回归」。
- * /cases/run 与 /suite/run 共用这段——两处逻辑必须完全一致，否则套件和历史记录会对不上。
+ * Run a batch of case keys: probe the environment first, then run card by card in rounds, and finally record a "latest regression".
+ * /cases/run and /suite/run share this code -- the two paths must behave identically, otherwise suites and history will not line up.
  */
 async function runCaseKeys(store, keys, options = {}) {
   const grouped = groupCaseKeys(keys)
-  if (grouped.size === 0) throw new Error('没有可跑的用例')
+  if (grouped.size === 0) throw new Error('No runnable test cases')
   const snapshot = store.snapshot()
   const testing = snapshot.config.testing ?? {}
   const envs = Array.isArray(testing.envs) ? testing.envs : []
   const env = envs.find(item => item.id === String(options.env ?? testing.defaultEnv ?? '')) ?? envs[0]
   if (env !== undefined) {
     const probe = await host.probeEnv(env, snapshot.config)
-    if (probe.ok !== true) throw new Error(`测试环境「${env.name || env.id}」不可达（${probe.error}）：一条用例都没跑`)
+    if (probe.ok !== true) throw new Error(`Test environment "${env.name || env.id}" is unreachable (${probe.error}): no test case was run`)
   }
-  const by = String(options.by ?? '回归').slice(0, 40)
+  const by = String(options.by ?? 'Regression').slice(0, 40)
   const results = []
   for (const [taskId, caseIds] of grouped) {
     try {
@@ -104,7 +104,7 @@ async function runCaseKeys(store, keys, options = {}) {
     const list = Array.isArray(previous) ? previous : []
     await store.writeSide('regressions', [record, ...list].slice(0, 20))
   } catch {
-    /* 记不下来不影响这次跑的结果 */
+    /* Failing to record does not affect the result of this run */
   }
   emitEvent('regression/finished', { by: record.by, cards: record.cards, total: record.total, passed: record.passed, failed: record.failed, bugs: record.bugs ?? 0, truncated: options.truncated ?? null })
   return { results, regression: record }
@@ -113,15 +113,15 @@ async function runCaseKeys(store, keys, options = {}) {
 export async function handleTaskRoute({ method, route, req, res, store, url }) {
   if (method === 'POST' && route === '/task/create') {
     const body = await host.readJsonBody(req)
-    /* 以前不传 requirementId 也能建卡：得到的卡 requirementId/code 都是空的，
-       需求侧永远看不到它，卡片显示「未挂需求」（issue #5 第 6 条）。
-       现在需求卡必须挂需求；缺陷可以例外（缺陷常常还没有需求）。 */
+    /* Cards used to be creatable without a requirementId: the card's requirementId/code were both empty,
+       the requirement side could never see it, and the card showed "No requirement linked" (issue #5 item 6).
+       Requirement cards must now be linked to a requirement; bugs are the exception (bugs often have no requirement yet). */
     const createType = String(body.type ?? 'requirement')
     if (createType !== 'bug' && String(body.requirementId ?? '').trim() === '') {
-      throw new Error('建卡要挂到一条需求上：先选或新建需求（缺陷可以不挂）')
+      throw new Error('A card must be linked to a requirement: pick or create a requirement first (bugs may be left unlinked)')
     }
-    /* 需求编号要归一成内部 id 再存外键：以前把 REQ-2026-002 原样存进去，
-       卡就成了脏引用，需求汇总显示「卡 0/0」还不报错（issue #9 第 2 条）。 */
+    /* The requirement code must be normalised to the internal id before it is stored as a foreign key: previously REQ-2026-002 was stored as-is,
+       the card became a dangling reference, and the requirement summary showed "cards 0/0" without any error (issue #9 item 2). */
     const snapshotNow = store.snapshot()
     if (String(body.requirementId ?? '').trim() !== '') {
       const target = resolveRequirement(snapshotNow, body.requirementId)
@@ -133,32 +133,32 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     return true
   }
   if (method === 'POST' && route === '/task/design') {
-    // 设计评审：链接 / 状态 / 意见。不走通用 patch，避免被白名单挡掉。
+    // Design review: link / status / notes. Does not go through the generic patch, so the whitelist cannot block it.
     const body = await host.readJsonBody(req)
     const id = String(body.id ?? '')
-    const by = String(body.by ?? '人').slice(0, 40)
-    /* 只带 id = 读：不写、不加 revision、不记历史（issue #5 第 5 条）。 */
+    const by = String(body.by ?? 'User').slice(0, 40)
+    /* Only an id = read: no write, no revision bump, no history entry (issue #5 item 5). */
     const incoming = designPatchFrom(body)
     if (incoming === null) {
       const task = store.snapshot().tasks.find(entry => entry.id === id)
       if (task === undefined) throw new Error(`no task ${id}`)
-      req.__studioReadOnly = true   // 让请求管线的审计跳过这条（读请求不该推 revision）
+      req.__studioReadOnly = true   // Make the request pipeline's audit skip this one (a read must not push a revision)
       host.sendJson(res, 200, { ok: true, design: task.design ?? null, readOnly: true })
       return true
     }
-    // 评审/定案逻辑与 studio_task_design 工具共用一份（src/host/reviews.js）
+    // Review / finalisation logic is shared with the studio_task_design tool (src/host/reviews.js)
     const design = await saveTaskDesign(store, id, incoming, by)
-    /* 设计评审备注里的 @ 同样要能叫起人（以前只有评论解析 @）。 */
+    /* An @ in design review notes must also be able to summon people (previously only comments parsed @). */
     const noteOut = await publishNoteMentions(
       { store, commentTask: host.commentTask, dispatcher: host.getDispatcher(), parseMentions },
-      { taskId: id, note: String(incoming.note ?? ''), by, label: '设计评审' },
+      { taskId: id, note: String(incoming.note ?? ''), by, label: 'Design review' },
     )
     host.sendJson(res, 200, { ok: true, design, ...noteOut, state: host.publicState(store) })
     return true
   }
   if (method === 'POST' && route === '/task/update') {
     const body = await host.readJsonBody(req)
-    // ifVersion 是「我基于哪个版本改的」：顶层或 patch 里都认。
+    // ifVersion means "which version I based my edit on": accepted at top level or inside the patch.
     const patchBody = { ...(body.patch ?? body) }
     const ifVersion = body.ifVersion ?? body.patch?.ifVersion
     if (ifVersion !== undefined && ifVersion !== null) patchBody.ifVersion = ifVersion
@@ -169,32 +169,32 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
   if (method === 'POST' && route === '/task/block') {
     const body = await host.readJsonBody(req)
     const id = String(body.id ?? '')
-    /* 想「解除」却打到 /task/block 的（写 blocked:false 或干脆不带 reason）：按解除处理，
-       别回一句「请写清楚卡在哪了」让人以为接口坏了（真机 2026-11-26）。 */
+    /* Callers who want to "unblock" but hit /task/block (writing blocked:false, or sending no reason at all): treat it as an unblock,
+       rather than answering "state clearly where it is stuck", which makes people think the API is broken (real-device case 2026-11-26). */
     if (body.blocked === false) {
-      const task = await host.updateTask(store, id, { blocked: false, by: text(body.by, 60) ?? '人' })
+      const task = await host.updateTask(store, id, { blocked: false, by: text(body.by, 60) ?? 'User' })
       host.sendJson(res, 200, { ok: true, task, state: host.publicState(store) })
       return true
     }
     const reason = text(body.reason, 500) ?? ''
     if (reason === '') {
-      host.sendJson(res, 400, { ok: false, error: '请写清楚卡在哪了，方便之后判断怎么继续（要解除阻塞请传 blocked:false 或打 /task/unblock）' })
+      host.sendJson(res, 400, { ok: false, error: 'Please state clearly where this is stuck so that it is easier to decide how to continue (to unblock, send blocked:false or call /task/unblock)' })
       return true
     }
     const task = await host.updateTask(store, id, {
       blocked: true,
       blockedReason: reason,
-      by: text(body.by, 60) ?? '人',
+      by: text(body.by, 60) ?? 'User',
     })
-    // 卡住就停手：把这个专家正在跑的会话收掉，避免它继续往前走。
-    host.getDispatcher()?.abortTask?.(id, undefined, '人')
+    // Stuck means stop: close the session this expert is currently running so it does not keep going.
+    host.getDispatcher()?.abortTask?.(id, undefined, 'User')
     host.sendJson(res, 200, { ok: true, task, state: host.publicState(store) })
     return true
   }
   if (method === 'POST' && route === '/task/unblock') {
     const body = await host.readJsonBody(req)
     const id = String(body.id ?? '')
-    const by = text(body.by, 60) ?? '人'
+    const by = text(body.by, 60) ?? 'User'
     const action = String(body.action ?? 'resume')
     let task = await host.updateTask(store, id, { blocked: false, by })
     if (action === 'advance') {
@@ -219,14 +219,14 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     const body = await host.readJsonBody(req)
     rejectUnknownFields('/task/comment', body)
     const action = String(body.action ?? 'add')
-    /* 评论以前只能增（issue #19）：写错/重复/过时的只能留着误导下一个人。 */
+    /* Comments used to be add-only (issue #19): wrong / duplicate / outdated ones could only stay and mislead the next person. */
     if (action === 'update') {
-      const out = await host.updateTaskComment(store, String(body.id ?? ''), body.commentId, body.body, String(body.by ?? body.author ?? '人'))
+      const out = await host.updateTaskComment(store, String(body.id ?? ''), body.commentId, body.body, String(body.by ?? body.author ?? 'User'))
       host.sendJson(res, 200, { ok: true, task: out.task, state: host.publicState(store) })
       return true
     }
     if (action === 'remove') {
-      const out = await host.removeTaskComment(store, String(body.id ?? ''), body.commentId, String(body.by ?? body.author ?? '人'))
+      const out = await host.removeTaskComment(store, String(body.id ?? ''), body.commentId, String(body.by ?? body.author ?? 'User'))
       host.sendJson(res, 200, { ok: true, task: out.task, state: host.publicState(store) })
       return true
     }
@@ -251,13 +251,13 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     if (dispatcher === undefined) throw new Error('dispatcher not available yet')
     const body = await host.readJsonBody(req)
     rejectUnknownFields('/mention', body)
-    /* kind 以前只认 team/expert，role 被静默降级成 expert（与 #149 同一段代码模式，issue #148 评论）。
-       现在三条路都认，但**先按白名单校验**：不认识的角色/专家/团直接 400，不再降级。 */
+    /* kind used to accept only team/expert, and role was silently downgraded to expert (same code pattern as #149, issue #148 comment).
+       All three are now accepted, but **validated against the whitelist first**: an unknown role/expert/team gets a 400 instead of being downgraded. */
     const kind = body.kind === 'team' ? 'team' : body.kind === 'role' ? 'role' : 'expert'
     const id = String(body.id ?? '').trim()
     if (kind === 'role') {
       const roles = roleIdsOf(store.snapshot().config)
-      if (!roles.includes(id)) throw new Error(`角色「${id}」不在 config.roles 里（可选：${roles.join(' / ')}）`)
+      if (!roles.includes(id)) throw new Error(`Role "${id}" is not in config.roles (available: ${roles.join(' / ')})`)
     } else {
       const target = resolveDispatchTarget(store.snapshot().config, id)
       if (target.error !== undefined) throw new Error(target.error)
@@ -269,16 +269,16 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
   if (method === 'POST' && route === '/experts/save') {
     const body = await host.readJsonBody(req)
     const incoming = body.expert ?? body
-    if (String(incoming.name ?? '').trim() === '') throw new Error('专家名称不能为空')
-    /* 传了不认识的 role 就 400 并列出可选值：以前 sanitizeExperts 静默清空，
-       200 + role:"" 让人以为配好了，实际这个人永远进不了任何角色位候选池（issue #150）。 */
+    if (String(incoming.name ?? '').trim() === '') throw new Error('Expert name cannot be empty')
+    /* An unknown role now gets a 400 listing the valid values: previously sanitizeExperts silently cleared it,
+       and 200 + role:"" made people think it was configured, when in fact this person would never enter any role slot's candidate pool (issue #150). */
     const roles = roleIdsOf(store.snapshot().config)
     const wantedRole = String(incoming.role ?? '').trim()
     if (wantedRole !== '' && !roles.includes(wantedRole)) {
-      throw new Error(`角色「${wantedRole}」不在 config.roles 里：可选 ${roles.join(' / ')}；要新增岗位先到「设置 → 角色位」把它加上`)
+      throw new Error(`Role "${wantedRole}" is not in config.roles: available ${roles.join(' / ')}; to add a new position, add it first under "Settings → Role slots"`)
     }
     await host.applyConfig(store, { experts: host.upsertById(store.snapshot().config.experts, incoming) })
-    // 把保存后的集合一起返回：脚本 / 前端不用再猜刚存的是哪一条。
+    // Return the saved collection as well: scripts / the frontend no longer have to guess which one was just saved.
     const saved = store.snapshot().config.experts
     const record = saved.find(entry => entry.id === cleanId(incoming.id ?? incoming.name, 'expert')) ?? saved[saved.length - 1]
     host.sendJson(res, 200, { ok: true, expert: record, experts: saved, state: host.publicState(store) })
@@ -296,7 +296,7 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
   if (method === 'POST' && route === '/teams/save') {
     const body = await host.readJsonBody(req)
     const incoming = body.team ?? body
-    if (String(incoming.name ?? '').trim() === '') throw new Error('专家团名称不能为空')
+    if (String(incoming.name ?? '').trim() === '') throw new Error('Team name cannot be empty')
     await host.applyConfig(store, { teams: host.upsertById(store.snapshot().config.teams, incoming) })
     host.sendJson(res, 200, { ok: true, teams: store.snapshot().config.teams, state: host.publicState(store) })
     return true
@@ -334,35 +334,35 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     const teamIds = new Set((config.teams ?? []).map(entry => entry.id))
     const columns = { ...config.columns }
     if (Array.isArray(body.members)) {
-      /* 候选池里的每一项都要真存在：以前非法项被 sanitizeColumns 静默丢掉，
-         调用方拿到 200 还以为配上了（issue #149 现象一）。 */
+      /* Every item in the candidate pool must really exist: previously invalid items were silently dropped by sanitizeColumns,
+         and callers got a 200 and assumed it was configured (issue #149 symptom 1). */
       const members = body.members.map((entry, index) => {
         const kind = entry?.kind === 'team' ? 'team' : entry?.kind === 'role' ? 'role' : 'expert'
         const id = String(entry?.id ?? '').trim()
-        if (kind === 'role' && !roles.includes(id)) throw new Error(`${index + 1} 项的角色「${id}」不在 config.roles 里（可选：${roles.join(' / ')}）`)
-        if (kind === 'team' && !teamIds.has(id)) throw new Error(`${index + 1} 项的专家团「${id}」不存在：先到「设置 → 专家团」建一个`)
-        if (kind === 'expert' && !expertIds.has(id)) throw new Error(`${index + 1} 项的专家「${id}」不存在：核对「设置 → 专家」里的 id`)
+        if (kind === 'role' && !roles.includes(id)) throw new Error(`Item ${index + 1}: role "${id}" is not in config.roles (available: ${roles.join(' / ')})`)
+        if (kind === 'team' && !teamIds.has(id)) throw new Error(`Item ${index + 1}: team "${id}" does not exist: create one first under "Settings → Teams"`)
+        if (kind === 'expert' && !expertIds.has(id)) throw new Error(`Item ${index + 1}: expert "${id}" does not exist: check the id under "Settings → Experts"`)
         return { kind, id }
       })
       columns[status] = members.length === 0
         ? { kind: 'none', id: '' }
         : { kind: 'pool', id: '', members, strategy: body.strategy }
     } else if (body.owner === null) {
-      // 重置成默认负责人：默认值也要按当前角色白名单算（删掉的角色位不能指回去）。
+      // Reset to the default owner: the default must also be computed against the current role whitelist (a deleted role slot must not be pointed back at).
       columns[status] = defaultColumns(roles)[status]
     } else {
-      /* 三条写路径必须同一种语义：`kind:'role'` 就是角色位，不许静默降级成「绑死某个专家」。
-         issue #149 现象一：面板/脚本按角色位配置，落库变成 kind:'expert'，域路由直接失效。 */
+      /* All three write paths must share the same semantics: `kind:'role'` means a role slot, and must never be silently downgraded to "bound to one expert".
+         Issue #149 symptom 1: the panel/scripts configured a role slot, but it was stored as kind:'expert', and domain routing stopped working. */
       const kind = body.kind === 'team' ? 'team' : body.kind === 'none' ? 'none' : body.kind === 'role' ? 'role' : 'expert'
       const id = String(body.id ?? '').trim()
-      if (kind === 'role' && !roles.includes(id)) throw new Error(`角色「${id}」不在 config.roles 里（可选：${roles.join(' / ')}）：先到「设置 → 角色位」加上，或换一个角色`)
-      if (kind === 'team' && !teamIds.has(id)) throw new Error(`专家团「${id}」不存在：先到「设置 → 专家团」建一个`)
-      if (kind === 'expert' && !expertIds.has(id)) throw new Error(`专家「${id}」不存在：核对「设置 → 专家」里的 id`)
+      if (kind === 'role' && !roles.includes(id)) throw new Error(`Role "${id}" is not in config.roles (available: ${roles.join(' / ')}): add it first under "Settings → Role slots", or pick another role`)
+      if (kind === 'team' && !teamIds.has(id)) throw new Error(`Team "${id}" does not exist: create one first under "Settings → Teams"`)
+      if (kind === 'expert' && !expertIds.has(id)) throw new Error(`Expert "${id}" does not exist: check the id under "Settings → Experts"`)
       columns[status] = { kind, id, ...(columns[status]?.wip !== undefined ? { wip: columns[status].wip } : {}) }
     }
     const next = sanitizeColumns(columns, config.experts, config.teams, roles)
-    /* 改列负责人是一台起动机：列 owner 一旦能解析，下一轮 tick 就把存量卡派出去。
-       先把「会让哪些卡被带走」算出来（issue #149 现象二）——dryRun 只看不写，真落库也带回 affected。 */
+    /* Changing a column owner is a starter motor: once the column owner resolves, the next tick dispatches the existing cards.
+       First work out "which cards would be taken away" (issue #149 symptom 2) -- dryRun only looks without writing, and a real save also returns affected. */
     const dispatcher = host.getDispatcher()
     const column = STATUSES.find(entry => entry.id === status)
     const affected = column === undefined ? undefined : dispatchPreview({
@@ -392,7 +392,7 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     host.sendJson(res, 200, {
       ok: true,
       status,
-      // 回读实际落库的那一列：调用方不用再猜「我刚配的到底是 role 还是 expert」。
+      // Read back the column as actually stored: callers no longer have to guess "did I just configure a role or an expert".
       column: store.snapshot().config.columns[status],
       affected,
       warning: previewWarning(affected),
@@ -406,29 +406,29 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     const id = String(body.id ?? '')
     await store.mutate(state => {
       state.tasks = state.tasks.filter(t => t.id !== id)
-      /* 删掉的卡可能还有子卡/重复标记指向它：不清掉就是死链（模块体检会报「父卡不存在」）。 */
+      /* A deleted card may still be pointed at by child cards / duplicate markers: if not cleaned up it becomes a dead link (the module health check would report "parent card does not exist"). */
       for (const touched of clearDeletedReferences(state.tasks, id)) {
         touched.task.updatedAt = Date.now()
         touched.task.history = [...(touched.task.history ?? []), {
-          at: Date.now(), by: '系统', status: touched.task.status,
-          note: `引用的卡 ${id} 已被删除，已清掉 ${touched.field === 'parent' ? '父卡' : '重复标记'}`,
+          at: Date.now(), by: 'System', status: touched.task.status,
+          note: `Referenced card ${id} was deleted; cleared the ${touched.field === 'parent' ? 'parent card' : 'duplicate marker'}`,
         }]
       }
     })
-    // 卡没了，替它跑着的会话也要收摊，否则槽位一直被占着。
-    host.getDispatcher()?.abortTask?.(id, undefined, '人')
+    // The card is gone, so the session running for it must also be wrapped up, otherwise the slot stays occupied.
+    host.getDispatcher()?.abortTask?.(id, undefined, 'User')
     host.sendJson(res, 200, { ok: true, state: host.publicState(store) })
     return true
   }
   if (method === 'POST' && route === '/cases/run') {
-    // 跨卡回归：勾中的用例按卡分组，一张卡一轮（执行器本来就是按卡跑的），再汇总。
+    // Cross-card regression: the ticked cases are grouped by card, one round per card (the executor has always run per card), then summarised.
     const body = await host.readJsonBody(req)
     const allKeys = (Array.isArray(body.keys) ? body.keys : []).map(String).filter(key => key.length > 0)
-    if (allKeys.length === 0) throw new Error('先勾几条用例再跑')
+    if (allKeys.length === 0) throw new Error('Tick some test cases before running')
     const maxRun = store.snapshot().config.limits?.runKeys ?? 60
-    if (allKeys.length > maxRun) throw new Error(`一次最多跑 ${maxRun} 条（这次勾了 ${allKeys.length} 条）：分两次跑，或者把它存成套件`)
+    if (allKeys.length > maxRun) throw new Error(`At most ${maxRun} cases can be run at once (${allKeys.length} ticked this time): run them in two batches, or save them as a suite`)
     const keys = allKeys
-    const out = await runCaseKeys(store, keys, { env: body.env, by: String(body.by ?? '回归') })
+    const out = await runCaseKeys(store, keys, { env: body.env, by: String(body.by ?? 'Regression') })
     host.sendJson(res, 200, { ok: true, ...out, state: host.publicState(store) })
     return true
   }
@@ -446,12 +446,12 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     const body = await host.readJsonBody(req)
     const list = await loadSuites(store)
     const rawSuite = body.suite ?? body
-    if (String(rawSuite?.name ?? '').trim() === '') throw new Error('套件名称不能为空')
-    const incoming = sanitizeSuite({ ...rawSuite, at: Date.now(), by: String(body.by ?? '人').slice(0, 40) })
+    if (String(rawSuite?.name ?? '').trim() === '') throw new Error('Suite name cannot be empty')
+    const incoming = sanitizeSuite({ ...rawSuite, at: Date.now(), by: String(body.by ?? 'User').slice(0, 40) })
     const index = list.findIndex(item => item.id === incoming.id)
-    /* 「设为默认」要真的换过去：同一时刻只允许一个默认套件，
-       所以新设的默认必须把其它套件的 isDefault 清掉。以前只写自己这一条，
-       而 saveSuites 保留的是**数组里第一个**默认 —— 目标排在旧默认后面时就永远设不上。 */
+    /* "Set as default" must really switch: only one default suite is allowed at a time,
+       so a newly set default must clear isDefault on the other suites. It used to write only its own entry,
+       while saveSuites keeps the **first default in the array** -- so a target placed after the old default could never be set. */
     if (incoming.isDefault === true) {
       for (const item of list) if (item.id !== incoming.id) item.isDefault = false
     }
@@ -475,18 +475,18 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     const body = await host.readJsonBody(req)
     const suites = await loadSuites(store)
     const suite = suites.find(item => item.id === String(body.id ?? ''))
-    if (suite === undefined) throw new Error('套件不存在')
+    if (suite === undefined) throw new Error('Suite does not exist')
     const allKeys = resolveSuiteKeys(suite, collectCases(store.snapshot()))
-    if (allKeys.length === 0) throw new Error(`套件「${suite.name}」里没有可跑的用例`)
+    if (allKeys.length === 0) throw new Error(`Suite "${suite.name}" has no runnable test cases`)
     const keys = allKeys.slice(0, 60)
-    const out = await runCaseKeys(store, keys, { env: body.env, by: `套件：${suite.name}`.slice(0, 40) })
-    // 套件超过上限不报错（夜间要能跑完），但把截断这件事说出来，别让人以为全跑了。
+    const out = await runCaseKeys(store, keys, { env: body.env, by: `Suite: ${suite.name}`.slice(0, 40) })
+    // A suite over the limit does not error (it must be able to finish overnight), but the truncation is reported so nobody assumes everything ran.
     if (allKeys.length > keys.length) out.truncated = { ran: keys.length, total: allKeys.length }
     host.sendJson(res, 200, { ok: true, ...out, suite: { id: suite.id, name: suite.name }, state: host.publicState(store) })
     return true
   }
   if (method === 'POST' && route === '/team/memory') {
-    // 团级记忆是 side 键，单独取；纯读。
+    // Team-level memory is a side key, fetched separately; pure read.
     host.sendJson(res, 200, { ok: true, memory: await loadTeamMemory(store) })
     return true
   }
@@ -497,7 +497,7 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     return true
   }
   if (method === 'POST' && route === '/cases') {
-    // 跨卡用例总览：从台账现算，不落第二份数据。纯读。
+    // Cross-card test case overview: computed from the ledger on demand, no second copy of the data is stored. Pure read.
     const regressions = await store.readSide('regressions').catch(() => null)
     const cases = collectCases(store.snapshot())
     const suites = await loadSuites(store)
@@ -511,16 +511,16 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     return true
   }
   if (method === 'POST' && route === '/task/parts') {
-    // 用例与清单正文不随 /state 下发，抽屉打开时按卡取一次；纯读。
+    // Test cases and checklist bodies are not sent down with /state; fetched once per card when the drawer opens; pure read.
     const body = await host.readJsonBody(req)
     const id = String(body.id ?? '')
     const task = store.snapshot().tasks.find(t => t.id === id)
     if (task === undefined) throw new Error(`no task ${id}`)
-    /* 用例正文、清单、执行批次、测试计划一起给：抽屉里的「测试」页要一次画完
-       （三层进度 + 每层哪几条 + 最近几次执行的结果），分开取会闪。
-       tierEffective 是「显式 tier 或按断言推断」的结果，界面按它分组，不用自己再推一遍。 */
-    /* 需求文档改版后，之前通过过的用例要复跑：按「文档更新时间 vs 用例最后一次执行」标 stale，
-       只标不改（不改结果、不重置状态），测试看到就能重跑。 */
+    /* Case bodies, checklist, run batches and test plan are returned together: the drawer's "Test" tab has to draw everything in one go
+       (three-tier progress + which cases per tier + results of the latest runs); fetching separately would flicker.
+       tierEffective is the result of "explicit tier or inferred from assertions"; the UI groups by it so it does not have to infer again. */
+    /* After the requirement document is revised, previously passing cases must be re-run: mark stale by "doc update time vs the case's last run",
+       mark only, change nothing (results and status stay), so QA can re-run when they see it. */
     const requirement = (store.snapshot().requirements ?? []).find(item => item.id === task.requirementId)
     const docUpdatedAt = requirementDocUpdatedAt(requirement)
     const decoratedCases = (task.cases ?? []).map(item => ({
@@ -532,13 +532,13 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
       ok: true,
       docUpdatedAt,
       staleCount: decoratedCases.filter(item => item.stale === true).length,
-      /* /state 只带最近 12 条历史，抽屉点「查看全部」时从这里取全文。 */
+      /* /state only carries the latest 12 history entries; when the drawer clicks "View all", the full text is fetched from here. */
       history: task.history ?? [],
       historyTotal: (task.history ?? []).length,
       cases: decoratedCases,
       checklist: task.checklist ?? [],
-      /* 执行批次只给摘要（最近 5 次）：抽屉只显示「什么时候、过了几条」，
-         每条 run 的逐条 results 最多 60 条，全下发会让这个接口白白翻几倍。 */
+      /* Run batches only give a summary (latest 5): the drawer only shows "when, how many passed",
+         and each run's per-case results can hold up to 60 entries; sending them all would make this endpoint several times heavier for nothing. */
       testRuns: (task.testRuns ?? []).slice(-5).map(run => ({
         id: run.id, at: run.at, by: run.by, env: run.env, total: run.total, passed: run.passed, failed: run.failed,
       })),
@@ -548,7 +548,7 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     return true
   }
   if (method === 'POST' && route === '/task/comments') {
-    // 评论正文不随 /state 下发，抽屉打开时按卡取一次；纯读，不改台账。
+    // Comment bodies are not sent down with /state; fetched once per card when the drawer opens; pure read, the ledger is not changed.
     const body = await host.readJsonBody(req)
     const id = String(body.id ?? '')
     const task = store.snapshot().tasks.find(t => t.id === id)
@@ -560,12 +560,12 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     const body = await host.readJsonBody(req)
     const id = String(body.id ?? '')
     const action = String(body.action ?? 'add')
-    // 只读取正文，不动台账：轮询已经把 content 清空，抽屉展开某条交付物时才来这里取。
+    // Read the body only, leave the ledger alone: polling has already emptied content, and this is fetched only when the drawer expands a deliverable.
     if (action === 'get') {
       const task = store.snapshot().tasks.find(t => t.id === id)
       if (task === undefined) throw new Error(`no task ${id}`)
       const artifact = (task.artifacts ?? []).find(item => item.id === String(body.artifactId ?? ''))
-      if (artifact === undefined) throw new Error('找不到这条交付物')
+      if (artifact === undefined) throw new Error('Deliverable not found')
       host.sendJson(res, 200, { ok: true, artifact })
       return true
     }
@@ -573,22 +573,22 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
       const task = state.tasks.find(t => t.id === id)
       if (task === undefined) throw new Error(`no task ${id}`)
       if (action === 'add') {
-        /* body.artifact 没给时别把整个请求体当交付物：请求体顶层的 id 是**卡 id**，
-         直接透传会把交付物 id 写成卡 id（issue #112）。只取交付物自己的字段。 */
+        /* When body.artifact is not given, do not treat the whole request body as the deliverable: the top-level id in the request body is the **card id**,
+           passing it through would write the card id in as the deliverable id (issue #112). Take only the deliverable's own fields. */
       const created = sanitizeArtifact(artifactInputFromBody(body), task.artifacts.length)
-        if (created === undefined) throw new Error('交付物至少要有标题')
+        if (created === undefined) throw new Error('A deliverable needs at least a title')
         created.by = String(body.by ?? created.by ?? '')
         created.at = Date.now()
         const maxArtifacts = store.snapshot().config.limits?.artifactsPerTask ?? 40
-        if (task.artifacts.length >= maxArtifacts) throw new Error(`一张卡最多 ${maxArtifacts} 个交付物：先删掉过期的再加`)
+        if (task.artifacts.length >= maxArtifacts) throw new Error(`A card can have at most ${maxArtifacts} deliverables: delete outdated ones before adding more`)
         task.artifacts = [...task.artifacts, created]
       } else if (action === 'remove') {
         const wantedArtifact = String(body.artifactId ?? '')
-        if (!(task.artifacts ?? []).some(item => item.id === wantedArtifact)) throw new Error(`找不到交付物「${wantedArtifact}」`)
+        if (!(task.artifacts ?? []).some(item => item.id === wantedArtifact)) throw new Error(`Deliverable "${wantedArtifact}" not found`)
         task.artifacts = task.artifacts.filter(item => item.id !== wantedArtifact)
       } else if (action === 'update') {
-        /* 顶层字段也认：以前把 content 放在顶层 → 200 但正文没变，什么都不说（issue #9 第 1 条）。
-           找不到目标交付物也直接报错，不再静默返回 ok。 */
+        /* Top-level fields are accepted too: previously content placed at top level → 200 but the body did not change, with no message (issue #9 item 1).
+           A missing target deliverable also errors out directly now, instead of silently returning ok. */
         const patch = { ...(body.patch ?? body.artifact ?? {}) }
         for (const key of ['title', 'content', 'kind', 'ref', 'status', 'stage']) {
           if (body[key] !== undefined && patch[key] === undefined) patch[key] = body[key]
@@ -601,7 +601,7 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
           merged.id = item.id
           return merged
         })
-        if (hit !== true) throw new Error(`找不到交付物「${String(body.artifactId ?? '')}」：先用 action=get 或 studio_task_get 看清 id`)
+        if (hit !== true) throw new Error(`Deliverable "${String(body.artifactId ?? '')}" not found: use action=get or studio_task_get to check the id first`)
       } else {
         throw new Error(`unknown action ${action}`)
       }
@@ -609,8 +609,8 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
       return task
     })
     let task = snapshot.tasks.find(entry => entry.id === id)
-    /* 补了正文就顺手重同步一次：以前改正文不会更新云盘里那份（还是「还没有正文」），
-       人得自己再点一次同步，忘了就永远是空的（2026-12-01 真机 4 份空文档）。 */
+    /* When a body is added, re-sync once right away: previously editing the body did not update the copy in Drive (it stayed "no body yet"),
+       so people had to click sync again themselves and it stayed empty if they forgot (2026-12-01 real device, 4 empty documents). */
     const incomingContent = body.patch?.content ?? body.artifact?.content ?? body.content
     const target = (task?.artifacts ?? []).find(item => item.id === String(body.artifactId ?? ''))
     if (action === 'update' && incomingContent !== undefined && String(incomingContent).trim() !== ''
@@ -618,18 +618,18 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
       try {
         await host.syncArtifact(store, id, target.id)
         task = store.snapshot().tasks.find(entry => entry.id === id)
-      } catch { /* 同步失败的原因已经写进 doc.error，改正文本身不该失败 */ }
+      } catch { /* The reason for a failed sync is already written into doc.error; editing the body itself should not fail */ }
     }
     host.sendJson(res, 200, { ok: true, task, state: host.publicState(store) })
     return true
   }
   if (method === 'POST' && route === '/task/artifact/image') {
-    // 截图预览：只读、只认白名单目录下的图片，读成 data URL 回去（不暴露静态文件系统）
+    // Screenshot preview: read-only, accepts only images under whitelisted directories, returned as a data URL (the static file system is not exposed)
     const body = await host.readJsonBody(req)
     const task = store.snapshot().tasks.find(t => t.id === String(body.id ?? ''))
     if (task === undefined) throw new Error('no task ' + String(body.id ?? ''))
     const artifact = (task.artifacts ?? []).find(item => item.id === String(body.artifactId ?? ''))
-    if (artifact === undefined) throw new Error('找不到这条交付物')
+    if (artifact === undefined) throw new Error('Deliverable not found')
     const out = await readArtifactImage(artifact.ref)
     host.sendJson(res, out.ok === true ? 200 : 400, out)
     return true
@@ -641,7 +641,7 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     const task = store.snapshot().tasks.find(entry => entry.id === id)
     if (task === undefined) throw new Error(`no task ${id}`)
     const targets = (task.artifacts ?? []).filter(item => artifactId === '' || item.id === artifactId)
-    if (targets.length === 0) throw new Error('这张卡还没有可归档的交付物')
+    if (targets.length === 0) throw new Error('This card has no deliverables to archive yet')
     const written = []
     const errors = []
     for (const artifact of targets) {
@@ -660,7 +660,7 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     rejectUnknownFields('/task/checklist', body)
     const id = String(body.id ?? '')
     const action = String(body.action ?? 'toggle')
-    const by = String(body.by ?? '人').slice(0, 40)
+    const by = String(body.by ?? 'User').slice(0, 40)
     const snapshot = await store.mutate(state => {
       const task = state.tasks.find(t => t.id === id)
       if (task === undefined) throw new Error(`no task ${id}`)
@@ -670,7 +670,7 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
           .filter(item => item.length > 0)
         for (const text of items) {
           task.checklist.push({ id: `c${task.checklist.length + 1}-${randomBytes(2).toString('hex')}`, text, done: false, by: '', at: 0, note: '' })
-          /* 卡和功能点各写各的会脱节：卡上补的清单项顺手回写到需求的功能点（重复不写）。 */
+          /* Writing card and feature point separately drifts apart: checklist items added on the card are written back to the requirement's feature point (duplicates are not written). */
           appendPointAcceptance(state, task, text)
         }
         task.checklist = task.checklist.slice(0, 30)
@@ -688,12 +688,12 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
       return task
     })
     const task = snapshot.tasks.find(entry => entry.id === id)
-    /* 勾/取消清单时写的备注里 @某人（例如「这条 @开发工程师 补一下」）也要能叫起人。
-       备注本身会挂在清单项上，所以只在真的 @ 了某人的时候才补评论。 */
+    /* An @someone in the note written when ticking / unticking a checklist item (e.g. "@Developer please complete this") must also summon that person.
+       The note itself hangs on the checklist item, so a comment is added only when someone was really @-mentioned. */
     const noteOut = action === 'toggle' && String(body.note ?? '').trim() !== ''
       ? await publishNoteMentions(
         { store, commentTask: host.commentTask, dispatcher: host.getDispatcher(), parseMentions },
-        { taskId: id, note: String(body.note ?? ''), by, commentMode: 'mentions', label: '清单备注' },
+        { taskId: id, note: String(body.note ?? ''), by, commentMode: 'mentions', label: 'Checklist note' },
       )
       : { mentions: [], dispatched: [], commented: false }
     host.sendJson(res, 200, { ok: true, task, ...noteOut, state: host.publicState(store) })
@@ -703,15 +703,15 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     const body = await host.readJsonBody(req)
     const id = String(body.id ?? '')
     const action = String(body.action ?? 'add')
-    const by = String(body.by ?? '人').slice(0, 40)
+    const by = String(body.by ?? 'User').slice(0, 40)
     const snapshot = await store.mutate(state => {
       const task = state.tasks.find(t => t.id === id)
       if (task === undefined) throw new Error(`no task ${id}`)
       const list = Array.isArray(task.cases) ? task.cases : []
       if (action === 'add') {
         const raw = Array.isArray(body.cases) ? body.cases : [body.case ?? body]
-        /* testing.allowShell 关着时，即使请求里带了 shell 定义也不落库 ——
-           否则「关了开关」只是不能跑，但用例还是建得出来，安全边界是假的。 */
+        /* When testing.allowShell is off, the shell definition is not persisted even if the request carries one --
+           otherwise "turning the switch off" only stops cases from running, they can still be created, and the security boundary is fake. */
         const allowShell = store.snapshot().config?.testing?.allowShell === true
         const added = sanitizeCases(raw.map(item => ({
           ...item,
@@ -720,19 +720,19 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
             : undefined),
           by,
           at: Date.now(),
-          // 开关关着就把 shell 定义丢掉（其它字段照常保存）
+          // Switch is off, so drop the shell definition (other fields are saved as usual)
           shell: allowShell ? item.shell : undefined,
         })))
-        // 一条都没加进去就别报成功：以前传错 payload（比如漏了 title）会静默返回 200，调用方以为建好了。
-        if (added.length === 0) throw new Error('没有用例被加进去：每条用例至少要有标题（title）')
+        // Do not report success when nothing was added: previously a wrong payload (e.g. a missing title) silently returned 200 and callers thought the cases were created.
+        if (added.length === 0) throw new Error('No test cases were added: each case needs at least a title (title)')
         for (const item of added) {
           if (list.length >= 60) break
           list.push({ ...item, id: `c${list.length + 1}-${randomBytes(2).toString('hex')}` })
         }
       } else if (action === 'remove') {
-        /* 找不到就报错（issue #164）：以前 filter 对不存在的 id 是恒等操作，返回 200 但什么都没写。 */
+        /* Error when not found (issue #164): previously filter on a non-existent id was a no-op, returning 200 while nothing was written. */
         if (list.some(item => item.id === String(body.caseId ?? '')) === false) {
-          throw new Error(`no case ${String(body.caseId ?? '')} on task ${task.id}${list.length === 0 && String(task.parent ?? '') !== '' ? `；这张卡自己没有用例，来源用例可能挂在父卡 ${task.parent} 上` : ''}`)
+          throw new Error(`no case ${String(body.caseId ?? '')} on task ${task.id}${list.length === 0 && String(task.parent ?? '') !== '' ? `; this card has no cases of its own, the source case may be attached to parent card ${task.parent}` : ''}`)
         }
         task.cases = list.filter(item => item.id !== String(body.caseId ?? ''))
         task.updatedAt = Date.now()
@@ -740,10 +740,10 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
       } else {
         const caseId = String(body.caseId ?? '')
         if (list.some(item => item.id === caseId) === false) {
-          throw new Error(`no case ${caseId} on task ${task.id}${list.length === 0 && String(task.parent ?? '') !== '' ? `；这张卡自己没有用例，来源用例可能挂在父卡 ${task.parent} 上` : ''}`)
+          throw new Error(`no case ${caseId} on task ${task.id}${list.length === 0 && String(task.parent ?? '') !== '' ? `; this card has no cases of its own, the source case may be attached to parent card ${task.parent}` : ''}`)
         }
         if (body.result !== undefined && CASE_RESULTS.includes(String(body.result)) === false) {
-          throw new Error(`result 只认 ${CASE_RESULTS.join(' / ')}，收到「${String(body.result)}」（issue #164）`)
+          throw new Error(`result accepts only ${CASE_RESULTS.join(' / ')}, received "${String(body.result)}" (issue #164)`)
         }
         task.cases = list.map(item => {
           if (item.id !== caseId) return item
@@ -753,26 +753,26 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
           if (body.expected !== undefined) merged.expected = String(body.expected).trim().slice(0, 300)
           if (body.note !== undefined) merged.note = String(body.note).trim().slice(0, 400)
           if (body.http !== undefined) merged.http = sanitizeCaseHttp(body.http)
-          /* 另外三种执行方式也要能改：以前只认 http，写错命令/SQL/地址只能删了重建，
-             历史与 lastRun 一起丢。开关没开时不许改定义，避免「跑不了还改得挺欢」。 */
+          /* The other three execution kinds must be editable too: previously only http was accepted, so a wrong command/SQL/URL could only be fixed by deleting and recreating the case,
+             losing history and lastRun together. When the switch is off the definition cannot be changed, to avoid "can't run it but still happily editing it". */
           if (body.shell !== undefined) {
-            if (body.shell !== null && store.snapshot().config?.testing?.allowShell !== true) throw new Error('shell 用例开关没开（testing.allowShell）：先在 设置 → 测试执行 打开「允许 shell 用例」')
-            if (body.shell !== null && sanitizeCaseShell(body.shell) === null) throw new Error('shell 用例至少要有 command')
+            if (body.shell !== null && store.snapshot().config?.testing?.allowShell !== true) throw new Error('The shell case switch is off (testing.allowShell): turn on "Allow shell cases" under Settings → Test execution first')
+            if (body.shell !== null && sanitizeCaseShell(body.shell) === null) throw new Error('A shell case needs at least a command')
             merged.shell = sanitizeCaseShell(body.shell)
           }
           if (body.db !== undefined) {
-            if (body.db !== null && store.snapshot().config?.testing?.allowDb !== true) throw new Error('数据库用例开关没开（testing.allowDb）：先在 设置 → 测试执行 打开「允许数据库用例」')
-            if (body.db !== null && sanitizeDbCase(body.db) === null) throw new Error('数据库用例至少要有 file 与 sql')
+            if (body.db !== null && store.snapshot().config?.testing?.allowDb !== true) throw new Error('The database case switch is off (testing.allowDb): turn on "Allow database cases" under Settings → Test execution first')
+            if (body.db !== null && sanitizeDbCase(body.db) === null) throw new Error('A database case needs at least file and sql')
             merged.db = sanitizeDbCase(body.db)
           }
           if (body.browser !== undefined) {
-            if (body.browser !== null && store.snapshot().config?.testing?.allowBrowser !== true) throw new Error('浏览器用例开关没开（testing.allowBrowser）：先在 设置 → 测试执行 打开「允许浏览器用例」')
-            if (body.browser !== null && sanitizeCaseBrowser(body.browser) === null) throw new Error('浏览器用例至少要有 url')
+            if (body.browser !== null && store.snapshot().config?.testing?.allowBrowser !== true) throw new Error('The browser case switch is off (testing.allowBrowser): turn on "Allow browser cases" under Settings → Test execution first')
+            if (body.browser !== null && sanitizeCaseBrowser(body.browser) === null) throw new Error('A browser case needs at least a url')
             merged.browser = sanitizeCaseBrowser(body.browser)
           }
           if (body.pointId !== undefined) merged.pointId = String(body.pointId).trim().slice(0, 24)
-          /* 工具侧一直能改 acceptanceId（studio_task_case 的 update 分支），路由漏了这一段：
-             面板与脚本想给用例补「验的是哪条验收条件」只能删了重建。 */
+          /* The tool side has always been able to change acceptanceId (the update branch of studio_task_case), and the route was missing this part:
+             panel and scripts that wanted to fill in "which acceptance criterion this case verifies" had to delete and recreate the case. */
           if (body.acceptanceId !== undefined) merged.acceptanceId = String(body.acceptanceId).trim().slice(0, 24)
           if (body.tier !== undefined) merged.tier = sanitizeTier(body.tier)
           if (body.flaky !== undefined) merged.flaky = body.flaky === true
@@ -793,13 +793,13 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
         return task
       }
       const maxCases = store.snapshot().config.limits?.casesPerTask ?? 60
-      if (list.length > maxCases) throw new Error(`一张卡最多 ${maxCases} 条用例（这次是 ${list.length} 条）：先删掉不用的再加，别让它被静默截断`)
+      if (list.length > maxCases) throw new Error(`A card can have at most ${maxCases} test cases (this would be ${list.length}): delete unused ones first, rather than letting it be silently truncated`)
       task.cases = list
       task.updatedAt = Date.now()
       return task
     })
     const task = snapshot.tasks.find(entry => entry.id === id)
-    // 用例判失败就自动开缺陷：Bug 不再是人工另建的一种「任务类型」。
+    // A failed case automatically opens a bug: a Bug is no longer a "task type" created manually.
     let autoBug = null
     let autoBugError = ''
     let autoBugSkipped = ''
@@ -827,11 +827,11 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     return true
   }
   if (method === 'POST' && route === '/task/test-plan') {
-    /* 测试计划：单元 / 集成 / 端到端里哪一层不适用（带理由）。
-       不传 tiers 只读回进度；声明不合法整条拒绝（和工具层同一份 applyTierDeclarations）。 */
+    /* Test plan: which of unit / integration / end-to-end does not apply (with a reason).
+       Without tiers it just reads back progress; an invalid declaration rejects the whole request (same applyTierDeclarations as the tool layer). */
     const body = await host.readJsonBody(req)
     const id = String(body.id ?? '')
-    const by = String(body.by ?? '测试').slice(0, 40)
+    const by = String(body.by ?? 'QA').slice(0, 40)
     const tiers = Array.isArray(body.tiers) ? body.tiers : []
     const before = store.snapshot().tasks.find(item => item.id === id)
     if (before === undefined) throw new Error(`no task ${id}`)
@@ -873,7 +873,7 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
       origin: originOf(req),
       caseIds: Array.isArray(caseIds) ? caseIds : undefined,
       env: body.env,
-      by: String(body.by ?? '测试').slice(0, 40),
+      by: String(body.by ?? 'QA').slice(0, 40),
     })
     host.sendJson(res, 200, { ok: true, run: result.run, env: result.env, bugs: result.bugs, state: result.state })
     return true
@@ -883,17 +883,17 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     const options = {
       taskIds: Array.isArray(body.taskIds) ? body.taskIds : undefined,
       env: body.env,
-      by: String(body.by ?? '测试').slice(0, 40),
+      by: String(body.by ?? 'QA').slice(0, 40),
       concurrency: body.concurrency,
     }
-    /* 整批回归可能跑几分钟（一条用例最长 600s）：同步等会被反代 60s 断连，
-       面板报错而用例还在跑。默认「提交即返回 202」，结果写回各自的卡，靠 /state 轮询看；
-       脚本要同步结果就传 wait:true（与 /task/quality 同一套口径）。 */
+    /* A full regression can take minutes (one case up to 600s): waiting synchronously gets disconnected by the reverse proxy at 60s,
+       the panel reports an error while the cases keep running. By default it "returns 202 on submit", results are written back to each card and seen by polling /state;
+       scripts that need synchronous results pass wait:true (same convention as /task/quality). */
     if (body.wait !== true) {
-      host.sendJson(res, 202, { ok: true, queued: true, note: '已提交后台执行：跑完结果写回各张卡（刷新可见）' })
+      host.sendJson(res, 202, { ok: true, queued: true, note: 'Submitted for background execution: results are written back to each card when done (visible after refresh)' })
       void runSuite(store, options).catch(error => {
-        /* recordAudit 由 index.js 注入；问号只为兼容不注它的老测试桩，线上不该缺。 */
-        host.recordAudit?.(store, { by: options.by, route: '/tests/run', level: 'write', status: 500, ok: false, summary: `整批回归没跑成：${String(error?.message ?? error).slice(0, 120)}` })
+        /* recordAudit is injected by index.js; the optional chaining only supports old test stubs that do not inject it -- it should never be missing in production. */
+        host.recordAudit?.(store, { by: options.by, route: '/tests/run', level: 'write', status: 500, ok: false, summary: `Full regression failed to run: ${String(error?.message ?? error).slice(0, 120)}` })
       })
       return true
     }

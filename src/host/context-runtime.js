@@ -25,8 +25,8 @@ export async function compactTight(deps, agent, info, { force = false } = {}) {
   /* 以前这里是静默 return：面板上只会看到「点了没反应」（issue #243 第 ② 条）。
      现在返回一条结构化失败，调用方（/agents/compact、面板）能说出「这台机器没有压缩后端」。 */
   if (compaction === null || compaction === undefined) {
-    const failure = { ok: false, code: 'no_backend', error: '这台机器没有上下文压缩实现（ctx.get("compaction") 为空）', hint: '装 @deepseek-ai/dsh-compaction-basic，或用带压缩的 dsh 版本（manual §8.2a）' }
-    deps.note?.(`上下文压缩不可用：${failure.error}`)
+    const failure = { ok: false, code: 'no_backend', error: 'This machine has no context compaction implementation (ctx.get("compaction") is empty)', hint: 'Install @deepseek-ai/dsh-compaction-basic, or use a dsh version that ships with compaction (manual §8.2a)' }
+    deps.note?.(`Context compaction unavailable: ${failure.error}`)
     return failure
   }
   const meter = deps.ctx?.get?.('tokenMeter')
@@ -35,7 +35,7 @@ export async function compactTight(deps, agent, info, { force = false } = {}) {
     const pressure = meter?.contextPressure?.(session)
     ratio = contextRatio(pressure?.pressureTokens, pressure?.contextWindow)
   } catch { /* 量不到就不猜 */ }
-  if (ratio === null) deps.note?.(`上下文自愈：量不到 ${session.id} 的压力（宿主没有 tokenMeter？），跳过`)
+  if (ratio === null) deps.note?.(`Context self-heal: cannot measure the pressure of ${session.id} (does the host have no tokenMeter?); skipping`)
   const trigger = force === true ? 'manual' : compactionTriggerFor(ratio)
   if (trigger === null) return null
   /* 真机教训（2026-11-30）：`compactIfNeeded`（自动压缩）**必须在 turn 内**调用，我们在外面调只会拿到
@@ -49,7 +49,7 @@ export async function compactTight(deps, agent, info, { force = false } = {}) {
   } catch (error) {
     /* 失败原因要能回给调用方：以前 catch 把真实原因吞进 note，接口只回 compacted:false（issue #243 第 ③ 条）。 */
     const failure = { ok: false, ...compactErrorInfo(error), trigger }
-    deps.note?.(`上下文压缩失败（${trigger}）：${failure.error}`)
+    deps.note?.(`Context compaction failed (${trigger}): ${failure.error}`)
     /* 超窗 = 这个会话压不动了（摘要请求本身比窗口长）：给这张卡换代，下一轮用新会话接着做。
        记忆在卡上（handoff + 交付物 + 最近评论），所以换代不丢结论（issue #243 ①）。 */
     if (failure.code === 'compact_over_window' && info?.taskId !== undefined && deps.store !== undefined) {
@@ -59,10 +59,10 @@ export async function compactTight(deps, agent, info, { force = false } = {}) {
   }
   const summary = compactionSummary(result)
   if (summary === '') return null
-  deps.note?.(`会话 ${session.id} 上下文 ${contextLine(ratio, trigger)}：${summary}`)
+  deps.note?.(`Session ${session.id} context ${contextLine(ratio, trigger)}: ${summary}`)
   if (info?.taskId !== undefined && typeof deps.appendHistory === 'function') {
     await deps
-      .appendHistory(info.taskId, `上下文 ${contextLine(ratio, trigger)}：${summary}（派单会话自动压缩）`)
+      .appendHistory(info.taskId, `Context ${contextLine(ratio, trigger)}: ${summary} (automatic compaction of the dispatch session)`)
       .catch(() => {})
   }
   return { ok: true, result }
@@ -92,7 +92,7 @@ export function dispatcherDeps(dispatcher) {
 export async function healContexts(deps) {
   const availability = compactionAvailability(deps.ctx)
   if (availability.present !== true) {
-    deps.note?.('这台机器没装上下文压缩实现（ctx.get("compaction") 为空）：长会话会顶满，见 manual §8.2a')
+    deps.note?.('This machine has no context compaction implementation installed (ctx.get("compaction") is empty): long sessions will fill up; see manual §8.2a')
     return 0
   }
   let healed = 0
@@ -108,7 +108,7 @@ export async function healContexts(deps) {
   }
 
   /* ② 没有活会话时（刚启动就是这样）：从在推进的卡里取会话 id，resume → 量 → 压 → 释放。
-     只碰「开发中 / 待评审 / 待测试 / 待验收 / 待开发」这几列，已完成的卡不动（没必要花那次模型调用）。 */
+     只碰"In Development / In Review / In Test / Awaiting Acceptance / Ready for Dev"这几列，已完成的卡不动（没必要花那次模型调用）。 */
   const OPEN = new Set(['dev', 'review', 'test', 'accept', 'dev_ready'])
   const tasks = deps.store?.snapshot?.().tasks ?? []
   const candidates = tasks
@@ -119,9 +119,9 @@ export async function healContexts(deps) {
     let handle
     try {
       handle = await deps.resumeSession(task.dispatch.sessionId)
-      deps.note?.(`上下文自愈：已 resume ${task.code || task.id} 的会话 ${task.dispatch.sessionId}`)
+      deps.note?.(`Context self-heal: resumed session ${task.dispatch.sessionId} of ${task.code || task.id}`)
     } catch (error) {
-      deps.note?.(`上下文自愈：resume ${task.code || task.id} 失败（${String(error?.message ?? error).slice(0, 80)}）`)
+      deps.note?.(`Context self-heal: resume of ${task.code || task.id} failed (${String(error?.message ?? error).slice(0, 80)})`)
       continue
     }
     try {
@@ -133,7 +133,7 @@ export async function healContexts(deps) {
     }
   }
 
-  if (healed > 0) deps.note?.(`启动自愈：压缩了 ${healed} 个快满的派单会话上下文`)
+  if (healed > 0) deps.note?.(`Startup self-heal: compacted the context of ${healed} nearly full dispatch session(s)`)
   return healed
 }
 
@@ -168,7 +168,7 @@ export async function compactManual(deps, agent) {
   try {
     return await compaction.compactNow({ session, options, runMaintenance: task => task(signal) }, signal)
   } catch (error) {
-    deps.note?.(`手动压缩失败：${String(error?.message ?? error).slice(0, 160)}`)
+    deps.note?.(`Manual compaction failed: ${String(error?.message ?? error).slice(0, 160)}`)
     throw error
   }
 }
@@ -183,14 +183,14 @@ export async function compactManual(deps, agent) {
 export async function compactStoredSession(deps, sessionId, { force = false } = {}) {
   const id = String(sessionId ?? '').trim()
   if (id === '') throw new Error('sessionId is required')
-  if (typeof deps.resumeSession !== 'function') throw new Error('宿主没有 agents.resume：这台机器上压不了历史会话')
+  if (typeof deps.resumeSession !== 'function') throw new Error('The host has no agents.resume: historical sessions cannot be compacted on this machine')
   let handle
   try {
     handle = await deps.resumeSession(id)
   } catch (error) {
     /* resume 失败最常见的就是「会话还开着」（active write handle）：翻译成人话再往上抛。 */
     const info = compactErrorInfo(error)
-    const wrapped = new Error(`resume ${id} 失败：${info.error}`)
+    const wrapped = new Error(`resume ${id} failed: ${info.error}`)
     wrapped.code = info.code
     wrapped.hint = info.hint
     throw wrapped

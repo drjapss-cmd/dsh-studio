@@ -2,9 +2,9 @@
 // 纯函数，拆卡门禁和界面提示共用。
 
 export const DISCOVERY_FIELDS = [
-  ['server', '有没有服务端？数据存在哪、刷新会不会丢'],
-  ['auth', '鉴权谁做：前端隐藏按钮，还是服务端拒绝'],
-  ['boundary', '交付边界：只交付界面，还是点开就能用'],
+  ['server', 'Is there a server side? Where is the data stored, and is it lost on refresh?'],
+  ['auth', 'Who enforces authorization: the frontend hiding buttons, or the server rejecting requests?'],
+  ['boundary', 'Delivery boundary: UI only, or fully working out of the box?'],
 ]
 
 export function sanitizeDiscovery(raw) {
@@ -16,8 +16,8 @@ export function sanitizeDiscovery(raw) {
   }
 }
 
-const BACKEND_HINT = /接口|api|数据库|数据表|建表|后端|服务端|鉴权|sqlite|postgres|持久化|存储/i
-const BACKEND_YES = /^(有|yes|是|需要|要)/i
+const BACKEND_HINT = /接口|api|endpoint|数据库|database|数据表|table|schema|建表|后端|backend|服务端|server|鉴权|auth|sqlite|postgres|持久化|persist|存储|storage/i
+const BACKEND_YES = /^(有|yes|是|需要|要|y\b|true|has|have|need|required)/i
 
 /**
  * 说了「有服务端」，功能点里却没有一条跟后端有关 —— 大概率又要只交付一半。
@@ -29,10 +29,10 @@ export function backendCoverageWarning(requirement) {
   const points = Array.isArray(requirement?.points) ? requirement.points : []
   const hit = points.some(point => BACKEND_HINT.test(String(point?.title ?? '') + ' ' + String(point?.description ?? '')))
   if (hit) return null
-  return '澄清里说有服务端，但功能点没有一条讲接口 / 数据表 / 鉴权：后端在哪一块交付？'
+  return 'The clarification says there is a server side, but no feature point mentions endpoints / tables / authorization: where is the backend delivered?'
 }
 
-const BACKEND_NO = /^(没有|无|不需要|不涉及|纯前端|不做)/i
+const BACKEND_NO = /^(没有|无|不需要|不涉及|纯前端|不做|no(?![a-z])|none|not |n\/a|frontend[- ]only|pure frontend|without|skip)/i
 
 /**
  * 反向体检：澄清里说「没有服务端」，功能点却要建表 / 写接口 / 加鉴权。
@@ -44,7 +44,7 @@ export function frontendOnlyWarning(requirement) {
   const points = Array.isArray(requirement?.points) ? requirement.points : []
   const hit = points.find(point => BACKEND_HINT.test(String(point?.title ?? '') + ' ' + String(point?.description ?? '')))
   if (hit === undefined) return null
-  return '澄清里说没有服务端，但功能点「' + String(hit.title ?? '').slice(0, 24) + '」要动接口 / 数据表：要么补上后端，要么把这条改成前端能做的范围'
+  return 'The clarification says there is no server side, but the feature point "' + String(hit.title ?? '').slice(0, 24) + '" touches endpoints / tables: either add the backend, or narrow this point to what the frontend can do'
 }
 
 /**
@@ -56,8 +56,8 @@ export function vaguePointsWarning(requirement) {
   if (points.length === 0) return null
   const vague = points.filter(point => !Array.isArray(point?.acceptance) || point.acceptance.length === 0)
   if (vague.length === 0) return null
-  const names = vague.slice(0, 3).map(point => String(point?.title ?? '').slice(0, 20)).join('、')
-  return '有 ' + vague.length + ' 个功能点没有验收标准（' + names + (vague.length > 3 ? ' 等' : '') + '）：写清楚怎么算做完，才能长成用例'
+  const names = vague.slice(0, 3).map(point => String(point?.title ?? '').slice(0, 20)).join(', ')
+  return vague.length + ' feature point(s) have no acceptance criteria (' + names + (vague.length > 3 ? ', …' : '') + '): state what counts as done so they can grow into test cases'
 }
 
 /** 还缺哪几项澄清；空了才允许拆卡。 */

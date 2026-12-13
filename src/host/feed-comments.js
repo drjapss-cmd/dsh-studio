@@ -25,7 +25,7 @@ export function createFeedComments({ store, postComment, updateTaskComment, cap 
     const author = String(expert?.name ?? snapshot.expertId ?? 'AI')
     const previous = seen.get(sessionId)
     const merged = previous === undefined ? snapshot.body : `${previous.body}\n\n---\n\n${snapshot.body}`
-    const body = merged.length > cap ? `…（前面省略）\n\n${merged.slice(-cap)}` : merged
+    const body = merged.length > cap ? `…(earlier content omitted)\n\n${merged.slice(-cap)}` : merged
     if (previous === undefined) {
       void postComment(store, snapshot.taskId, body, author, 'agent').then(result => {
         const created = (result?.task?.comments ?? []).slice(-1)[0]

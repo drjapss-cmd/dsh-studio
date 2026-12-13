@@ -27,12 +27,12 @@ async function callJson(doFetch, url, init, timeoutMs) {
     try { body = JSON.parse(text) } catch { body = undefined }
     if (!response.ok) {
       const message = body?.error?.message ?? body?.message ?? text.slice(0, 200) ?? ''
-      return { ok: false, status: response.status, error: `HTTP ${response.status}${message === '' ? '' : `：${String(message).slice(0, 200)}`}` }
+      return { ok: false, status: response.status, error: `HTTP ${response.status}${message === '' ? '' : `: ${String(message).slice(0, 200)}`}` }
     }
     return { ok: true, status: response.status, body }
   } catch (error) {
     const aborted = error?.name === 'AbortError'
-    return { ok: false, status: 0, error: aborted ? '请求超时' : String(error?.message ?? error).slice(0, 200) }
+    return { ok: false, status: 0, error: aborted ? 'Request timed out' : String(error?.message ?? error).slice(0, 200) }
   } finally {
     clearTimeout(timer)
   }
@@ -44,9 +44,9 @@ async function callJson(doFetch, url, init, timeoutMs) {
  */
 export async function uploadToWeknora({ sink, title, markdown, previousKnowledgeId = '', fetchImpl, timeoutMs = 30000 } = {}) {
   const ready = weknoraReady(sink)
-  if (!ready.ok) return { ok: false, error: `WeKnora 出口没配全：缺 ${ready.missing.join(' / ')}` }
+  if (!ready.ok) return { ok: false, error: `WeKnora sink is not fully configured: missing ${ready.missing.join(' / ')}` }
   const doFetch = typeof fetchImpl === 'function' ? fetchImpl : globalThis.fetch
-  if (typeof doFetch !== 'function') return { ok: false, error: '当前运行环境没有 fetch' }
+  if (typeof doFetch !== 'function') return { ok: false, error: 'No fetch is available in the current runtime' }
   const base = trim(sink.baseUrl, 300).replace(/\/+$/, '')
   const kb = trim(sink.knowledgeBaseId, 60)
   const headers = { 'Content-Type': 'application/json', 'X-API-Key': trim(sink.apiKey, 200) }
@@ -67,7 +67,7 @@ export async function uploadToWeknora({ sink, title, markdown, previousKnowledge
        两份并存时台账只能记一个，另一份永久孤儿 —— 而且每次重试再漏一份（BUG-001）。
        这里中止本轮，回 replaced=false，让调用方保住台账里的旧锚点，下一轮还能接着删它。 */
     if (replaced !== true) {
-      return { ok: false, replaced: false, error: `旧文档没删掉（${removed.error}），本轮未入库` }
+      return { ok: false, replaced: false, error: `The old document was not deleted (${removed.error}); nothing was ingested this round` }
     }
   }
 
@@ -76,9 +76,9 @@ export async function uploadToWeknora({ sink, title, markdown, previousKnowledge
     headers,
     body: JSON.stringify({ title: trim(title, 200), content: String(markdown ?? ''), knowledge_type: 'manual' }),
   }, timeoutMs)
-  if (created.ok !== true) return { ok: false, replaced, error: `建文档失败（${created.error}）` }
+  if (created.ok !== true) return { ok: false, replaced, error: `Failed to create the document (${created.error})` }
   const knowledgeId = trim(created.body?.data?.id ?? created.body?.id, 80)
-  if (knowledgeId === '') return { ok: false, replaced, error: '建文档成功但没拿到 knowledge id' }
+  if (knowledgeId === '') return { ok: false, replaced, error: 'Document created but no knowledge id returned' }
 
   // manual 文档落库是 draft，不 reparse 就不会分块，检索永远查不到。
   const reparsed = await callJson(doFetch, `${base}/knowledge/${encodeURIComponent(knowledgeId)}/reparse`, {
@@ -91,7 +91,7 @@ export async function uploadToWeknora({ sink, title, markdown, previousKnowledge
     knowledgeId,
     replaced,
     url: `${base}/knowledge/${knowledgeId}`,
-    warning: reparsed.ok === true ? '' : `已入库但触发解析失败（${reparsed.error}），需要人工 reparse`,
+    warning: reparsed.ok === true ? '' : `Ingested but triggering parsing failed (${reparsed.error}); reparse manually`,
   }
 }
 
@@ -109,9 +109,9 @@ export async function uploadToWeknora({ sink, title, markdown, previousKnowledge
  */
 export async function probeWeknora({ sink, fetchImpl, timeoutMs = 8000 } = {}) {
   const ready = weknoraReady(sink)
-  if (!ready.ok) return { ok: false, knowledgeBaseFound: false, error: `WeKnora 出口没配全：缺 ${ready.missing.join(' / ')}` }
+  if (!ready.ok) return { ok: false, knowledgeBaseFound: false, error: `WeKnora sink is not fully configured: missing ${ready.missing.join(' / ')}` }
   const doFetch = typeof fetchImpl === 'function' ? fetchImpl : globalThis.fetch
-  if (typeof doFetch !== 'function') return { ok: false, knowledgeBaseFound: false, error: '当前运行环境没有 fetch' }
+  if (typeof doFetch !== 'function') return { ok: false, knowledgeBaseFound: false, error: 'No fetch is available in the current runtime' }
   const base = trim(sink.baseUrl, 300).replace(/\/+$/, '')
   const kb = trim(sink.knowledgeBaseId, 60)
   const headers = { 'X-API-Key': trim(sink.apiKey, 200) }
@@ -119,7 +119,7 @@ export async function probeWeknora({ sink, fetchImpl, timeoutMs = 8000 } = {}) {
   if (tenantId !== '') headers['X-Tenant-ID'] = tenantId
   const listed = await callJson(doFetch, `${base}/knowledge-bases`, { method: 'GET', headers }, timeoutMs)
   if (listed.ok !== true) {
-    const hint = listed.status === 401 || listed.status === 403 ? 'API Key 不对或没有列出知识库的权限' : listed.error
+    const hint = listed.status === 401 || listed.status === 403 ? 'The API key is wrong or lacks permission to list knowledge bases' : listed.error
     return { ok: false, knowledgeBaseFound: false, status: listed.status, error: hint }
   }
   const items = Array.isArray(listed.body?.data) ? listed.body.data
@@ -132,6 +132,6 @@ export async function probeWeknora({ sink, fetchImpl, timeoutMs = 8000 } = {}) {
     knowledgeBaseFound: found,
     status: listed.status,
     count: items.length,
-    error: found ? '' : `地址与 Key 都能用，但这个 Key 看不见知识库 ${kb}（共 ${items.length} 个）`,
+    error: found ? '' : `The URL and key both work, but this key cannot see knowledge base ${kb} (${items.length} visible in total)`,
   }
 }

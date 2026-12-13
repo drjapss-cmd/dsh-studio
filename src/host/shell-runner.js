@@ -7,7 +7,7 @@ export async function runShellCase(item, config) {
   const started = Date.now()
   const shell = item.shell
   if (config?.testing?.allowShell !== true) {
-    return { ok: false, status: 0, ms: 0, error: '这台机器没开 shell 用例：设置 → 测试执行 里打开「允许 shell 用例」', preview: '' }
+    return { ok: false, status: 0, ms: 0, error: 'Shell cases are not enabled on this machine: turn on "Allow shell cases" in Settings → Test execution', preview: '' }
   }
   const cwd = shell.cwd !== '' ? shell.cwd : String(config?.testing?.shellCwd ?? '')
   const timeout = shell.timeoutMs > 0 ? shell.timeoutMs : 30000
@@ -32,15 +32,15 @@ export async function runShellCase(item, config) {
   }
   const combined = stdout + stderr
   const problems = []
-  if (timedOut) problems.push('超时：超过 ' + timeout + 'ms 被杀掉（调大 shell.timeoutMs，最大 120000）')
-  else if (code !== shell.expectExit) problems.push('退出码 ' + code + '（期望 ' + shell.expectExit + '）')
-  if (shell.expectContains !== '' && !combined.includes(shell.expectContains)) problems.push('输出里没有「' + shell.expectContains + '」')
-  if (shell.expectNotContains !== '' && combined.includes(shell.expectNotContains)) problems.push('输出里有不该出现的「' + shell.expectNotContains + '」')
+  if (timedOut) problems.push('Timeout: killed after exceeding ' + timeout + 'ms (increase shell.timeoutMs, max 120000)')
+  else if (code !== shell.expectExit) problems.push('Exit code ' + code + ' (expected ' + shell.expectExit + ')')
+  if (shell.expectContains !== '' && !combined.includes(shell.expectContains)) problems.push('Output does not contain "' + shell.expectContains + '"')
+  if (shell.expectNotContains !== '' && combined.includes(shell.expectNotContains)) problems.push('Output contains "' + shell.expectNotContains + '" which should not appear')
   return {
     ok: problems.length === 0,
     status: code,
     ms: Date.now() - started,
-    error: problems.join('；').slice(0, 300),
+    error: problems.join('; ').slice(0, 300),
     preview: combined.trim().slice(-600),
   }
 }

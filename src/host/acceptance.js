@@ -1,11 +1,11 @@
-/* 验收条件（纯函数）：功能点上的一行行「怎么算做到」，是整条链的锚点。
+/* Acceptance criteria (pure functions): the line-by-line "what counts as done" on a feature point, the anchor of the whole chain.
  *
- * 它连着三处：
- *   1. 拆卡 —— 功能点的验收条件要原样变成卡的验收清单（以前铺的是按类型的通用模板，勾完跟验收无关）
- *   2. 用例 —— 每条用例可以挂一条验收条件（acceptanceId）
- *   3. 矩阵 —— 只有挂在某条条件上的**通过**用例才算覆盖它
+ * It connects three places:
+ *   1. Card splitting - a feature point's acceptance criteria become the card's acceptance checklist as-is (previously a generic per-type template was used, and ticking it had nothing to do with acceptance)
+ *   2. Test cases - each test case can be attached to one acceptance criterion (acceptanceId)
+ *   3. Matrix - only a **passing** test case attached to a criterion counts as covering it
  *
- * 放在独立模块是为了不把 domain.js 顶过 2000 行闸门，也方便单测直接验这三段。
+ * Kept in its own module so domain.js does not exceed the 2000-line gate, and so unit tests can verify these three parts directly.
  */
 
 export function sanitizeAcceptanceItem(raw, index) {
@@ -13,9 +13,9 @@ export function sanitizeAcceptanceItem(raw, index) {
   const source = typeof raw === 'string' ? { text: raw } : raw
   const text = String(source.text ?? '').trim().slice(0, 300)
   if (text.length === 0) return undefined
-  /* 证据型条件：有些验收条件天生没法写成可执行用例（评审结论、测试报告、产品验收记录…），
-     它们由交付物证明。声明了 evidence.kind 的条件按「该功能点上有这种交付物且已交付」判覆盖；
-     没声明的一律仍按「挂着它的通过用例」判，口径不变。 */
+  /* Evidence-type criteria: some acceptance criteria cannot be written as executable test cases (review conclusions, test reports, product acceptance records...),
+     and are proven by deliverables. A criterion that declares evidence.kind is judged covered when "the feature point has a deliverable of this kind and it is delivered";
+     criteria without it are still judged by "a passing test case attached to it", unchanged. */
   const evidenceKind = String(source.evidence?.kind ?? source.evidenceKind ?? '').trim().slice(0, 24)
   const evidenceNote = String(source.evidence?.note ?? '').trim().slice(0, 200)
   const item = {
@@ -27,8 +27,8 @@ export function sanitizeAcceptanceItem(raw, index) {
   if (evidenceKind !== '') {
     item.evidence = {
       kind: evidenceKind,
-      /* match：交付物标题里必须出现的词（「架构评审」「测试报告」「产品验收」…）。
-         不给 match 就只按 kind 判——同一功能点上报告有好几份时会一网打尽，所以能用就给。 */
+      /* match: words that must appear in the deliverable title ("architecture review", "test report", "product acceptance"...).
+         Without match, only kind is checked - when a feature point has several reports this catches them all, so give it whenever possible. */
       ...(evidenceMatch !== '' ? { match: evidenceMatch } : {}),
       ...(evidenceNote !== '' ? { note: evidenceNote } : {}),
     }
@@ -36,7 +36,7 @@ export function sanitizeAcceptanceItem(raw, index) {
   return item
 }
 
-/** 拆卡时用：把功能点的验收条件变成卡的验收清单（id 保持一致，矩阵才认得出）。 */
+/** Used when splitting cards: turn a feature point's acceptance criteria into the card's acceptance checklist (ids stay the same so the matrix can recognize them). */
 export function checklistFromAcceptance(acceptance) {
   const list = Array.isArray(acceptance) ? acceptance : []
   return list
@@ -45,14 +45,14 @@ export function checklistFromAcceptance(acceptance) {
     .map(item => ({ id: item.id, text: item.text.slice(0, 200), done: false, by: '', at: 0, note: '' }))
 }
 
-/** 澄清卡固定要求「先检索历史」的那一项（REQ-2026-001 / p3）。
+/** The fixed checklist item on Clarify cards: "search history first" (REQ-2026-001 / p3).
  *
- * 为什么必须落成清单项：派单提示词只是软约束，准出闸门（executor.taskExitGate）
- * 只拦「清单还有 N 项没勾」——只写提示词的话，模型跳过检索，卡也照样能推走。
+ * Why it must be a checklist item: the dispatch prompt is only a soft constraint, and the exit gate (executor.taskExitGate)
+ * only blocks on "N checklist items are still unchecked" - with only a prompt, the model skips the search and the card can still be pushed forward.
  *
- * 三种情况不加：不是澄清列；清单里已经有人写了带「检索」的验收条件（拆卡继承的优先）；
- * 清单已到 30 条上限（sanitizeChecklist 的上限），加了也会被截掉。
- * 返回新数组，不改入参。
+ * Three cases where it is not added: not the Clarify column; someone already wrote an acceptance criterion containing "search"/"检索" in the checklist (the one inherited from splitting wins);
+ * the checklist has already reached the 30-item cap (the cap in sanitizeChecklist), so an added item would be truncated anyway.
+ * Returns a new array; does not modify the input.
  */
 export const CLARIFY_HISTORY_ITEM_ID = 'c-history'
 
@@ -62,10 +62,10 @@ export function withClarifyHistoryItem(checklist, status) {
   if (status !== 'clarify') return next
   if (next.length >= 30) return next
   if (next.some(item => String(item?.id ?? '') === CLARIFY_HISTORY_ITEM_ID)) return next
-  if (next.some(item => String(item?.text ?? '').includes('检索'))) return next
+  if (next.some(item => /检索|search/i.test(String(item?.text ?? '')))) return next
   next.push({
     id: CLARIFY_HISTORY_ITEM_ID,
-    text: '已检索历史结论（命中写清沿用/推翻，没命中写「已检索，无命中」）',
+    text: 'Searched past conclusions (if hit, state reuse/overturn; if no hit, write "Searched, no hits")',
     done: false,
     by: '',
     at: 0,
@@ -74,13 +74,13 @@ export function withClarifyHistoryItem(checklist, status) {
   return next
 }
 
-/* 卡上的清单项与它挂的功能点（需求的 acceptance）是两处：拆卡时复制过去，之后各写各的。
-   真机上就出现过产品在卡上补了 8 条清单、需求里 p2 仍然是 0 条验收——协作链如实标黄
-   「产品待补齐」，需求级准出也被拦（2026-11-26 .218）。 */
+/* A card's checklist items and the feature point it is attached to (the requirement's acceptance) are two separate places: copied over when splitting cards, then each is written on its own.
+   On a real machine, Product added 8 checklist items on the card while p2 in the requirement still had 0 acceptance criteria - the collaboration chain honestly marked it yellow
+   "Product to complete", and requirement-level exit was blocked too (2026-11-26 .218). */
 
 const normText = value => String(value ?? '').replace(/\s+/g, '').toLowerCase()
 
-/** 卡上新增的清单项回写到它挂的功能点。返回是否真的写进去了（重复/没挂功能点 → false）。 */
+/** Write checklist items newly added on the card back to the feature point it is attached to. Returns whether it was actually written (duplicate / no feature point attached -> false). */
 export function appendPointAcceptance(state, task, text) {
   const requirementId = String(task?.requirementId ?? '')
   const pointId = String(task?.pointId ?? '')
@@ -97,7 +97,7 @@ export function appendPointAcceptance(state, task, text) {
   return true
 }
 
-/** 这张卡挂的功能点在需求里有没有验收条件？没有就返回一句提醒（准出 warning，不是 blocker）。 */
+/** Does the feature point this card is attached to have acceptance criteria in the requirement? If not, return a reminder (exit warning, not a blocker). */
 export function pointAcceptanceGap(state, task) {
   const requirementId = String(task?.requirementId ?? '')
   const pointId = String(task?.pointId ?? '')
@@ -107,5 +107,5 @@ export function pointAcceptanceGap(state, task) {
   if (point === undefined) return ''
   const count = (Array.isArray(point.acceptance) ? point.acceptance : []).filter(item => String(item?.text ?? '').trim() !== '').length
   if (count > 0) return ''
-  return `功能点 ${pointId} 在需求里还没有验收条件（协作链会标黄「产品待补齐」，需求级准出也会拦）：让产品在需求页补一条，或在本卡清单上补（会自动回写到功能点）`
+  return `Feature point ${pointId} has no acceptance criteria in the requirement yet (the collaboration chain will mark it yellow "Product to complete", and requirement-level exit will also be blocked): ask Product to add one on the requirement page, or add one on this card's checklist (it is written back to the feature point automatically)`
 }

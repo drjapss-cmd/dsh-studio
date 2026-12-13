@@ -1,15 +1,15 @@
-/* 效能页「上下文」分区里的**每个智能体**统计卡：照宿主 Token 统计面板的样子画。
+/* Per-agent statistics cards in the "Context" section of the Insights page, modeled on the host Token statistics panel.
  *
- * 数据由宿主侧 src/host/context-profile.js 从会话日志算好（/contexts/session 的 profile），
- * 这里只负责呈现：
- *   Token 统计（累计发送量，环形图 + 图例）
- *   耗时统计（等待 / 思考 / 回复 / 工具参数 / 工具执行 / 其他）
- *   当前上下文（实测占用 / 窗口 + 按类别的堆叠条）
- *   上下文时间线（每步一条堆叠柱，压缩点用虚线框标出来）
- *   上下文浏览器（每类多少项、多大）
- *   上下文事件（技能目录更新、状态快照、压缩）
+ * Data is computed by the host-side src/host/context-profile.js from the session log (the profile from /contexts/session);
+ * this module only renders it:
+ *   Token statistics (cumulative tokens sent, donut chart + legend)
+ *   Time statistics (wait / thinking / reply / tool arguments / tool execution / other)
+ *   Current context (measured usage / window + stacked bar by category)
+ *   Context timeline (one stacked column per step, compaction points outlined with a dashed box)
+ *   Context browser (items and size per category)
+ *   Context events (skill catalog updates, state snapshots, compaction)
  *
- * 颜色只用 BoardUI 的 chart token（浅/深主题各一套），不写死 hex。
+ * Colors use only BoardUI chart tokens (one set each for light/dark themes), never hard-coded hex.
  */
 import { client } from './context.js'
 import { ChartCard } from '../boardui/chart-card'
@@ -17,7 +17,7 @@ import { EmptyState } from '../boardui/empty-state'
 import { Select } from '../boardui/index'
 import { fmtDuration, fmtTokens, fmtTime, donutSegments } from './format.js'
 
-/** 每类内容的固定色：同一个类别在四个面板里保持同一个颜色。 */
+/** Fixed color per content category: the same category keeps the same color in all four panels. */
 const COLORS = {
   system: 'var(--color-chart-1)',
   tools: 'var(--color-chart-2)',
@@ -36,7 +36,7 @@ const COLORS = {
   other: 'var(--color-neutral-400)',
 }
 
-/** 时间线堆叠条的类别顺序（和「当前上下文」一致）。 */
+/** Category order of the timeline stacked bars (same as "Current context"). */
 const STACK_KEYS = ['system', 'tools', 'user', 'inject', 'skill', 'assistant', 'toolResult']
 
 const ROW = 'flex min-w-0 items-center gap-2 py-1 text-body-2-regular'
@@ -49,7 +49,7 @@ function colorOf(key, fallbackIndex) {
   return COLORS[key] ?? `var(--color-chart-${(fallbackIndex % 9) + 1})`
 }
 
-/** 环形图：不引图表库，用 SVG 圆环的 dasharray 分段。 */
+/** Donut chart: no chart library, segments drawn with the SVG circle dasharray. */
 function Donut({ parts, center, caption, unit = 'tokens' }) {
   const { h } = client()
   const segments = donutSegments((parts ?? []).map(part => ({ key: part.key, value: part.value })))
@@ -71,7 +71,7 @@ function Donut({ parts, center, caption, unit = 'tokens' }) {
       h('span', { className: HINT }, unit)))
 }
 
-/** 一行图例：色块 + 名称 + 数值 + 占比。 */
+/** One legend row: swatch + name + value + share. */
 function LegendRow({ part, value, index }) {
   const { h } = client()
   return h('div', { key: part.key, className: 'flex min-w-0 items-center gap-2 text-caption-1-regular' },
@@ -81,7 +81,7 @@ function LegendRow({ part, value, index }) {
     h('span', { className: `${NUM} w-8 text-end` }, (part.percent ?? 0) + '%'))
 }
 
-/** 堆叠条：按 percent 铺开，宽度取整到 0.1%。 */
+/** Stacked bar: laid out by percent, width rounded to 0.1%. */
 function StackBar({ parts, height = 10, label }) {
   const { h } = client()
   const visible = (parts ?? []).filter(part => (part.percent ?? 0) > 0)
@@ -98,8 +98,8 @@ function StackBar({ parts, height = 10, label }) {
     })))
 }
 
-/** 时间线：每一步一条堆叠柱；纵轴按**本次会话峰值**缩放（按窗口缩放时曲线会贴底，看不出增长），
- *  窗口放到脚注里说 —— 峰值得是窗口的几分之几，一眼能算。压缩点描虚线。 */
+/** Timeline: one stacked column per step; the vertical axis scales to the **session peak** (scaling by window flattens the curve and hides growth),
+ *  the window is stated in the footnote so the peak-to-window ratio is easy to read. Compaction points are dashed. */
 function Timeline({ points, window: windowSize }) {
   const { h } = client()
   const list = Array.isArray(points) ? points : []
@@ -113,7 +113,7 @@ function Timeline({ points, window: windowSize }) {
         key: point.index,
         className: 'flex min-w-0 flex-1 items-end',
         style: { height: '100%' },
-        title: `T${point.turn} S${point.step}：${fmtTokens(point.used)} tokens${point.compact === true ? '（这一轮上下文被压缩）' : ''}`,
+        title: `T${point.turn} S${point.step}: ${fmtTokens(point.used)} tokens${point.compact === true ? ' (context was compacted this turn)' : ''}`,
         'data-context-point': point.compact === true ? 'compact' : '',
       },
         h('div', {
@@ -132,16 +132,16 @@ function Timeline({ points, window: windowSize }) {
 }
 
 /**
- * 一个智能体的全部统计卡。profile 为空时给空态，不画空图。
- * @param expertLabel 「架构师（architect）」这类一行认得出的专家标签
- * @param taskLabel  「卡 DEV-001 标题」或空
- * @param options    同一专家的其它会话（>1 时给下拉，能切过去看那一次的统计）
- * @param onPick     选另一个会话时回调（传 sessionId）
+ * All statistics cards for one agent. When profile is empty, show the empty state instead of empty charts.
+ * @param expertLabel one-line recognizable expert label such as "Architect (architect)"
+ * @param taskLabel  "Card DEV-001 title" or empty
+ * @param options    other sessions of the same expert (a dropdown appears when >1, to switch to that session's statistics)
+ * @param onPick     callback when another session is picked (receives sessionId)
  */
 export function ContextStats({ profile, expertLabel = '', taskLabel = '', options = [], onPick }) {
   const { h } = client()
-  if (profile === null || typeof profile !== 'object') return h(EmptyState, { title: '这次会话还没有统计', hint: '日志里没有模型调用记录（可能是刚建好、还没跑过）' })
-  if (Number(profile.calls ?? 0) === 0) return h(EmptyState, { title: '这次会话还没有模型调用', hint: '等这一卡跑起来再回来看，就会有 Token 与耗时统计' })
+  if (profile === null || typeof profile !== 'object') return h(EmptyState, { title: 'No statistics for this session yet', hint: 'The log has no model call records (it may have just been created and not run yet)' })
+  if (Number(profile.calls ?? 0) === 0) return h(EmptyState, { title: 'No model calls in this session yet', hint: 'Come back once this card is running to see Token and timing statistics' })
   const tokens = profile.tokens ?? { total: 0, parts: [] }
   const context = profile.context ?? { used: 0, estimated: 0, window: 0, percent: 0, parts: [] }
   const timing = profile.timing ?? { total: 0, wall: 0 }
@@ -153,32 +153,32 @@ export function ContextStats({ profile, expertLabel = '', taskLabel = '', option
   const browserParts = context.parts ?? []
 
   const tokenCard = h(ChartCard, {
-    title: 'Token 统计',
-    aside: cacheHit === null ? '缓存命中 未知' : '缓存命中 ' + cacheHit + '%',
-    footer: '总共 ' + fmtTokens(tokens.total) + ' · ' + Number(profile.calls ?? 0) + ' 次模型调用' + (Number(profile.retries ?? 0) > 0 ? ' · 重试 ' + profile.retries + ' 次' : ''),
-    hint: '每轮请求都会重发系统提示词与工具定义，所以这是累计发送量',
+    title: 'Token statistics',
+    aside: cacheHit === null ? 'Cache hit: unknown' : 'Cache hit: ' + cacheHit + '%',
+    footer: 'Total ' + fmtTokens(tokens.total) + ' · ' + Number(profile.calls ?? 0) + ' model calls' + (Number(profile.retries ?? 0) > 0 ? ' · ' + profile.retries + ' retries' : ''),
+    hint: 'Every request resends the system prompt and tool definitions, so this is cumulative tokens sent',
   },
     h('div', { className: 'flex min-w-0 items-center gap-4' },
-      h(Donut, { parts: (tokens.parts ?? []).map(part => ({ key: part.key, value: part.tokens })), center: fmtTokens(tokens.total), caption: 'Token 统计' }),
+      h(Donut, { parts: (tokens.parts ?? []).map(part => ({ key: part.key, value: part.tokens })), center: fmtTokens(tokens.total), caption: 'Token statistics' }),
       h('div', { className: 'grid min-w-0 flex-1 grid-cols-2 gap-x-4' },
         (tokens.parts ?? []).map((part, index) => h(LegendRow, { key: part.key, part, value: fmtTokens(part.tokens), index })))))
 
   const timingParts = [
-    { key: 'wait', label: '模型等待', value: timing.wait },
-    { key: 'think', label: '模型思考', value: timing.think },
-    { key: 'reply', label: '模型回复', value: timing.reply },
-    { key: 'params', label: '工具参数', value: timing.params },
-    { key: 'tool', label: '工具执行', value: timing.tool },
-    { key: 'other', label: '其他开销', value: timing.other },
+    { key: 'wait', label: 'Model wait', value: timing.wait },
+    { key: 'think', label: 'Model thinking', value: timing.think },
+    { key: 'reply', label: 'Model reply', value: timing.reply },
+    { key: 'params', label: 'Tool arguments', value: timing.params },
+    { key: 'tool', label: 'Tool execution', value: timing.tool },
+    { key: 'other', label: 'Other overhead', value: timing.other },
   ].map(part => ({ ...part, percent: timing.total > 0 ? Math.round((Number(part.value ?? 0) / timing.total) * 100) : 0 }))
   const timingCard = h(ChartCard, {
-    title: '耗时统计',
-    aside: '活跃 ' + fmtDuration(timing.total),
-    footer: '会话跨度 ' + fmtDuration(timing.wall),
-    hint: '只算真正在跑的时间：两次派单之间挂着等下一张卡的时间不算进来',
+    title: 'Time statistics',
+    aside: 'Active ' + fmtDuration(timing.total),
+    footer: 'Session span ' + fmtDuration(timing.wall),
+    hint: 'Counts only time actually running: idle time between two dispatches while waiting for the next card is excluded',
   },
     h('div', { className: 'flex min-w-0 items-center gap-4' },
-      h(Donut, { parts: timingParts.map(part => ({ key: part.key, value: part.value })), center: fmtDuration(timing.total), caption: '耗时统计', unit: '活跃' }),
+      h(Donut, { parts: timingParts.map(part => ({ key: part.key, value: part.value })), center: fmtDuration(timing.total), caption: 'Time statistics', unit: 'active' }),
       h('div', { className: 'grid min-w-0 flex-1 grid-cols-2 gap-x-4' },
         timingParts.map((part, index) => h('div', { key: part.key, className: 'flex min-w-0 items-center gap-2 text-caption-1-regular' },
           h('span', { className: DOT, style: { background: colorOf(part.key, index) } }),
@@ -187,74 +187,74 @@ export function ContextStats({ profile, expertLabel = '', taskLabel = '', option
           h('span', { className: `${NUM} w-8 text-end` }, part.percent + '%'))))))
 
   const contextCard = h(ChartCard, {
-    title: '当前上下文',
+    title: 'Current context',
     className: 'xl:col-span-2',
-    aside: '窗口 ' + fmtTokens(context.window) + ' tokens',
-    footer: '估算合计 ≈ ' + fmtTokens(context.estimated) + '（按字符估）· 引擎实测 ' + fmtTokens(context.used) + '（usage 的输入 + 缓存读）',
-    hint: '这一次请求真正喂给模型的内容：系统提示词 + 工具定义 + 消息历史',
+    aside: 'Window ' + fmtTokens(context.window) + ' tokens',
+    footer: 'Estimated total ≈ ' + fmtTokens(context.estimated) + ' (estimated by characters) · Engine measured ' + fmtTokens(context.used) + ' (usage input + cache read)',
+    hint: 'What this request actually fed the model: system prompt + tool definitions + message history',
   },
     h('div', { className: 'flex min-w-0 items-baseline gap-2' },
       h('span', { className: 'text-title-3-semibold tabular-nums text-text-primary' }, fmtTokens(context.used)),
       h('span', { className: HINT }, '/ ' + fmtTokens(context.window) + ' tokens'),
       h('span', {
         className: 'ms-auto rounded-md px-2 py-0.5 text-caption-1-medium ' + ((context.percent ?? 0) >= 80 ? 'bg-status-rose-background text-status-rose-text' : 'bg-background-secondary-default text-text-secondary'),
-      }, (context.percent ?? 0) + '% 已用')),
-    h(StackBar, { parts: browserParts, height: 12, label: '当前上下文的类别构成' }),
+      }, (context.percent ?? 0) + '% used')),
+    h(StackBar, { parts: browserParts, height: 12, label: 'Category breakdown of the current context' }),
     h('div', { className: 'grid min-w-0 grid-cols-2 gap-x-4 md:grid-cols-3' },
       browserParts.map((part, index) => h(LegendRow, { key: part.key, part, value: fmtTokens(part.tokens), index }))))
 
   const timelineCard = h(ChartCard, {
-    title: '上下文时间线',
+    title: 'Context timeline',
     className: 'xl:col-span-2',
-    aside: points.length + ' 个采样点' + (compactions > 0 ? ' · 压缩 ' + compactions + ' 次' : ' · 全程没有压缩'),
+    aside: points.length + ' sample points' + (compactions > 0 ? ' · ' + compactions + ' compactions' : ' · no compaction'),
     footer: points.length === 0
-      ? '还没有数据'
-      : '从 T' + points[0].turn + ' 到 T' + points[points.length - 1].turn + ' · 峰值 ' + fmtTokens(peakUsed) + ' / 窗口 ' + fmtTokens(context.window) + '（' + (context.percent ?? 0) + '%）· 虚线框是压缩点',
-    hint: '看它在第几步顶到天花板、压缩之后有没有掉下来',
+      ? 'No data yet'
+      : 'From T' + points[0].turn + ' to T' + points[points.length - 1].turn + ' · Peak ' + fmtTokens(peakUsed) + ' / window ' + fmtTokens(context.window) + ' (' + (context.percent ?? 0) + '%) · dashed box marks a compaction point',
+    hint: 'See at which step it hits the ceiling and whether it drops after compaction',
   },
     points.length === 0
-      ? h(EmptyState, { title: '还没有可画的时间线' })
+      ? h(EmptyState, { title: 'No timeline to draw yet' })
       : h(Timeline, { points, window: context.window }))
 
   const browserCard = h(ChartCard, {
-    title: '上下文浏览器',
-    aside: browserParts.reduce((sum, part) => sum + Number(part.count ?? 0), 0) + ' 项',
-    footer: '按类别看「这一轮上下文里有什么、各占多少」',
+    title: 'Context browser',
+    aside: browserParts.reduce((sum, part) => sum + Number(part.count ?? 0), 0) + ' items',
+    footer: 'Browse by category: what is in this turn\'s context and how much each takes',
   },
     browserParts.map((part, index) => h('div', { key: part.key, className: LINE },
       h('span', { className: DOT, style: { background: colorOf(part.key, index) } }),
       h('span', { className: 'min-w-0 flex-1 truncate text-text-secondary', title: part.label }, part.label),
-      h('span', { className: NUM + ' w-14 text-end' }, Number(part.count ?? 0) + ' 项'),
+      h('span', { className: NUM + ' w-14 text-end' }, Number(part.count ?? 0) + ' items'),
       h('span', { className: NUM + ' w-14 text-end' }, fmtTokens(part.tokens)),
       h('span', { className: NUM + ' w-10 text-end' }, (part.percent ?? 0) + '%'))))
 
-  /* 这张卡回答的是「什么在吃我的上下文」——那是统计问题（issue #250：251 个注入只露 24 条、
-     其中 17 个名额还被压缩点占掉）。所以先按来源聚合，再给最近几条样本。 */
+  /* This card answers "what is eating my context" -- a statistics question (issue #250: 251 injections exposed only 24 rows,
+     17 of them taken by compaction points). So aggregate by source first, then show a few recent samples. */
   const inject = profile.inject !== null && typeof profile.inject === 'object' ? profile.inject : null
   const sample = events.slice(0, 8)
   const eventCard = h(ChartCard, {
-    title: '上下文事件',
-    aside: inject === null ? '没有注入事件' : '共 ' + inject.total.count + ' 次 · ' + fmtTokens(inject.total.tokens),
+    title: 'Context events',
+    aside: inject === null ? 'No injection events' : 'Total ' + inject.total.count + ' · ' + fmtTokens(inject.total.tokens),
     footer: inject === null
       ? ''
-      : '按来源聚合（token 按字符估算）· 下面是最近 ' + sample.length + ' 条样本；压缩点最多留 4 条，不再挤掉真实注入',
+      : 'Aggregated by source (tokens estimated by characters) · below are the latest ' + sample.length + ' samples; at most 4 compaction points are kept so real injections are no longer crowded out',
   },
     inject === null
-      ? h(EmptyState, { title: '这次会话没有注入事件', hint: '没有技能目录更新、状态快照或压缩' })
+      ? h(EmptyState, { title: 'No injection events in this session', hint: 'No skill catalog updates, state snapshots or compaction' })
       : [
         ...inject.rows.map((row, index) => h('div', { key: 'src-' + row.source, className: LINE },
           h('span', { className: DOT, style: { background: colorOf(String(row.source), index) } }),
           h('span', { className: 'min-w-0 flex-1 truncate text-text-secondary', title: row.label }, row.label),
-          h('span', { className: NUM + ' w-14 text-end' }, row.count + ' 次'),
+          h('span', { className: NUM + ' w-14 text-end' }, row.count + ' times'),
           h('span', { className: NUM + ' w-16 text-end' }, fmtTokens(row.tokens)),
           h('span', { className: NUM + ' w-10 text-end' }, (row.percent ?? 0) + '%'))),
-        inject.hidden > 0 ? h('div', { className: HINT }, '还有 ' + inject.hidden + ' 类来源没列出（占比更小）') : null,
-        sample.length === 0 ? null : h('div', { className: HINT + ' mt-1' }, '最近事件'),
+        inject.hidden > 0 ? h('div', { className: HINT }, inject.hidden + ' more sources not listed (smaller share)') : null,
+        sample.length === 0 ? null : h('div', { className: HINT + ' mt-1' }, 'Recent events'),
         ...sample.map((event, index) => h('div', { key: String(event.at) + '-' + index, className: LINE },
           h('span', {
             className: 'shrink-0 rounded px-1.5 py-0.5 text-caption-2-medium '
               + (event.kind === 'compact' ? 'bg-status-yellow-background text-status-yellow-text' : 'bg-background-secondary-default text-text-secondary'),
-          }, event.kind === 'compact' ? '压缩' : '注入'),
+          }, event.kind === 'compact' ? 'Compaction' : 'Injection'),
           h('span', { className: 'min-w-0 flex-1 truncate text-text-secondary', title: event.label }, event.label),
           h('span', { className: HINT + ' shrink-0' }, 'T' + event.turn + ' S' + event.step),
           h('span', { className: NUM + ' w-20 text-end' }, event.kind === 'compact'
@@ -262,7 +262,7 @@ export function ContextStats({ profile, expertLabel = '', taskLabel = '', option
             : '+' + fmtTokens(event.tokens)))),
       ])
 
-  const sessionName = String(profile.title ?? '').trim() || String(profile.sessionId ?? '').trim() || '（未命名会话）'
+  const sessionName = String(profile.title ?? '').trim() || String(profile.sessionId ?? '').trim() || '(Unnamed session)'
   const picker = Array.isArray(options) && options.length > 1
     ? h(Select, {
       className: 'w-80',
@@ -271,16 +271,16 @@ export function ContextStats({ profile, expertLabel = '', taskLabel = '', option
         value: String(item.sessionId ?? ''),
         label: (String(item.title ?? '').trim() || String(item.taskId ?? '').trim() || String(item.sessionId ?? '')) + ' · ' + fmtTime(Number(item.at ?? 0)),
       })),
-      'aria-label': '选择要看的会话',
+      'aria-label': 'Choose a session to view',
       onChange: event => { if (typeof onPick === 'function') onPick(event.target.value) },
     })
     : null
   return h('div', { className: 'mt-1 flex min-w-0 flex-col gap-3', 'data-context-stats': '' },
     h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2', 'data-context-head': '' },
       h('span', { className: 'text-body-2-semibold text-text-primary', 'data-context-expert': '' }, expertLabel),
-      h('span', { className: 'min-w-0 truncate text-body-2-regular text-text-secondary', title: String(profile.sessionId ?? ''), 'data-context-session': '' }, '会话「' + sessionName + '」'),
+      h('span', { className: 'min-w-0 truncate text-body-2-regular text-text-secondary', title: String(profile.sessionId ?? ''), 'data-context-session': '' }, 'Session "' + sessionName + '"'),
       taskLabel === '' ? null : h('span', { className: HINT, 'data-context-task': '' }, taskLabel),
-      h('span', { className: HINT }, '· ' + (profile.model === '' ? '模型未知' : profile.model) + ' · ' + Number(profile.turns ?? 0) + ' 轮 / ' + Number(profile.steps ?? 0) + ' 步 · 工具 ' + Number(profile.toolCalls ?? 0) + ' 次' + (profile.startedAt > 0 ? ' · 起于 ' + fmtTime(Math.round(profile.startedAt)) : '')),
+      h('span', { className: HINT }, '· ' + (profile.model === '' ? 'Unknown model' : profile.model) + ' · ' + Number(profile.turns ?? 0) + ' turns / ' + Number(profile.steps ?? 0) + ' steps · ' + Number(profile.toolCalls ?? 0) + ' tool calls' + (profile.startedAt > 0 ? ' · started ' + fmtTime(Math.round(profile.startedAt)) : '')),
       picker),
     h('div', { className: 'grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-2' },
       tokenCard, timingCard, contextCard, timelineCard, browserCard, eventCard))

@@ -52,8 +52,8 @@ export function waitingFor(task, byId) {
 /** 给人看的一句话（写进派单日志，说明为什么这一轮没派它）。 */
 export function waitingNote(task, waiting) {
   if (waiting.length === 0) return ''
-  const name = task?.code || task?.id || '卡'
-  return `${name} 等前置卡完成：${waiting.slice(0, 3).join('、')}`
+  const name = task?.code || task?.id || 'card'
+  return `${name} is waiting for prerequisite cards to finish: ${waiting.slice(0, 3).join(', ')}`
 }
 
 /** 同一张卡的等待原因只记一次（tick 每 5 秒一轮，别刷屏）。 */

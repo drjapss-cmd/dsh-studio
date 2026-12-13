@@ -93,6 +93,6 @@ export function previewWarning(preview) {
   if (preview === null || preview === undefined) return ''
   if (preview.auto !== true || preview.count <= 0) return ''
   const names = preview.cards.filter(card => card.willDispatch).slice(0, 5).map(card => card.code || card.id)
-  const tail = preview.count > names.length ? ` 等 ${preview.count} 张` : ''
-  return `这次改动会让 ${preview.count} 张卡在下一轮自动派单里被派出去：${names.join('、')}${tail}`
+  const tail = preview.count > names.length ? ` and ${preview.count - names.length} more` : ''
+  return `This change will cause ${preview.count} card(s) to be dispatched in the next auto-dispatch round: ${names.join(', ')}${tail}`
 }

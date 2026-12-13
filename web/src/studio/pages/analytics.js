@@ -34,10 +34,10 @@ const GRID = 'grid grid-cols-1 gap-3 xl:grid-cols-12'
 /* 告警线只有这一份：结论条与 KPI 卡的标红以前各写一次（还写得不一致——自动化率只有结论条判、
    卡片从不标红）。目标区间也放这里，文案里的「目标 40–70%」与判定用同一组数。 */
 const ALARM = {
-  coverage: { below: 0.6, target: '≥60%', label: '用例可执行覆盖' },
-  rework: { above: 0.3, target: '≤30%', label: '返工率' },
-  gate: { below: 0.3, above: 0.9, target: '40–70%', label: '验收一次通过率' },
-  automation: { below: 0.5, target: '≥50%', label: '自动化率' },
+  coverage: { below: 0.6, target: '≥60%', label: 'Executable test case coverage' },
+  rework: { above: 0.3, target: '≤30%', label: 'Rework rate' },
+  gate: { below: 0.3, above: 0.9, target: '40–70%', label: 'First-pass acceptance rate' },
+  automation: { below: 0.5, target: '≥50%', label: 'Automation rate' },
 }
 /* 判定用**未取整的值**；显示值恰好落在告警线上（如 89.7% 显示成 90%）时补一位小数，
    否则会出现「界面上写着 90%，却不在告警里」的自相矛盾。 */
@@ -135,39 +135,39 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
     const failed = []
     const settle = (path, apply) => api(path)
       .then(out => { if (alive) apply(out) })
-      .catch(cause => { failed.push(`${path.split('?')[0]}：${cause instanceof Error ? cause.message : String(cause)}`) })
+      .catch(cause => { failed.push(`${path.split('?')[0]}: ${cause instanceof Error ? cause.message : String(cause)}`) })
     Promise.all([
       settle(withProject('/workload'), out => setLoad(out.workload ?? null)),
       settle(withProject('/burndown?days=14'), out => setBurn(out.burndown ?? null)),
       settle(withProject('/costs'), out => setCosts({ ...(out.costs ?? {}), budget: out.budget ?? null, usage: out.usage ?? null, scope: out.scope ?? null })),
       settle(withProject('/quality'), out => setQuality(out.quality ?? null)),
     ])
-      .then(() => { if (alive) setSecondaryError(failed.length === 0 ? null : `${failed.length} 项没取到：${failed.join('；')}`) })
+      .then(() => { if (alive) setSecondaryError(failed.length === 0 ? null : `${failed.length} failed to load: ${failed.join('; ')}`) })
       .finally(() => { if (alive) setSecondaryLoading(false) })
     return () => { alive = false }
   }, [days, project, state.revision])
 
   if (error !== null) return h('div', { className: PAGE, 'data-analytics-page': '' }, h('div', { className: 'text-caption-1-regular text-text-error-primary' }, error))
-  if (data === null) return h('div', { className: PAGE + ' text-body-2-regular text-text-tertiary', 'data-analytics-page': '' }, '正在统计…')
+  if (data === null) return h('div', { className: PAGE + ' text-body-2-regular text-text-tertiary', 'data-analytics-page': '' }, 'Calculating…')
 
   const pct = value => `${Math.round((value ?? 0) * 100)}%`
   /* 一位小数的百分比：3065/3069 = 99.87%，四舍五入成 100% 会让人以为全过（评审 P2-10）。 */
   const pct1 = value => `${(Number(value ?? 0) * 100).toFixed(1)}%`
   /* 内置岗位 id → 中文名：名单里没有配置过的专家 id（product / dev…）不该原样露出来。 */
-  const ROLE_LABEL_OF = { product: '产品经理', architect: '架构师', dev: '开发工程师', qa: '测试工程师', ops: '运营工程师' }
+  const ROLE_LABEL_OF = { product: 'Product Manager', architect: 'Architect', dev: 'Developer', qa: 'QA Engineer', ops: 'Ops Engineer' }
   const expertNameOf = expert => {
     const known = (state.config.experts ?? []).find(item => item.id === expert)
     if (known !== undefined) return String(known.name ?? expert)
     return ROLE_LABEL_OF[expert] ?? expert
   }
   /* 条形图里的停留统一用「天」一位小数：混着「1.8 小时 / 1.4 天」时，条长没法比较（评审 P0-1）。 */
-  const fmtDays = days => (Math.round((Number(days) || 0) * 10) / 10).toFixed(1) + ' 天'
+  const fmtDays = days => (Math.round((Number(days) || 0) * 10) / 10).toFixed(1) + ' days'
   const fmtSpan = value => {
     const days = Number(value) || 0
     if (days <= 0) return '0'
-    if (days * 1440 < 60) return `${Math.max(1, Math.round(days * 1440))} 分钟`
-    if (days < 1) return `${(days * 24).toFixed(1)} 小时`
-    return `${days.toFixed(1)} 天`
+    if (days * 1440 < 60) return `${Math.max(1, Math.round(days * 1440))} min`
+    if (days < 1) return `${(days * 24).toFixed(1)} h`
+    return `${days.toFixed(1)} days`
   }
   // KPI 方块换成我们自己写的 StatCard（BoardUI 的 stats 卡是 Pro，按公开行为自研）
   const kpi = (label, value, hint, warn) => h(StatCard, { label, value, hint, warn: warn === true })
@@ -197,13 +197,13 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
   const burnSeries = burn?.series ?? []
   const burnTail = burnSeries.length === 0 ? null : burnSeries[burnSeries.length - 1]
   const projectOptions = [
-    { value: '', label: '全部项目' },
+    { value: '', label: 'All projects' },
     ...(state.config.projects ?? []).map(item => ({ value: item.id, label: `${item.key ? `[${item.key}] ` : ''}${item.name}` })),
   ]
   const dayOptions = [
-    { value: '7', label: '近 7 天' },
-    { value: '30', label: '近 30 天' },
-    { value: '90', label: '近 90 天' },
+    { value: '7', label: 'Last 7 days' },
+    { value: '30', label: 'Last 30 days' },
+    { value: '90', label: 'Last 90 days' },
   ]
 
   // 上下文洞察面板：数据已经算好，这里只负责画（内联样式，避免再引一套 CSS）
@@ -213,11 +213,11 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
     const label = String(name ?? '').trim()
     const key = String(id ?? '').trim()
     if (label === '' || label === key) return key
-    return label + '（' + key + '）'
+    return label + ' (' + key + ')'
   }
   const renderContextDetail = (row) => {
-    if (ctxDetail === null) return h('div', { className: `${HINT} ${CTX_DETAIL}` }, '正在算这次会话的上下文构成…')
-    if (ctxDetail.ok !== true) return h('div', { className: `${HINT} ${CTX_DETAIL}` }, ctxDetail.error ?? '读不到')
+    if (ctxDetail === null) return h('div', { className: `${HINT} ${CTX_DETAIL}` }, 'Calculating the context composition of this session…')
+    if (ctxDetail.ok !== true) return h('div', { className: `${HINT} ${CTX_DETAIL}` }, ctxDetail.error ?? 'Unable to read')
     /* 宿主侧现在会给完整画像（Token 统计 / 耗时 / 当前上下文 / 时间线 / 浏览器 / 事件）；
        老接口只有 breakdown 时退回下面那套四类体积占比，不让页面变空。 */
     if (ctxDetail.profile !== null && ctxDetail.profile !== undefined) {
@@ -226,8 +226,8 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
       const taskTitle = String(ctxDetail.taskTitle ?? '')
       const taskId = String(ctxDetail.taskId ?? '')
       const taskLabel = taskCode === '' && taskTitle === ''
-        ? (taskId === '' ? '' : '卡 ' + taskId)
-        : `卡 ${taskCode === '' ? '' : taskCode + ' '}${taskTitle}`.trim()
+        ? (taskId === '' ? '' : 'Card ' + taskId)
+        : `Card ${taskCode === '' ? '' : taskCode + ' '}${taskTitle}`.trim()
       return h('div', { className: CTX_DETAIL }, h(ContextStats, {
         profile: ctxDetail.profile,
         expertLabel: expertLabelOf(ctxDetail.expertName ?? row?.expertName, ctxDetail.expert ?? row?.expert),
@@ -238,13 +238,13 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
     }
     const data = ctxDetail.breakdown ?? {}
     const parts = Array.isArray(data.parts) ? data.parts : []
-    const head = '最近一次会话 ' + fmtTime(Math.round(data.at)) + ' · 峰值 ' + Math.round(data.peak / 1000) + 'k / 窗口 ' + Math.round((data.window ?? 0) / 1000) + 'k（' + (data.percent ?? 0) + '%）· 全程约 ' + Math.round(data.approxTokens / 1000) + 'k token'
+    const head = 'Latest session ' + fmtTime(Math.round(data.at)) + ' · peak ' + Math.round(data.peak / 1000) + 'k / window ' + Math.round((data.window ?? 0) / 1000) + 'k (' + (data.percent ?? 0) + '%) · about ' + Math.round(data.approxTokens / 1000) + 'k tokens overall'
     const stack = h('div', { style: CTX_STACK }, parts.map((part, index) => h('span', { key: part.key, title: part.label + ' ' + part.percent + '%', style: { width: Math.max(part.percent, 0.5) + '%', background: CTX_COLORS[index % CTX_COLORS.length] } })))
     const legend = h('div', { style: CTX_LEGEND }, parts.map((part, index) => h('div', { key: part.key, style: { display: 'flex', alignItems: 'center', gap: 8 } },
       h('span', { style: { width: 8, height: 8, borderRadius: 2, flexShrink: 0, background: CTX_COLORS[index % CTX_COLORS.length] } }),
       h('span', { style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, part.label),
       h('span', { style: { width: 34, textAlign: 'right' } }, part.percent + '%'),
-      h('span', { className: HINT, style: { width: 58, textAlign: 'right' } }, Math.round(part.chars / 1000) + 'k 字'))))
+      h('span', { className: HINT, style: { width: 58, textAlign: 'right' } }, Math.round(part.chars / 1000) + 'k chars'))))
     const trend = Array.isArray(data.trend) ? data.trend : []
     const drops = Array.isArray(data.drops) ? data.drops : []
     // 压缩点：曲线掉下去的那一轮画一条竖虚线 + 一个点，标出掉了多少
@@ -260,8 +260,8 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
       vectorEffect: 'non-scaling-stroke',
     }))
     const trendSummary = trend.length === 0
-      ? '上下文占用趋势：暂无数据'
-      : `上下文占用趋势：最近 ${trend.length} 次会话，峰值占用 ${Math.round(Math.max(...trend) / 1000)}k token`
+      ? 'Context usage trend: no data yet'
+      : `Context usage trend: last ${trend.length} sessions, peak usage ${Math.round(Math.max(...trend) / 1000)}k tokens`
     const chart = h('svg', {
       style: { display: 'block', width: '100%', height: 52 },
       viewBox: '0 0 560 60',
@@ -276,10 +276,10 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
     const engine = ctxDetail.engine ?? null
     const engineLine = engine === null
       ? null
-      : h('div', { className: HINT, style: { marginTop: 4 } }, '引擎计量（派单收尾取自宿主 tokenMeasurement）：total ' + Math.round(engine.total / 1000) + 'k · 输入 ' + Math.round(engine.input / 1000) + 'k · 缓存读 ' + Math.round(engine.cacheRead / 1000) + 'k · 输出 ' + Math.round(engine.output / 1000) + 'k')
+      : h('div', { className: HINT, style: { marginTop: 4 } }, 'Engine metering (taken from host tokenMeasurement at dispatch end): total ' + Math.round(engine.total / 1000) + 'k · input ' + Math.round(engine.input / 1000) + 'k · cache read ' + Math.round(engine.cacheRead / 1000) + 'k · output ' + Math.round(engine.output / 1000) + 'k')
     return h('div', { className: CTX_DETAIL }, h('div', { className: HINT, style: { marginBottom: 8 } }, head), stack, legend, engineLine,
-      h('div', { className: HINT, style: { margin: '10px 0 2px' } }, '每轮上下文增长'), chart,
-      h('div', { className: HINT }, trend.length + ' 个采样点 · ' + (drops.length === 0 ? '全程没有压缩' : '压缩 ' + drops.length + ' 次（虚线处掉了 ' + drops.map(drop => drop.drop + '%').join(' / ') + '）')))
+      h('div', { className: HINT, style: { margin: '10px 0 2px' } }, 'Context growth per round'), chart,
+      h('div', { className: HINT }, trend.length + ' samples · ' + (drops.length === 0 ? 'no compaction throughout' : 'compacted ' + drops.length + ' times (dashed lines dropped ' + drops.map(drop => drop.drop + '%').join(' / ') + ')')))
   }
   const renderContextRow = (row) => {
     const share = Math.max(2, Math.round((row.peak / Math.max(1, contexts?.totals?.peak ?? 1)) * 100))
@@ -288,57 +288,57 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
     const named = expertName !== '' && expertName !== row.expert
     // 老会话可能没有 session/title：退回「卡 <taskId>」，总比只显示一串模型名强
     const latestTitle = String(row.latestTitle ?? '').trim()
-      || (String(row.latestTaskId ?? '').trim() === '' ? '' : '卡 ' + row.latestTaskId)
+      || (String(row.latestTaskId ?? '').trim() === '' ? '' : 'Card ' + row.latestTaskId)
     const main = h('div', { onClick: () => void openContext(row.expert), className: CTX_ROW },
       h('div', { style: { flex: 1, minWidth: 0 } },
         h('div', { style: { fontWeight: 600, fontSize: 13 } },
           named ? expertName + ' ' : null,
           h('span', { style: named ? { fontWeight: 400, opacity: 0.7 } : null, 'data-context-expert-id': row.expert }, row.expert)),
         h('div', { className: HINT, style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: latestTitle },
-          (latestTitle === '' ? '' : latestTitle + ' · ') + (row.model === '' ? '模型未知' : row.model) + ' · ' + row.sessions + ' 个会话 · 最近 ' + fmtTime(Math.round(row.lastAt)))),
+          (latestTitle === '' ? '' : latestTitle + ' · ') + (row.model === '' ? 'Unknown model' : row.model) + ' · ' + row.sessions + ' sessions · latest ' + fmtTime(Math.round(row.lastAt)))),
       h('div', { style: { width: 130, height: 6, background: 'var(--color-separator-border)', borderRadius: 3, overflow: 'hidden', flexShrink: 0 } },
         h('span', { style: { display: 'block', height: '100%', width: Math.max(2, row.percent) + '%', background: row.percent >= 80 ? 'var(--color-status-rose-text)' : 'var(--color-accent-500)' } })),
       h('div', { style: CTX_NUM }, Math.round(row.peak / 1000) + 'k'),
       h('div', { style: { ...CTX_NUM, width: 44, color: row.percent >= 80 ? 'var(--color-status-rose-text)' : 'inherit' } }, (row.window > 0 ? row.percent + '%' : '—')),
-      h('div', { style: { ...CTX_NUM, color: row.retries > 100 ? 'var(--color-status-yellow-text)' : 'inherit' } }, '重试 ' + row.retries),
-      h('div', { style: { ...CTX_NUM, color: row.alert === '' ? 'inherit' : 'var(--color-status-yellow-text)' } }, '工具 ' + row.toolShare + '%'),
+      h('div', { style: { ...CTX_NUM, color: row.retries > 100 ? 'var(--color-status-yellow-text)' : 'inherit' } }, 'Retries ' + row.retries),
+      h('div', { style: { ...CTX_NUM, color: row.alert === '' ? 'inherit' : 'var(--color-status-yellow-text)' } }, 'Tools ' + row.toolShare + '%'),
       h('div', { style: { width: 12, textAlign: 'right', fontSize: 11, opacity: 0.6 } }, open ? '▲' : '▼'))
     return h('div', { key: row.expert }, main, open ? renderContextDetail(row) : null)
   }
   const renderContextPanel = () => {
     const totals = contexts?.totals ?? {}
     const rows = Array.isArray(contexts?.rows) ? contexts.rows : []
-    const head = h('div', { className: PANEL_HEAD }, '上下文洞察（每个专家）',
+    const head = h('div', { className: PANEL_HEAD }, 'Context Insights (per Expert)',
       h('span', { className: HINT, style: { marginLeft: 'auto' } }, contexts === null
-        ? '正在读会话日志…'
-        : '点开一行看 Token 统计 / 耗时统计 / 当前上下文 / 时间线 / 注入事件'))
+        ? 'Reading session logs…'
+        : 'Open a row to see token stats / duration stats / current context / timeline / injection events'))
     const chip = (label, text, warn) => h('div', { className: CTX_CHIP },
       h('span', { className: HINT, style: { fontSize: 11 } }, label),
       h('span', { style: { fontSize: 15, fontWeight: 600, color: warn ? 'var(--color-status-rose-text)' : 'inherit' } }, text))
     const kpis = h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', paddingBottom: 10 } },
-      chip('专家', String(totals.experts ?? 0)), chip('会话', String(totals.sessions ?? 0)),
-      chip('最高窗口', Math.round((totals.peak ?? 0) / 1000) + 'k', false),
-      chip('最高占用', (totals.percent ?? 0) + '%', (totals.percent ?? 0) >= 80),
-      chip('工具喂胖', String(totals.alerts ?? 0), (totals.alerts ?? 0) > 0))
-    const body = contexts === null ? h('div', { className: HINT }, '正在读会话日志…')
-      : contextsError !== null ? h('div', { className: 'text-caption-1-regular text-text-error-primary', 'data-contexts-error': '' }, `读不到会话日志：${contextsError}（这不是「没有数据」，是接口或日志读不出来）`)
-        : rows.length === 0 ? h('div', { className: HINT }, '还没有专家会话记录。')
+      chip('Experts', String(totals.experts ?? 0)), chip('Sessions', String(totals.sessions ?? 0)),
+      chip('Max window', Math.round((totals.peak ?? 0) / 1000) + 'k', false),
+      chip('Max usage', (totals.percent ?? 0) + '%', (totals.percent ?? 0) >= 80),
+      chip('Bloated by tools', String(totals.alerts ?? 0), (totals.alerts ?? 0) > 0))
+    const body = contexts === null ? h('div', { className: HINT }, 'Reading session logs…')
+      : contextsError !== null ? h('div', { className: 'text-caption-1-regular text-text-error-primary', 'data-contexts-error': '' }, `Unable to read session logs: ${contextsError} (this does not mean "no data"; the API or logs could not be read)`)
+        : rows.length === 0 ? h('div', { className: HINT }, 'No Expert session records yet.')
           : h('div', null, kpis, h('div', {
             className: 'flex min-w-0 items-center gap-3 pb-1 ' + HINT,
             'data-context-cols': '',
             'aria-hidden': 'true',
           },
-            h('span', { style: { flex: 1, minWidth: 0 } }, '专家 · 最近一次会话'),
-            h('span', { style: { width: 130, flexShrink: 0 }, 'data-context-col': 'bar' }, '占用比例'),
-            h('span', { style: { ...CTX_NUM, textAlign: 'right' } }, '峰值'),
-            h('span', { style: { ...CTX_NUM, width: 44, textAlign: 'right' } }, '占用'),
-            h('span', { style: { ...CTX_NUM, textAlign: 'right' } }, '重试'),
-            h('span', { style: { ...CTX_NUM, textAlign: 'right' } }, '工具占比'),
+            h('span', { style: { flex: 1, minWidth: 0 } }, 'Expert · latest session'),
+            h('span', { style: { width: 130, flexShrink: 0 }, 'data-context-col': 'bar' }, 'Usage share'),
+            h('span', { style: { ...CTX_NUM, textAlign: 'right' } }, 'Peak'),
+            h('span', { style: { ...CTX_NUM, width: 44, textAlign: 'right' } }, 'Usage'),
+            h('span', { style: { ...CTX_NUM, textAlign: 'right' } }, 'Retries'),
+            h('span', { style: { ...CTX_NUM, textAlign: 'right' } }, 'Tool share'),
             h('span', { style: { width: 12 } }, '')), rows.map(renderContextRow))
     const compactionNote = compaction !== null && compaction.present !== true
       ? h('div', { className: 'rounded-lg border border-separator-border bg-background-secondary-default px-3 py-2 text-body-2-regular text-text-primary', 'data-compaction-missing': '' },
-        '这台机器没有装上下文压缩后端（compaction）：长会话会顶满，压缩按钮也没效果。',
-        h('div', { className: HINT }, '装 dsh 官方的上下文压缩插件（compaction-basic），或换一个带压缩的 dsh 版本；已经顶满的会话建议换代——记忆在卡上（handoff + 交付物 + 最近评论）。'))
+        'This machine has no context compaction backend installed: long sessions will hit the limit and the compact button has no effect.',
+        h('div', { className: HINT }, 'Install the official dsh context compaction plugin (compaction-basic), or switch to a dsh version with compaction; for sessions that are already full, start a new generation - the memory lives on the card (handoff + deliverables + recent comments).'))
       : null
     return h('div', { className: `${PANEL}`, 'data-analytics-panel': 'context' }, head, h('div', { className: PANEL_BODY }, compactionNote, body))
   }
@@ -347,9 +347,9 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
   const renderReworkPanel = () => (
       h('div', { className: 'xl:col-span-12' },
         h(TaskList, {
-          title: '返工最多的卡',
-          aside: `评审打回 ${data.rework.reviewRework} 次 · 测试打回 ${data.rework.testRework} 次`,
-          empty: '没有卡倒退过，挺好。',
+          title: 'Most reworked cards',
+          aside: `${data.rework.reviewRework} sent back from review · ${data.rework.testRework} sent back from test`,
+          empty: 'No cards have moved backward. Nice.',
         },
           /* 三栏：标题 / 打回次数（排名的依据，以前是行里最小的灰字）/ 动作；整行可点，不再让 8 个同样的
              蓝按钮离标题 1000px（评审 P1-10）。 */
@@ -366,30 +366,30 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
           },
             h('div', { className: 'min-w-0' },
               h('div', { className: 'truncate text-body-2-medium text-text-primary' }, `${item.code === '' ? '' : `${item.code} `}${item.title}`),
-              h('div', { className: HINT }, `现在在「${(state.statuses.find(entry => entry.id === item.status) ?? {}).label ?? item.status}」`)),
-            h('div', { className: 'text-right text-body-2-medium tabular-nums text-text-primary' }, `打回 ${item.backward} 次`),
-            h(Button, { variant: 'ghost', size: 'xs', onClick: event => { event.stopPropagation(); onOpenTask(item.id) } }, '打开'))),
+              h('div', { className: HINT }, `Currently in "${(state.statuses.find(entry => entry.id === item.status) ?? {}).label ?? item.status}"`)),
+            h('div', { className: 'text-right text-body-2-medium tabular-nums text-text-primary' }, `Sent back ${item.backward} times`),
+            h(Button, { variant: 'ghost', size: 'xs', onClick: event => { event.stopPropagation(); onOpenTask(item.id) } }, 'Open'))),
         ),
       )
   )
   return h('div', { className: PAGE, 'data-analytics-page': '', 'data-analytics-pane': pane, ref: pageRef },
-    secondaryError === null ? null : h('div', { className: 'mb-2 text-caption-1-regular text-text-error-primary' }, `部分数据没加载出来：${secondaryError}（负载 / 燃尽 / 成本 / 质量可能是空的或旧的）`),
+    secondaryError === null ? null : h('div', { className: 'mb-2 text-caption-1-regular text-text-error-primary' }, `Some data failed to load: ${secondaryError} (workload / burndown / cost / quality may be empty or stale)`),
     /* 筛选行不吸顶：它和下面的页签行曾经都是 sticky top-0，两层同 z 叠在一起，
        滚动后页签条把两个 Select 完全盖住（点不到）。同一时刻只允许一条吸顶行。 */
     h('div', { className: ROW },
       // 天数只由右边的区间选择器承担，这里不再重复一遍（评审 P2-10）
-      h('span', { className: HINT }, `统计口径：${data.scope.tasks} 张卡 · ${data.scope.done} 张已完成`),
+      h('span', { className: HINT }, `Scope: ${data.scope.tasks} cards · ${data.scope.done} done`),
       project === ''
         ? null
-        : h('span', { className: HINT, 'data-analytics-scope': project }, '（全站生效）'),
+        : h('span', { className: HINT, 'data-analytics-scope': project }, '(applies site-wide)'),
       h(Select, {
         className: 'w-52', value: project, options: projectOptions,
-        'aria-label': '按项目筛选',
+        'aria-label': 'Filter by project',
         onChange: event => setProject(event.target.value),
       }),
       h(Select, {
         className: 'w-32', value: String(days), options: dayOptions,
-        'aria-label': '统计区间',
+        'aria-label': 'Time range',
         onChange: event => setDays(Number(event.target.value)),
       }),
     ),
@@ -400,20 +400,20 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
          以前这里是纯文本 —— 它说「最该看 自动化率 13%」，却带不你去任何地方。 */
       const focus = []
       const coverage = data.cases?.rate ?? null
-      if (alarmHit(coverage, ALARM.coverage)) focus.push({ text: `用例可执行覆盖 ${alarmText(coverage, ALARM.coverage)}（目标 ${ALARM.coverage.target}）`, pane: 'overview', go: '用例缺口' })
-      if (alarmHit(data.rework?.rate, ALARM.rework)) focus.push({ text: `返工率 ${alarmText(data.rework.rate, ALARM.rework)}（目标 ${ALARM.rework.target}）`, pane: 'quality', go: 'AI 质量与成本' })
-      if (alarmHit(gate.rate, ALARM.gate)) focus.push({ text: `${ALARM.gate.label} ${alarmText(gate.rate, ALARM.gate)}（目标 ${ALARM.gate.target}）`, pane: 'rhythm', go: '交付节奏' })
-      if (alarmHit(au.rate, ALARM.automation)) focus.push({ text: `${ALARM.automation.label} ${alarmText(au.rate, ALARM.automation)}（目标 ${ALARM.automation.target}）`, pane: 'overview', go: '自动化率' })
-      if (dispatchData.weeks.length > 0 && dispatchData.latest < dispatchData.target) focus.push({ text: `派单周活 ${dispatchData.latest} 张（目标 ≥${dispatchData.target}）`, pane: 'overview', go: '总览 · 派单周活' })
+      if (alarmHit(coverage, ALARM.coverage)) focus.push({ text: `Executable test case coverage ${alarmText(coverage, ALARM.coverage)} (target ${ALARM.coverage.target})`, pane: 'overview', go: 'Test Case Gaps' })
+      if (alarmHit(data.rework?.rate, ALARM.rework)) focus.push({ text: `Rework rate ${alarmText(data.rework.rate, ALARM.rework)} (target ${ALARM.rework.target})`, pane: 'quality', go: 'AI Quality & Cost' })
+      if (alarmHit(gate.rate, ALARM.gate)) focus.push({ text: `${ALARM.gate.label} ${alarmText(gate.rate, ALARM.gate)} (target ${ALARM.gate.target})`, pane: 'rhythm', go: 'Delivery Rhythm' })
+      if (alarmHit(au.rate, ALARM.automation)) focus.push({ text: `${ALARM.automation.label} ${alarmText(au.rate, ALARM.automation)} (target ${ALARM.automation.target})`, pane: 'overview', go: 'Automation Rate' })
+      if (dispatchData.weeks.length > 0 && dispatchData.latest < dispatchData.target) focus.push({ text: `Weekly dispatch activity ${dispatchData.latest} cards (target ≥${dispatchData.target})`, pane: 'overview', go: 'Overview · Weekly Dispatch Activity' })
       return h('div', {
         'data-analytics-focus': focus.length > 0 ? 'warn' : 'ok',
         className: 'flex min-w-0 flex-wrap items-baseline gap-2 rounded-xl border px-3 py-2 text-body-2-regular '
           + (focus.length > 0 ? 'border-status-yellow-text/40 bg-status-yellow-background/40 text-text-primary' : 'border-separator-border bg-background-secondary-default text-text-secondary'),
       },
-        h('b', { className: 'text-body-2-semibold' }, focus.length > 0 ? '现在最该看' : '关键指标'),
-        h('span', { className: HINT, 'data-analytics-focus-scope': '' }, '（整个区间，不随页签变）'),
+        h('b', { className: 'text-body-2-semibold' }, focus.length > 0 ? 'Needs attention now' : 'Key metrics'),
+        h('span', { className: HINT, 'data-analytics-focus-scope': '' }, '(whole range; does not change with the tab)'),
         focus.length === 0
-          ? h('span', null, '没有触发告警线：验收通过率、返工、覆盖、自动化率、派单周活都在目标区间内。')
+          ? h('span', null, 'No alarm thresholds triggered: acceptance pass rate, rework, coverage, automation rate and weekly dispatch activity are all within target.')
           : h('span', { className: 'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1' }, focus.map((item, index) => h(React.Fragment, { key: item.text },
             index === 0 ? null : h('span', { className: HINT, 'aria-hidden': 'true' }, '·'),
             h('button', {
@@ -421,21 +421,21 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
                  现在只有右边的去向做成胶囊，hover 才加下划线。 */
               className: 'flex items-center gap-2 rounded-md px-1 py-0.5 text-left hover:bg-status-yellow-background/40',
               'data-focus-goto': item.pane,
-              'aria-label': `${item.text}，去「${item.go}」看`,
+              'aria-label': `${item.text}; go to "${item.go}"`,
               onClick: () => { setPane(item.pane); if (pageRef.current !== null && pageRef.current !== undefined) pageRef.current.scrollTop = 0 },
             },
               h('span', null, item.text),
-              h('span', { className: 'shrink-0 rounded-md bg-status-yellow-background px-2 py-0.5 text-caption-2-medium text-status-yellow-text hover:underline hover:underline-offset-[3px]' }, `去「${item.go}」→`))))))
+              h('span', { className: 'shrink-0 rounded-md bg-status-yellow-background px-2 py-0.5 text-caption-2-medium text-status-yellow-text hover:underline hover:underline-offset-[3px]' }, `Go to "${item.go}" →`))))))
     })(),
     (() => {
       const tabs = [
-        { id: 'overview', label: '总览' },
-        { id: 'rhythm', label: '交付节奏' },
+        { id: 'overview', label: 'Overview' },
+        { id: 'rhythm', label: 'Delivery Rhythm' },
         /* 成本并进质量（评审建议）：AI 交的东西值不值这份钱，本来就该在同一屏读。 */
-        { id: 'quality', label: 'AI 质量与成本' },
-        { id: 'context', label: '上下文' },
+        { id: 'quality', label: 'AI Quality & Cost' },
+        { id: 'context', label: 'Context' },
       ]
-      return h('div', { className: STICKY + ' gap-1 border-b border-separator-border', role: 'group', 'aria-label': '效能分区' },
+      return h('div', { className: STICKY + ' gap-1 border-b border-separator-border', role: 'group', 'aria-label': 'Insights sections' },
         tabs.map(tab => h(Button, {
           key: tab.id, 'aria-pressed': pane === tab.id ? 'true' : 'false', 'data-analytics-tab': tab.id,
           variant: pane === tab.id ? 'secondary' : 'ghost', size: 'sm',
@@ -443,23 +443,23 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
         }, tab.label)))
     })(),
     h('div', { className: SECTION, 'data-analytics-panel': 'overview' },
-      '质量',
-      h('span', { className: HINT }, '产品定义第 4 节那五条可断言的指标'),
+      'Quality',
+      h('span', { className: HINT }, 'The five assertable metrics from section 4 of the product definition'),
     ),
     h('div', { className: KPI_GRID, 'data-analytics-panel': 'overview' },
-      kpi(ALARM.gate.label, gate.rate === null ? '—' : alarmText(gate.rate, ALARM.gate), gate.cards === 0 ? '还没有走到验收的卡' : `${gate.firstPass}/${gate.cards} 张第一次进待验收就完成 · 目标 ${ALARM.gate.target}`, alarmHit(gate.rate, ALARM.gate)),
-      kpi(ALARM.automation.label, au.rate === null ? '—' : alarmText(au.rate, ALARM.automation), au.rate === null ? '还没有已交付的需求' : `零人工介入 ${au.untouched}/${au.delivered} 条已交付需求 · 目标 ${ALARM.automation.target}`, alarmHit(au.rate, ALARM.automation)),
-      kpi('需求交付时长', delivery.medianDays === null ? '—' : fmtSpan(delivery.medianDays), delivery.count === 0 ? '还没有签过字的需求' : `中位 ${delivery.count} 条需求 · 创建到签字`),
+      kpi(ALARM.gate.label, gate.rate === null ? '—' : alarmText(gate.rate, ALARM.gate), gate.cards === 0 ? 'No cards have reached acceptance yet' : `${gate.firstPass}/${gate.cards} cards were completed on the first pass through Awaiting Acceptance · target ${ALARM.gate.target}`, alarmHit(gate.rate, ALARM.gate)),
+      kpi(ALARM.automation.label, au.rate === null ? '—' : alarmText(au.rate, ALARM.automation), au.rate === null ? 'No delivered requirements yet' : `Zero manual intervention on ${au.untouched}/${au.delivered} delivered requirements · target ${ALARM.automation.target}`, alarmHit(au.rate, ALARM.automation)),
+      kpi('Requirement delivery time', delivery.medianDays === null ? '—' : fmtSpan(delivery.medianDays), delivery.count === 0 ? 'No signed-off requirements yet' : `Median over ${delivery.count} requirements · creation to sign-off`),
       (() => {
         const cases = data.cases ?? { total: 0, executable: 0, rate: null }
         const rate = cases.rate
-        return kpi('用例可执行覆盖', rate === null ? '—' : pct(rate), cases.total === 0 ? '还没有用例' : `${cases.executable}/${cases.total} 条带可执行断言 · 目标 ≥60%`, rate !== null && rate < 0.6)
+        return kpi('Executable test case coverage', rate === null ? '—' : pct(rate), cases.total === 0 ? 'No test cases yet' : `${cases.executable}/${cases.total} cases with executable assertions · target ≥60%`, rate !== null && rate < 0.6)
       })(),
       (() => {
         const weeks = data.dispatch?.weeks ?? []
         const thisWeek = weeks.length > 0 ? (weeks[weeks.length - 1].cards ?? 0) : 0
         const avg = weeks.length > 0 ? Math.round(weeks.reduce((sum, item) => sum + (item.cards ?? 0), 0) / weeks.length) : 0
-        return kpi('派单周活', weeks.length === 0 ? '—' : String(thisWeek), weeks.length === 0 ? '还没有派单记录' : `本周有 AI 评论的卡 · 近 ${weeks.length} 周平均 ${avg}（目标 ≥15）`, weeks.length > 0 && thisWeek < 15)
+        return kpi('Weekly dispatch activity', weeks.length === 0 ? '—' : String(thisWeek), weeks.length === 0 ? 'No dispatch records yet' : `Cards with AI comments this week · avg. over last ${weeks.length} weeks ${avg} (target ≥15)`, weeks.length > 0 && thisWeek < 15)
       })(),
     ),
     (() => {
@@ -470,11 +470,11 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
       if (rows.length === 0) return null
       return h('div', { className: `${PANEL}`, 'data-analytics-panel': 'overview' },
         h('div', { className: PANEL_HEAD },
-          '用例缺口',
-          h('span', { className: HINT, style: { marginLeft: 'auto' } }, '点一行跳到那张卡去补可执行断言')),
+          'Test Case Gaps',
+          h('span', { className: HINT, style: { marginLeft: 'auto' } }, 'Click a row to jump to that card and add executable assertions')),
         h('div', { className: PANEL_BODY },
           h('div', { className: FOOT },
-            `可执行覆盖 ${cases.rate === null || cases.rate === undefined ? '—' : pct(cases.rate)}（目标 ≥60%）· 共 ${cardTotal} 张卡的用例还没有可执行断言${cardTotal > rows.length ? `（按缺口排序列出前 ${rows.length} 张）` : ''}`),
+            `Executable coverage ${cases.rate === null || cases.rate === undefined ? '—' : pct(cases.rate)} (target ≥60%) · ${cardTotal} cards have test cases without executable assertions${cardTotal > rows.length ? ` (top ${rows.length} listed by gap size)` : ''}`),
           rows.map(row => h('button', {
             key: row.id,
             className: 'flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-background-primary-hover',
@@ -482,7 +482,7 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
           },
             h('span', { className: 'font-mono text-caption-1-medium text-text-secondary' }, row.code || row.id),
             h('span', { className: 'min-w-0 flex-1 truncate text-body-2-medium text-text-primary' }, row.title),
-              h('span', { className: 'shrink-0 text-end tabular-nums text-caption-1-regular text-text-secondary', style: { minWidth: 84 } }, `${row.missing}/${row.total} 待补`),
+              h('span', { className: 'shrink-0 text-end tabular-nums text-caption-1-regular text-text-secondary', style: { minWidth: 84 } }, `${row.missing}/${row.total} to add`),
           )),
         ),
       )
@@ -491,42 +491,42 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
        免责当作分区标题，读者只能把括号读进去。现在换成紧凑行：一行一个读数，
        「不参与准出」写进标题本身。 */
     h('div', { className: SECTION, 'data-analytics-panel': 'overview' },
-      '诊断读数（找原因用，不参与准出门禁）',
-      h('span', { className: HINT }, '与门槛指标不同权：定位「为什么慢」，不做准出判断'),
+      'Diagnostic readings (for finding causes; not part of the exit gate)',
+      h('span', { className: HINT }, 'Not weighted like the threshold metrics: they locate "why is it slow" and make no exit-gate judgment'),
     ),
     h('div', { className: PANEL + ' mt-3', 'data-analytics-panel': 'overview', 'data-diagnostics': '' },
       h('div', { className: PANEL_BODY },
-        h('div', { className: KV }, h('span', {}, '完成卡一次通过率'), h('b', { className: 'tabular-nums' }, pct(data.rework.firstPassRate)), h('span', { className: HINT }, '完成的卡里从没被退回过的比例')),
-        h('div', { className: KV }, h('span', {}, '返工率'), h('b', { className: 'tabular-nums' }, pct(data.rework.rate)), h('span', { className: HINT }, data.rework.reworked + '/' + data.rework.moved + ' 张卡倒退过')),
-        h('div', { className: KV }, h('span', {}, '中位周期'), h('b', { className: 'tabular-nums' }, fmtSpan(data.cycle.medianDays)), h('span', { className: HINT }, '平均 ' + fmtSpan(data.cycle.avgDays) + ' · P90 ' + fmtSpan(data.cycle.p90Days))),
-        h('div', { className: KV }, h('span', {}, 'AI 交付物采纳率'), h('b', { className: 'tabular-nums' }, pct(data.ai.acceptedRate)), h('span', { className: HINT }, data.ai.accepted + '/' + data.ai.artifactsAi + ' 件已被验收 · 占全部交付物 ' + pct(data.ai.aiShare))),
+        h('div', { className: KV }, h('span', {}, 'First-pass rate of done cards'), h('b', { className: 'tabular-nums' }, pct(data.rework.firstPassRate)), h('span', { className: HINT }, 'Share of done cards that were never sent back')),
+        h('div', { className: KV }, h('span', {}, 'Rework rate'), h('b', { className: 'tabular-nums' }, pct(data.rework.rate)), h('span', { className: HINT }, data.rework.reworked + '/' + data.rework.moved + ' cards moved backward')),
+        h('div', { className: KV }, h('span', {}, 'Median cycle time'), h('b', { className: 'tabular-nums' }, fmtSpan(data.cycle.medianDays)), h('span', { className: HINT }, 'Avg. ' + fmtSpan(data.cycle.avgDays) + ' · P90 ' + fmtSpan(data.cycle.p90Days))),
+        h('div', { className: KV }, h('span', {}, 'AI deliverable acceptance rate'), h('b', { className: 'tabular-nums' }, pct(data.ai.acceptedRate)), h('span', { className: HINT }, data.ai.accepted + '/' + data.ai.artifactsAi + ' accepted · ' + pct(data.ai.aiShare) + ' of all deliverables')),
       ),
     ),
     h('div', { className: `${PANEL}`, 'data-analytics-panel': 'overview' },
       h('div', { className: PANEL_HEAD },
-        '自动化率',
-        h('span', { className: HINT }, '已交付需求里，全程没有人工介入（评论/换列/签字）的占比')),
+        'Automation Rate',
+        h('span', { className: HINT }, 'Share of delivered requirements with no manual intervention (comments / column moves / sign-off) throughout')),
       h('div', { className: PANEL_BODY },
         au.rate === null
-          ? h('div', { className: HINT }, '还没有已交付的需求，算不出来。')
+          ? h('div', { className: HINT }, 'No delivered requirements yet; cannot calculate.')
           : [
-            h('div', { className: FOOT }, `零人工介入 ${au.untouched}/${au.delivered} 条 · ${pct(au.rate)}（AI 用专家名发的评论不算人工介入）`),
+            h('div', { className: FOOT }, `Zero manual intervention on ${au.untouched}/${au.delivered} · ${pct(au.rate)} (comments posted by AI under an Expert name do not count as manual intervention)`),
             (au.unknown ?? 0) > 0
-              ? h('div', { className: HINT }, `另有 ${au.unknown} 个介入点来源不明（旧记录只写了角色名，既算不了人也不算 AI）——这个百分比只对「能归因」的部分负责`)
+              ? h('div', { className: HINT }, `${au.unknown} more intervention points have an unknown source (old records only stored a role name, so they count as neither human nor AI) - this percentage only covers the attributable part`)
               : null,
-            ...(au.perRequirement ?? []).slice(0, 6).map(item => h('div', { key: item.id, className: FOOT, title: item.interventions === 0 ? '全程没人工介入' : '有人工介入点' },
-              `${item.code || item.id} · 卡 ${item.tasks} 张 · 人工介入 ${item.interventions} 次${item.interventions === 0 ? '（零介入）' : ''}`)),
+            ...(au.perRequirement ?? []).slice(0, 6).map(item => h('div', { key: item.id, className: FOOT, title: item.interventions === 0 ? 'No manual intervention throughout' : 'Has manual intervention points' },
+              `${item.code || item.id} · ${item.tasks} cards · ${item.interventions} manual interventions${item.interventions === 0 ? ' (zero intervention)' : ''}`)),
           ])),
     h('div', { className: `${PANEL}`, 'data-analytics-panel': 'overview' },
       h('div', { className: PANEL_HEAD },
-        '派单周活与三把尺子',
-        h('span', { className: HINT }, 'AI 每周碰到几张卡 · 需求从创建到签字花多久 · 验收第一次就过多少')),
+        'Weekly Dispatch Activity & Three Yardsticks',
+        h('span', { className: HINT }, 'How many cards AI touches each week · how long a requirement takes from creation to sign-off · how many pass acceptance the first time')),
       h('div', { className: PANEL_BODY },
-        h('div', { className: FOOT }, `派单周活：本周 ${dispatchData.latest} 张卡有 AI 评论 · 目标 ${dispatchData.target} · 近 8 周均值 ${dispatchData.average.toFixed(1)}${dispatchData.meetsTarget ? '（达标）' : ''}`),
+        h('div', { className: FOOT }, `Weekly dispatch activity: ${dispatchData.latest} cards with AI comments this week · target ${dispatchData.target} · 8-week average ${dispatchData.average.toFixed(1)}${dispatchData.meetsTarget ? ' (target met)' : ''}`),
         /* 以前是一串「10/05 0 · 10/12 0 · …」，8 个数字挤成一行看不清趋势；这里用页内已有的 BarRow。 */
         (() => {
           const weeks = dispatchData.weeks ?? []
-          if (weeks.length === 0) return h('div', { className: HINT }, '还没有派单记录。')
+          if (weeks.length === 0) return h('div', { className: HINT }, 'No dispatch records yet.')
           const peak = Math.max(1, ...weeks.map(item => Number(item.cards) || 0))
           const fmt = week => new Date(week).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
           return h('div', { className: 'flex min-w-0 flex-col gap-1', 'data-dispatch-weeks': '' },
@@ -535,15 +535,15 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
               label: fmt(item.week),
               ratio: (Number(item.cards) || 0) / peak,
               display: String(item.cards ?? 0),
-              title: `${fmt(item.week)} 那周：${item.cards ?? 0} 张卡有 AI 评论`,
+              title: `Week of ${fmt(item.week)}: ${item.cards ?? 0} cards with AI comments`,
             })))
         })(),
         gate.rate === null
-          ? h('div', { className: HINT }, '验收一次通过率：还没有走到验收的卡。')
-          : h('div', { className: FOOT }, `被打回过 ${gate.cards - gate.firstPass} 张（分母 ${gate.cards} 张到过待验收）${gate.bounced.length > 0 ? '：' + gate.bounced.map(item => item.code || item.id).join('、') : ''}`),
+          ? h('div', { className: HINT }, 'First-pass acceptance rate: no cards have reached acceptance yet.')
+          : h('div', { className: FOOT }, `${gate.cards - gate.firstPass} sent back (out of ${gate.cards} cards that reached Awaiting Acceptance)${gate.bounced.length > 0 ? ': ' + gate.bounced.map(item => item.code || item.id).join(', ') : ''}`),
         delivery.medianDays === null
-          ? h('div', { className: HINT }, '需求交付时长：还没有签过字的需求。')
-          : h('div', { className: FOOT }, `需求交付时长：中位 ${fmtSpan(delivery.medianDays)}、平均 ${fmtSpan(delivery.avgDays)}（${delivery.count} 条已签字需求）`),
+          ? h('div', { className: HINT }, 'Requirement delivery time: no signed-off requirements yet.')
+          : h('div', { className: FOOT }, `Requirement delivery time: median ${fmtSpan(delivery.medianDays)}, average ${fmtSpan(delivery.avgDays)} (${delivery.count} signed-off requirements)`),
       )),
     ov.total === 0
       ? null
@@ -552,7 +552,7 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
            现在按 UX 评审给的形态收：摘要 → 按原因聚合 → 5 条样本（可点）→ 展开全部（限高内滚）。 */
         const groups = new Map()
         for (const item of ov.list) {
-          const key = item.reason === '' ? '（没写原因）' : String(item.reason)
+          const key = item.reason === '' ? '(no reason given)' : String(item.reason)
           groups.set(key, (groups.get(key) ?? 0) + 1)
         }
         const topGroups = [...groups.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
@@ -561,64 +561,64 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
         const rowOf = (item, index) => h('div', {
           key: `${item.kind}:${item.id}:${index}`,
           className: FOOT + (item.kind === 'card' && typeof onOpenTask === 'function' ? ' cursor-pointer hover:text-text-primary' : ''),
-          title: item.reason === '' ? '这次没写原因' : item.reason,
+          title: item.reason === '' ? 'No reason given this time' : item.reason,
           ...(item.kind === 'card' && typeof onOpenTask === 'function'
             ? { role: 'button', tabIndex: 0, 'data-override-open': item.id, onClick: () => onOpenTask(item.id), onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpenTask(item.id) } } }
             : {}),
-        }, `${item.kind === 'card' ? '卡' : '需求'} ${item.code || item.id} ${item.title} · ${item.by || '（没记签名人）'} · ${fmtTime(item.at)} — ${item.reason === '' ? '（没写原因）' : item.reason}`)
+        }, `${item.kind === 'card' ? 'Card' : 'Requirement'} ${item.code || item.id} ${item.title} · ${item.by || '(signer not recorded)'} · ${fmtTime(item.at)} — ${item.reason === '' ? '(no reason given)' : item.reason}`)
         return h('div', { className: `${PANEL}`, 'data-analytics-panel': 'overview', 'data-override-panel': '' },
           h('div', { className: PANEL_HEAD },
-            `${ov.overLimit ? '超限 · ' : ''}强制放行 ${ov.total} 次`,
-            h('span', { className: HINT }, `卡 ${ov.cards} · 需求 ${ov.requirements}${ov.noReason > 0 ? ` · ${ov.noReason} 次没写原因` : ''}（区间内）`)),
+            `${ov.overLimit ? 'Over limit · ' : ''}Forced overrides ${ov.total}`,
+            h('span', { className: HINT }, `Cards ${ov.cards} · Requirements ${ov.requirements}${ov.noReason > 0 ? ` · ${ov.noReason} without a reason` : ''} (in range)`)),
           ov.overLimit
-            ? h('div', { className: 'px-4 pt-2 text-caption-1-regular text-text-error-primary' }, `本区间已用 ${ov.total} 次，上限是每区间 ${ov.max} 次：这个口子用得太勤了，先看看下面每一次是不是真的必要`)
+            ? h('div', { className: 'px-4 pt-2 text-caption-1-regular text-text-error-primary' }, `${ov.total} used in this range, against a limit of ${ov.max} per range: this escape hatch is being used too often; check below whether each one was really necessary`)
             : null,
           h('div', { className: PANEL_BODY },
-            h('div', { className: FOOT + ' !mt-0' }, `AI 推 ${ov.byAgent ?? 0} 次 · 人推 ${ov.byHuman ?? 0} 次${(ov.byUnknown ?? 0) > 0 ? ` · 没记签名人 ${ov.byUnknown} 次` : ''}${(ov.byPerson ?? []).length > 0 ? ' · 谁放的：' + ov.byPerson.map(item => `${item.by} ${item.count} 次`).join('、') : ''}`),
+            h('div', { className: FOOT + ' !mt-0' }, `By AI ${ov.byAgent ?? 0} · by humans ${ov.byHuman ?? 0}${(ov.byUnknown ?? 0) > 0 ? ` · signer not recorded ${ov.byUnknown}` : ''}${(ov.byPerson ?? []).length > 0 ? ' · by whom: ' + ov.byPerson.map(item => `${item.by} ${item.count}`).join(', ') : ''}`),
             topGroups.length === 0
               ? null
               : h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2', 'data-override-groups': '' },
-                h('span', { className: HINT }, '按原因：'),
+                h('span', { className: HINT }, 'By reason:'),
                 topGroups.map(([reason, count]) => h(ChipField, { key: reason, variant: 'gray', title: reason }, `${reason.length > 28 ? reason.slice(0, 27) + '…' : reason} × ${count}`))),
             samples.length === 0 ? null : h('div', { className: 'flex min-w-0 flex-col', 'data-override-samples': '' }, samples.map(rowOf)),
             rest.length === 0
               ? null
               : h('details', { className: 'rounded-lg border border-separator-border px-3 py-2', 'data-override-rest': '' },
-                h('summary', { className: 'cursor-pointer text-caption-1-regular text-text-secondary' }, `展开其余 ${rest.length} 条`),
+                h('summary', { className: 'cursor-pointer text-caption-1-regular text-text-secondary' }, `Show remaining ${rest.length}`),
                 h('div', { className: 'mt-2 flex max-h-72 min-w-0 flex-col overflow-auto pr-1' }, rest.map((item, index) => rowOf(item, index + 5)))),
             ov.truncated === true || ov.list.length >= 50
-              ? h('div', { className: HINT, 'data-override-truncated': '' }, `只显示前 ${ov.list.length} 条（后端最多给 50 条）；更早的记录请到卡上的历史里看`)
+              ? h('div', { className: HINT, 'data-override-truncated': '' }, `Showing only the first ${ov.list.length} (the backend returns at most 50); see the card history for earlier records`)
               : null,
           ),
         )
       })(),
     h('div', { className: SECTION, 'data-analytics-panel': 'rhythm' },
-      '流程与产能',
-      h('span', { className: HINT }, '周期与停留按上方区间；产能与燃尽固定近 14 天'),
+      'Flow & Throughput',
+      h('span', { className: HINT }, 'Cycle time and dwell follow the range above; throughput and burndown are fixed to the last 14 days'),
     ),
     h('div', { className: GRID, 'data-analytics-panel': 'rhythm' },
       h(ChartCard, {
         className: 'xl:col-span-4',
-        title: '周期分布',
-        aside: `${cycleTotal} 张已完成`,
-        hint: cycleTotal === 0 ? '这个区间里还没有完成的卡。' : '',
-        footer: `平均 ${fmtSpan(data.cycle.avgDays)} · 中位 ${fmtSpan(data.cycle.medianDays)} · P90 ${fmtSpan(data.cycle.p90Days)}（90% 的卡在这个天数内完成）`,
+        title: 'Cycle time distribution',
+        aside: `${cycleTotal} done`,
+        hint: cycleTotal === 0 ? 'No completed cards in this range yet.' : '',
+        footer: `Avg. ${fmtSpan(data.cycle.avgDays)} · median ${fmtSpan(data.cycle.medianDays)} · P90 ${fmtSpan(data.cycle.p90Days)} (90% of cards finish within this time)`,
       },
         (data.cycle.buckets ?? []).map(bucket => h(BarRow, {
           key: bucket.id,
           label: bucket.label,
           ratio: bucket.count / peak,
           display: `${bucket.count}`,
-          title: `${bucket.label}：${bucket.count} 张`,
+          title: `${bucket.label}: ${bucket.count} cards`,
         })),
       ),
       h(ChartCard, {
         className: 'xl:col-span-4',
-        title: '每列停留（平均）',
-        aside: slowestColumn === null ? '' : `瓶颈：${slowestColumn.label} ${fmtDays(slowestColumn.avgDays)}`,
+        title: 'Dwell time per column (average)',
+        aside: slowestColumn === null ? '' : `Bottleneck: ${slowestColumn.label} ${fmtDays(slowestColumn.avgDays)}`,
         footer: slowestColumn === null
-          ? '还没有数据。'
-          : `瓶颈在「${slowestColumn.label}」：占全链路 ${dwellShare}%，现在这一列有 ${slowestColumn.cards} 张卡`,
+          ? 'No data yet.'
+          : `The bottleneck is "${slowestColumn.label}": ${dwellShare}% of the whole pipeline, with ${slowestColumn.cards} cards in this column now`,
       },
         (data.columns ?? []).map(column => h(BarRow, {
           key: column.status,
@@ -626,15 +626,15 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
           ratio: column.avgDays / maxDwell,
           display: fmtDays(column.avgDays),
           tone: 'warn',
-          title: `${column.label}：平均停留 ${fmtSpan(column.avgDays)}（${fmtDays(column.avgDays)}）· 当前 ${column.cards} 张`,
+          title: `${column.label}: avg. dwell ${fmtSpan(column.avgDays)} (${fmtDays(column.avgDays)}) · currently ${column.cards} cards`,
         })),
       ),
       h('div', { className: `${PANEL} xl:col-span-4` },
-        h('div', { className: PANEL_HEAD }, `近 ${throughputDays} 天完成`, h('span', { className: HINT, style: { marginLeft: 'auto' } }, `合计 ${done14} 张`)),
+        h('div', { className: PANEL_HEAD }, `Done in last ${throughputDays} days`, h('span', { className: HINT, style: { marginLeft: 'auto' } }, `${done14} total`)),
         h('div', { className: PANEL_BODY },
           (() => {
             const points = data.throughput ?? []
-            if (points.length === 0) return h('div', { className: HINT }, '还没有完成的卡。')
+            if (points.length === 0) return h('div', { className: HINT }, 'No completed cards yet.')
             const maxCount = Math.max(1, ...points.map(item => Number(item.count) || 0))
             const activeDays = points.filter(item => (Number(item.count) || 0) > 0).length
             return [
@@ -643,7 +643,7 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
               h('div', { key: 'bars', className: 'flex h-24 items-end gap-1 border-b border-separator-border pt-4' },
                 points.map(point => {
                   const count = Number(point.count) || 0
-                  return h('div', { key: point.day, className: 'flex h-full flex-1 flex-col items-center justify-end', title: `${point.day}：完成 ${count} 张` },
+                  return h('div', { key: point.day, className: 'flex h-full flex-1 flex-col items-center justify-end', title: `${point.day}: ${count} done` },
                     count > 0 ? h('span', { className: 'mb-0.5 text-caption-2-medium tabular-nums text-text-secondary' }, String(count)) : null,
                     count > 0
                       ? h('div', { className: 'w-[62%] rounded-t bg-accent-500', style: { height: `calc(${Math.round((count / maxCount) * 100)}% - 18px)` } })
@@ -653,51 +653,51 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
                 h('span', null, points[0]?.day ?? ''),
                 h('span', null, points[points.length - 1]?.day ?? '')),
               h('div', { key: 'foot', className: FOOT },
-                `${points.length} 天里 ${activeDays} 天有卡完成 · 合计 ${done14} 张 · 日均 ${(done14 / Math.max(1, throughputDays)).toFixed(1)} 张 · 纵轴按单日峰值 ${maxCount} 张`),
+                `Cards completed on ${activeDays} of ${points.length} days · ${done14} total · ${(done14 / Math.max(1, throughputDays)).toFixed(1)} per day · y-axis scaled to the daily peak of ${maxCount}`),
             ]
           })(),
         ),
       ),
     ),
     h('div', { className: SECTION, 'data-analytics-panel': 'quality' },
-      'AI 质量与成本',
-      h('span', { className: HINT }, 'AI 交的东西被验收多少 · 哪些卡来回折腾 · 花了多少钱'),
+      'AI Quality & Cost',
+      h('span', { className: HINT }, 'How much of what AI delivers gets accepted · which cards keep bouncing back · how much it costs'),
     ),
     h('div', { className: GRID, 'data-analytics-panel': 'quality' },
       h('div', { className: `${PANEL} xl:col-span-4` },
-        h('div', { className: PANEL_HEAD }, '按专家看质量', h('span', { className: HINT }, '派单量来自运行日志（内存最近 300 条）')),
+        h('div', { className: PANEL_HEAD }, 'Quality by Expert', h('span', { className: HINT }, 'Dispatch counts come from the run log (latest 300 entries in memory)')),
         h('div', { className: PANEL_BODY },
           quality === null
-            ? h('div', { className: HINT }, secondaryLoading ? '正在算…' : '还没算出来')
+            ? h('div', { className: HINT }, secondaryLoading ? 'Calculating…' : 'Not calculated yet')
             : (quality.experts ?? []).length === 0
-              ? h('div', { className: HINT }, '还没有派出过活')
+              ? h('div', { className: HINT }, 'No work dispatched yet')
               : h('div', null,
                 (quality.experts ?? []).slice(0, 8).map(item => {
                   /* 红不红跟「屏幕上那个数」同源：一次过 < 50% 才红。以前按 reworkRate >= 40 上色，
                      而 reworkRate 压根没显示 —— 结果 5 行全红，连 75% 的那行也红（评审 P0-3）。 */
                   const bad = item.firstPassRate !== null && item.firstPassRate < 50
                   return h('div', { className: KV, key: item.expert },
-                    h('span', {}, `${expertNameOf(item.expert) || item.label} · ${item.dispatched} 次`),
+                    h('span', {}, `${expertNameOf(item.expert) || item.label} · ${item.dispatched} dispatches`),
                     h('b', { className: bad ? 'text-text-error-primary' : undefined },
-                      `${item.done}/${item.cards} 完成 · 一次过 ${item.firstPassRate === null ? '—' : item.firstPassRate + '%'}${item.reworkRate === null ? '' : ` · 返工 ${item.reworkRate}%`}`))
+                      `${item.done}/${item.cards} done · first pass ${item.firstPassRate === null ? '—' : item.firstPassRate + '%'}${item.reworkRate === null ? '' : ` · rework ${item.reworkRate}%`}`))
                 }),
                 h('div', { className: HINT, style: { marginTop: 8 } },
-                  `合计：派单 ${quality.totals.dispatched} 次 · 平均每次 ${fmtElapsed(quality.totals.avgMs)} · 返工率 ${quality.totals.reworkRate === null ? '—' : quality.totals.reworkRate + '%'} · AI 失败 ${quality.totals.failures} 次 · 缺陷重开 ${quality.totals.reopens} 次`),
+                  `Total: ${quality.totals.dispatched} dispatches · avg. ${fmtElapsed(quality.totals.avgMs)} each · rework rate ${quality.totals.reworkRate === null ? '—' : quality.totals.reworkRate + '%'} · ${quality.totals.failures} AI failures · ${quality.totals.reopens} bug reopens`),
                 h('div', { className: HINT }, quality.cost?.note ?? ''),
               ),
         ),
       ),
       h('div', { className: `${PANEL} xl:col-span-8` },
-        h('div', { className: PANEL_HEAD }, 'AI 产出质量', h('span', { className: HINT, style: { marginLeft: 'auto' } }, '分母写全，别让人二次推理')),
+        h('div', { className: PANEL_HEAD }, 'AI Output Quality', h('span', { className: HINT, style: { marginLeft: 'auto' } }, 'Denominators are spelled out so nobody has to infer them')),
         h('div', { className: PANEL_BODY },
           /* 每一行都把「分母/单位」写全：原来 7 行 5 种写法，49 和 0 连分母都没有（评审 P2-10）。 */
-          h('div', { className: KV }, h('span', {}, '交付物由专家登记'), h('b', {}, `${data.ai.artifactsAi} 件 / 共 ${data.ai.artifactsTotal} 件`)),
-          h('div', { className: KV }, h('span', {}, '其中被人验收'), h('b', { className: data.ai.acceptedRate !== null && data.ai.acceptedRate < 0.5 ? 'text-text-error-primary' : undefined }, `${data.ai.accepted} 件（${pct1(data.ai.acceptedRate)}）`)),
-          h('div', { className: KV }, h('span', {}, '缺正文（只有标题）'), h('b', { className: data.ai.emptyBody > 0 ? 'text-text-error-primary' : undefined }, `${data.ai.emptyBody} 件`)),
-          h('div', { className: KV }, h('span', {}, '写码卡有执行记录'), h('b', {}, `${data.ai.codingTasks} 张`)),
-          h('div', { className: KV }, h('span', {}, '评审通过 / 要求修改'), h('b', {}, `${data.ai.codingApproved} 次 / ${data.ai.codingChanges} 次`)),
-          h('div', { className: KV }, h('span', {}, '单测通过'), h('b', { className: data.ai.unitTests > 0 && data.ai.unitPassed < data.ai.unitTests ? 'text-text-error-primary' : undefined }, `${data.ai.unitPassed}/${data.ai.unitTests}（${pct1(data.ai.unitPassRate)}）`)),
-          h('div', { className: KV }, h('span', {}, '已合并'), h('b', {}, `${data.ai.merged} 条 MR`)),
+          h('div', { className: KV }, h('span', {}, 'Deliverables registered by Experts'), h('b', {}, `${data.ai.artifactsAi} of ${data.ai.artifactsTotal} total`)),
+          h('div', { className: KV }, h('span', {}, 'Of which accepted by a person'), h('b', { className: data.ai.acceptedRate !== null && data.ai.acceptedRate < 0.5 ? 'text-text-error-primary' : undefined }, `${data.ai.accepted} (${pct1(data.ai.acceptedRate)})`)),
+          h('div', { className: KV }, h('span', {}, 'Missing body (title only)'), h('b', { className: data.ai.emptyBody > 0 ? 'text-text-error-primary' : undefined }, `${data.ai.emptyBody}`)),
+          h('div', { className: KV }, h('span', {}, 'Coding cards with run records'), h('b', {}, `${data.ai.codingTasks}`)),
+          h('div', { className: KV }, h('span', {}, 'Review approved / changes requested'), h('b', {}, `${data.ai.codingApproved} / ${data.ai.codingChanges}`)),
+          h('div', { className: KV }, h('span', {}, 'Unit tests passed'), h('b', { className: data.ai.unitTests > 0 && data.ai.unitPassed < data.ai.unitTests ? 'text-text-error-primary' : undefined }, `${data.ai.unitPassed}/${data.ai.unitTests} (${pct1(data.ai.unitPassRate)})`)),
+          h('div', { className: KV }, h('span', {}, 'Merged'), h('b', {}, `${data.ai.merged} MRs`)),
         ),
       ),
       renderReworkPanel(),
@@ -708,106 +708,106 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
         /* 全 0 时不再铺 8 行空轨道（每行一条 500px 的灰条，占 420px 高）：收成一行 + 入口（评审 P1-2）。 */
         ? h('div', { className: 'xl:col-span-4' },
           h('div', { className: PANEL },
-            h('div', { className: PANEL_HEAD }, '团队负载', h('span', { className: HINT, style: { marginLeft: 'auto' } }, `${load?.busy ?? 0} 位在跑`)),
+            h('div', { className: PANEL_HEAD }, 'Team Workload', h('span', { className: HINT, style: { marginLeft: 'auto' } }, `${load?.busy ?? 0} running`)),
             h('div', { className: PANEL_BODY },
               h(EmptyState, {
-                title: `${enabledExperts.length} 位在岗，手上 0 张，没有逾期的`,
-                hint: '卡都在队列里等着派单，或者这个区间没有在办的卡',
+                title: `${enabledExperts.length} on duty, none holding cards, nothing overdue`,
+                hint: 'Cards are all queued waiting for dispatch, or there are no open cards in this range',
               }))))
         : h('div', { className: `${PANEL} xl:col-span-4` },
-        h('div', { className: PANEL_HEAD }, '团队负载', h('span', { className: HINT, style: { marginLeft: 'auto' } }, `${load?.busy ?? 0} 位在跑`)),
+        h('div', { className: PANEL_HEAD }, 'Team Workload', h('span', { className: HINT, style: { marginLeft: 'auto' } }, `${load?.busy ?? 0} running`)),
         h('div', { className: PANEL_BODY },
           load === null
-            ? h('div', { className: HINT }, secondaryLoading ? '正在加载团队负载…' : '负载数据没加载出来。')
+            ? h('div', { className: HINT }, secondaryLoading ? 'Loading team workload…' : 'Workload data failed to load.')
             : (load.experts ?? []).filter(item => item.enabled).length === 0
-            ? h(EmptyState, { title: '还没有启用的专家。' })
+            ? h(EmptyState, { title: 'No enabled Experts yet.' })
             : (load?.experts ?? []).filter(item => item.enabled).map(item => h('div', { key: item.id, className: 'grid grid-cols-[106px_minmax(0,1fr)_84px] items-center gap-2 py-1 text-body-2-regular' },
               h('span', { className: 'text-text-secondary' }, `${item.name}`),
               /* 负载是「容量占用」，用官方 Meter（role=meter）；完成率才用 ProgressBar。 */
               h(Meter, {
                 value: Number(item.open) || 0,
                 maxValue: Math.max(1, ...(load.experts ?? []).map(entry => Number(entry.open) || 0)),
-                'aria-label': `${item.name} 在办 ${item.open} 张`,
+                'aria-label': `${item.name}: ${item.open} open`,
                 showValueLabel: false,
                 size: 'sm',
                 tone: Number(item.overdue) > 0 ? 'error' : 'accent',
                 className: 'min-w-0',
               }),
-              h('span', { className: 'text-right tabular-nums text-text-secondary' }, `在办 ${item.open}${item.running > 0 ? ` · 跑 ${item.running}` : ''}${item.overdue > 0 ? ` · 逾期 ${item.overdue}` : ''}`),
+              h('span', { className: 'text-right tabular-nums text-text-secondary' }, `Open ${item.open}${item.running > 0 ? ` · running ${item.running}` : ''}${item.overdue > 0 ? ` · overdue ${item.overdue}` : ''}`),
             )),
           h('div', { className: FOOT },
-            `${enabledExperts.length} 位在岗，手上合计 ${loadOpen} 张${loadOverdue > 0 ? `，其中 ${loadOverdue} 张逾期` : '，没有逾期的'}`),
+            `${enabledExperts.length} on duty, ${loadOpen} cards in hand in total${loadOverdue > 0 ? `, ${loadOverdue} of them overdue` : ', none overdue'}`),
         ),
       ),
       h('div', { className: `${PANEL} xl:col-span-8` },
-        h('div', { className: PANEL_HEAD }, '燃尽（近 14 天剩余）', h('span', { className: HINT, style: { marginLeft: 'auto' } }, `净减少 ${Math.max(0, (burn?.series ?? []).reduce((acc, point) => Math.max(acc, Number(point.created) - Number(point.remaining)), 0))} 张 · 现在还剩 ${burn?.now?.remaining ?? 0} 张`)),
+        h('div', { className: PANEL_HEAD }, 'Burndown (remaining over last 14 days)', h('span', { className: HINT, style: { marginLeft: 'auto' } }, `Net reduction ${Math.max(0, (burn?.series ?? []).reduce((acc, point) => Math.max(acc, Number(point.created) - Number(point.remaining)), 0))} · ${burn?.now?.remaining ?? 0} remaining now`)),
         h('div', { className: PANEL_BODY },
           h(BurnChart, { series: burn?.series ?? [] }),
           h('div', { className: FOOT },
             burnTail === null
-              ? '还没有数据。'
-              : `累计建 ${burnTail.created} · 累计完成 ${burnTail.done} · 现在还剩 ${burnTail.remaining} 张`),
+              ? 'No data yet.'
+              : `Created ${burnTail.created} in total · done ${burnTail.done} in total · ${burnTail.remaining} remaining now`),
         ),
       ),
     ),
     h('div', { className: SECTION, 'data-analytics-panel': 'quality' },
-      '成本',
-      h('span', { className: HINT }, '派单花了多少 · 钱是怎么算出来的 · 哪些模型还没配价目'),
+      'Cost',
+      h('span', { className: HINT }, 'How much dispatching cost · how the money is calculated · which models have no price configured yet'),
     ),
     h('div', { className: GRID, 'data-analytics-panel': 'quality' },
       h('div', { className: `${PANEL} xl:col-span-12` },
-        h('div', { className: PANEL_HEAD }, 'AI 执行成本', h('span', { className: HINT, style: { marginLeft: 'auto' } }, `${costs?.total ?? 0} 次派单`)),
+        h('div', { className: PANEL_HEAD }, 'AI Execution Cost', h('span', { className: HINT, style: { marginLeft: 'auto' } }, `${costs?.total ?? 0} dispatches`)),
         h('div', { className: PANEL_BODY },
           costs?.usage?.totals === null || costs?.usage?.totals === undefined
             ? null
-            : h('div', { className: KV }, h('span', {}, 'token 用量'),
+            : h('div', { className: KV }, h('span', {}, 'Token usage'),
               h('b', {}, (costs.usage.totals.total / 1000).toFixed(1) + 'k'),
               h('span', { className: HINT, style: { marginLeft: 8 } },
-                '入 ' + (costs.usage.totals.input / 1000).toFixed(1) + 'k · 出 ' + (costs.usage.totals.output / 1000).toFixed(1) + 'k · 缓存 ' + (costs.usage.totals.cacheRead / 1000).toFixed(1) + 'k')),
+                'in ' + (costs.usage.totals.input / 1000).toFixed(1) + 'k · out ' + (costs.usage.totals.output / 1000).toFixed(1) + 'k · cache ' + (costs.usage.totals.cacheRead / 1000).toFixed(1) + 'k')),
           costs?.usage?.totals === null || costs?.usage?.totals === undefined
             ? null
-            : h('div', { className: KV }, h('span', {}, '预估花费'),
-              h('b', {}, costs.usage.totals.cost === null ? '未知（价目表没配）' : '¥' + Number(costs.usage.totals.cost).toFixed(2)),
+            : h('div', { className: KV }, h('span', {}, 'Estimated cost'),
+              h('b', {}, costs.usage.totals.cost === null ? 'Unknown (no price table configured)' : '¥' + Number(costs.usage.totals.cost).toFixed(2)),
               (costs.usage.totals.unknownCalls ?? 0) > 0
-                ? h('span', { className: HINT, style: { marginLeft: 8 } }, costs.usage.totals.unknownCalls + ' 次无价目')
+                ? h('span', { className: HINT, style: { marginLeft: 8 } }, costs.usage.totals.unknownCalls + ' calls without a price')
                 : null),
-          h('div', { className: KV }, h('span', {}, '平均执行时长'), h('b', {}, `${Math.round((costs?.avgMs ?? 0) / 1000)} 秒`)),
-          (costs?.byModel ?? []).slice(0, 3).map(item => h('div', { key: `m-${item.key}`, className: KV }, h('span', {}, `模型 ${item.key}`), h('b', {}, `${item.runs} 次`))),
-          (costs?.byPromptVersion ?? []).slice(0, 3).map(item => h('div', { key: `p-${item.key}`, className: KV }, h('span', {}, `提示词 ${item.key}`), h('b', {}, `${item.runs} 次`))),
+          h('div', { className: KV }, h('span', {}, 'Average run time'), h('b', {}, `${Math.round((costs?.avgMs ?? 0) / 1000)} s`)),
+          (costs?.byModel ?? []).slice(0, 3).map(item => h('div', { key: `m-${item.key}`, className: KV }, h('span', {}, `Model ${item.key}`), h('b', {}, `${item.runs} runs`))),
+          (costs?.byPromptVersion ?? []).slice(0, 3).map(item => h('div', { key: `p-${item.key}`, className: KV }, h('span', {}, `Prompt ${item.key}`), h('b', {}, `${item.runs} runs`))),
           // 钱是怎么来的，得写在钱旁边：币种、单位、价目表在哪维护、配了几个模型。
           h('div', { className: HINT, 'data-price-source': String(priceCount) },
-            `币种 ¥（元）· 单位：元 / 百万 token · 价目来源：设置 →「成本与预算」的价目表（已配 ${priceCount} 个模型）` +
-            (priceCount === 0 ? '，现在只统计 token、不算钱' : '')),
+            `Currency ¥ (CNY) · Unit: CNY per million tokens · Price source: the price table under Settings → "Cost & Budget" (${priceCount} models configured)` +
+            (priceCount === 0 ? '; currently only tokens are counted, not money' : '')),
           (costs?.usage?.unpricedModels ?? []).length === 0
             ? null
             : h('div', { className: HINT, 'data-unpriced': String(costs.usage.unpricedModels.length) },
-              '未配价目的模型：' + costs.usage.unpricedModels.map(item => item.model + ' ×' + item.calls).join('、'),
+              'Models without a price: ' + costs.usage.unpricedModels.map(item => item.model + ' ×' + item.calls).join(', '),
               typeof onFixPrices === 'function'
                 ? h(Button, {
                   variant: 'ghost', size: 'xs', className: 'ms-2',
-                  title: '把缺价目的模型带进设置页的价目表，填好单价保存即可算钱',
+                  title: 'Bring the unpriced models into the price table in Settings; fill in the unit prices and save to calculate cost',
                   onClick: () => onFixPrices(costs.usage.unpricedModels.map(item => item.model)),
-                }, '补价目')
+                }, 'Add prices')
                 : null),
           h('div', { className: HINT }, costs?.note ?? ''),
           costs?.budget === null || costs?.budget === undefined
             ? null
             : h('div', { style: { marginTop: 8 } },
               h('div', { className: KV },
-                h('span', {}, '预算使用'),
+                h('span', {}, 'Budget usage'),
                 h('b', { style: { color: costs.budget.level === 'over' ? 'var(--color-text-error-primary)' : costs.budget.level === 'warn' ? 'var(--color-status-yellow-text)' : undefined } },
                   `${Math.max(costs.budget.runRate, costs.budget.hourRate)}%`),
               ),
               h(Meter, {
                 value: Math.min(100, Math.max(costs.budget.runRate, costs.budget.hourRate)),
                 maxValue: 100,
-                'aria-label': '预算使用',
+                'aria-label': 'Budget usage',
                 showValueLabel: false,
                 size: 'md',
                 tone: costs.budget.level === 'over' ? 'error' : costs.budget.level === 'warn' ? 'warning' : 'accent',
               }),
               h('div', { className: HINT },
-                `${costs.budget.runs}/${costs.budget.budgetRuns} 次 · ${costs.budget.hours}/${costs.budget.budgetHours} 小时 · ${costs.budget.hint}`),
+                `${costs.budget.runs}/${costs.budget.budgetRuns} runs · ${costs.budget.hours}/${costs.budget.budgetHours} hours · ${costs.budget.hint}`),
             ),
         ),
       ),

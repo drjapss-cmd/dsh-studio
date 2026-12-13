@@ -9,7 +9,7 @@ const cleanOne = (raw, index) => {
   if (body === '') return undefined
   return {
     id: String(raw.id ?? '').trim() || `rc-${index + 1}`,
-    by: String(raw.by ?? '').trim().slice(0, 60) || '人',
+    by: String(raw.by ?? '').trim().slice(0, 60) || 'User',
     at: Number(raw.at) > 0 ? Number(raw.at) : 0,
     body,
     // 改过的评论留一版旧正文，和卡片的 comments 一样「改删都留痕」
@@ -32,10 +32,10 @@ export function sanitizeRequirementComments(raw) {
 export function appendRequirementComment(list, { body, by, at = Date.now(), id } = {}) {
   const next = sanitizeRequirementComments(list)
   const text = String(body ?? '').trim()
-  if (text === '') throw new Error('评论不能为空')
-  if (next.length >= 200) throw new Error('一条需求最多 200 条评论：先删掉过期的')
+  if (text === '') throw new Error('Comment cannot be empty')
+  if (next.length >= 200) throw new Error('A requirement can have at most 200 comments: delete outdated ones first')
   const entry = cleanOne({ id: id ?? `rc-${Math.random().toString(16).slice(2, 8)}`, by, at, body: text }, next.length)
-  if (entry === undefined) throw new Error('评论不能为空')
+  if (entry === undefined) throw new Error('Comment cannot be empty')
   return [...next, entry]
 }
 
@@ -46,9 +46,9 @@ export function updateRequirementComment(list, { commentId, body, by, at = Date.
   const target = next.find(item => item.id === id)
   if (target === undefined) throw new Error(`no comment ${id}`)
   const text = String(body ?? '').trim()
-  if (text === '') throw new Error('评论不能为空')
+  if (text === '') throw new Error('Comment cannot be empty')
   return next.map(item => (item.id === id
-    ? { ...item, body: text.slice(0, 4000), edits: [...(item.edits ?? []), { at, by: String(by ?? '人').slice(0, 60), body: item.body }].slice(-5) }
+    ? { ...item, body: text.slice(0, 4000), edits: [...(item.edits ?? []), { at, by: String(by ?? 'User').slice(0, 60), body: item.body }].slice(-5) }
     : item))
 }
 

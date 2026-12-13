@@ -59,7 +59,7 @@ export function skillUsage(state) {
 
 /** 一句话读数（工具与面板共用）：没被用过要说「还没被用上」，而不是显示 0 张卡。 */
 export function skillUsageLine(row) {
-  if (row === undefined || row === null || row.cards === 0) return '还没被用上（挂它的专家还没接过卡）'
-  const rate = row.reworkRate === null ? '' : `，其中 ${row.rework} 张被打回（${row.reworkRate}%）`
-  return `用上 ${row.cards} 张卡（完成 ${row.done}）${rate}`
+  if (row === undefined || row === null || row.cards === 0) return 'Not used yet (the experts it is attached to have not taken any card)'
+  const rate = row.reworkRate === null ? '' : `, of which ${row.rework} were sent back (${row.reworkRate}%)`
+  return `Used on ${row.cards} cards (${row.done} done)${rate}`
 }

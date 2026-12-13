@@ -7,7 +7,7 @@ const registry = []
  *  @param run   真正执行，签名 (item, env, config, seedVars) => { ok, status, ms, error, preview }
  */
 export function registerRunner(kind, { match, run }) {
-  if (typeof match !== 'function' || typeof run !== 'function') throw new Error('registerRunner 需要 match 与 run')
+  if (typeof match !== 'function' || typeof run !== 'function') throw new Error('registerRunner needs match and run')
   const at = registry.findIndex(entry => entry.kind === kind)
   const entry = { kind, match, run }
   if (at >= 0) registry[at] = entry

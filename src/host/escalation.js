@@ -56,7 +56,7 @@ export function escalationFor(config, expertId) {
   const sandbox = String(expert?.sandbox ?? '').trim() || String(agents.sandbox ?? '').trim() || 'workspace-write'
   const configured = sanitizeEscalation(agents.escalation)
   if (sandbox === 'read-only') {
-    return { mode: 'deny', configured, sandbox, reason: '沙箱是只读：提权一律拒绝' }
+    return { mode: 'deny', configured, sandbox, reason: 'The sandbox is read-only: elevation is always denied' }
   }
   return { mode: configured, configured, sandbox, reason: '' }
 }

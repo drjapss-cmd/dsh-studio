@@ -78,7 +78,7 @@ if (method === 'POST' && route === '/contexts') {
       .filter(item => wantedSession === '' || sessionIdOf(item) === wantedSession)
       .sort((a, b) => Number(b.at) - Number(a.at))
     if (mine.length === 0) {
-      host.sendJson(res, 200, { ok: false, error: '这个专家还没有会话记录' })
+      host.sendJson(res, 200, { ok: false, error: 'This expert has no session records yet' })
       return true
     }
     const expertConfig = (store.snapshot().config.experts ?? []).find(item => item.id === expert) ?? {}
@@ -210,10 +210,10 @@ if (method === 'POST' && route === '/contexts') {
         hourRate,
         level,
         hint: level === 'over'
-          ? '已经超出预算：要么调高预算，要么停下来看看是不是有卡在空转'
+          ? 'Budget exceeded: either raise the budget, or stop and check whether a card is spinning idle'
           : level === 'warn'
-            ? `已用到 ${Math.max(runRate, hourRate)}%，超过 ${budget.warnAt}% 会在这里标黄`
-            : '预算内',
+            ? `${Math.max(runRate, hourRate)}% used; above ${budget.warnAt}% it turns yellow here`
+            : 'Within budget',
       },
     })
     return true

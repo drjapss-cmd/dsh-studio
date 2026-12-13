@@ -82,16 +82,16 @@ for (const file of sourceFiles.filter((item) => item.endsWith('.jsx') || item.en
    这类问题靠看一眼代码发现不了，只能在这里拦。 */
 
 const SINGLE_IMPL = [
-  ['@radix-ui/react-select', 'BoardUI 的 Select（web/src/components/base/select）'],
-  ['@radix-ui/react-switch', 'BoardUI 的 Switch（web/src/components/base/switch）'],
-  ['@radix-ui/react-progress', 'BoardUI 的 Meter / ProgressBar（web/src/components/base/{meter,progress}）'],
+  ['@radix-ui/react-select', 'BoardUI Select (web/src/components/base/select)'],
+  ['@radix-ui/react-switch', 'BoardUI Switch (web/src/components/base/switch)'],
+  ['@radix-ui/react-progress', 'BoardUI Meter / ProgressBar (web/src/components/base/{meter,progress})'],
 ]
 for (const file of sourceFiles) {
   if (!/\.(js|jsx|ts|tsx)$/.test(rel(file))) continue
   const text = read(file)
   for (const [pkg, instead] of SINGLE_IMPL) {
     if (text.includes(`from '${pkg}'`) || text.includes(`from "${pkg}"`)) {
-      failures.push(`${rel(file)} imports ${pkg}; 全站只允许一套实现，改用 ${instead}`)
+      failures.push(`${rel(file)} imports ${pkg}; only one implementation is allowed site-wide, use ${instead} instead`)
     }
   }
 }
@@ -108,12 +108,12 @@ if (existsSync(indexCss)) {
   const order = css.match(/@layer\s+properties\s*,\s*theme\s*,\s*base\s*,\s*components\s*,\s*utilities\s*;/)
   const firstImport = css.indexOf('@import')
   if (!order) {
-    failures.push('web/src/index.css 缺少层序声明 `@layer properties, theme, base, components, utilities;`')
+    failures.push('web/src/index.css is missing the layer order declaration `@layer properties, theme, base, components, utilities;`')
   } else if (firstImport >= 0 && order.index > firstImport) {
-    failures.push('web/src/index.css 的层序声明必须在第一条 @import 之前（否则 base 会压过 utilities）')
+    failures.push('The layer order declaration in web/src/index.css must come before the first @import (otherwise base overrides utilities)')
   }
   if (!/\[data-dsh-studio\]\[data-dsh-studio-portal\][\s\S]{0,400}?z-index:\s*\d+/.test(css)) {
-    failures.push('[data-dsh-studio-portal] 缺少 z-index：门户容器是 position:fixed（自建层叠上下文），没有 z-index 时下拉/弹窗会排在页面内容下面')
+    failures.push('[data-dsh-studio-portal] is missing z-index: the portal container is position:fixed (creates its own stacking context); without a z-index, dropdowns/dialogs end up below the page content')
   }
 }
 
@@ -134,7 +134,7 @@ if (existsSync(indexCss)) {
     }
   }
   if (hits.length > 4) {
-    failures.push('内联硬编码颜色 ' + hits.length + ' 处（上限 4）：' + hits.slice(0, 3).join(' | '))
+    failures.push('Inline hard-coded colors: ' + hits.length + ' (limit 4): ' + hits.slice(0, 3).join(' | '))
   }
 }
 

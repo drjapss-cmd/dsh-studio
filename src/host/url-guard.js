@@ -18,18 +18,18 @@ export function hostAllowed(host, allowHosts) {
 /** 把用例里的相对地址拼成绝对 URL；不合法或 host 不在白名单就抛错（错误文案直接给人看）。 */
 export function resolveAllowedUrl(raw, baseUrl, allowHosts) {
   const value = String(raw ?? '').trim()
-  if (value.length === 0) throw new Error('这条用例没有配访问地址')
+  if (value.length === 0) throw new Error('This test case has no URL configured')
   let url
   try {
     url = new URL(value, String(baseUrl ?? '').trim() === '' ? undefined : String(baseUrl).trim())
   } catch {
-    throw new Error(`地址不合法：${value}`)
+    throw new Error(`Invalid URL: ${value}`)
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error(`只允许 http/https：${url.protocol}`)
+    throw new Error(`Only http/https is allowed: ${url.protocol}`)
   }
   if (!hostAllowed(url.hostname, allowHosts)) {
-    throw new Error(`host ${url.hostname} 不在允许列表里（设置 → 测试执行 → 允许访问的域名）`)
+    throw new Error(`host ${url.hostname} is not in the allow list (Settings → Test execution → Allowed domains)`)
   }
   return url
 }

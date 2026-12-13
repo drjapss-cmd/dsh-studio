@@ -287,7 +287,7 @@ export class StudioStore {
       if (task.status === LEGACY_BLOCKED_STATUS) {
         task.blocked = {
           at: Number(task.updatedAt) || Date.now(),
-          by: '迁移',
+          by: 'Migration',
           reason: String(task.blockedReason ?? '').slice(0, 500),
         }
         task.status = 'clarify'
@@ -367,7 +367,7 @@ export class StudioStore {
         if (String(expert.prompt ?? '').trim() !== '') continue
         const template = DEFAULT_ROLES[expert.role]?.prompt
         if (template === undefined) continue
-        expert.prompt = expert.domain ? `你是${expert.domain}业务线的${DEFAULT_ROLES[expert.role].name}。\n${template}` : template
+        expert.prompt = expert.domain ? `You are the ${DEFAULT_ROLES[expert.role].name} for the ${expert.domain} line of business.\n${template}` : template
       }
       for (const expert of this.state.config.experts ?? []) {
         expert.promptVersion = createHash('sha1').update(String(expert.prompt ?? '')).digest('hex').slice(0, 8)
@@ -380,7 +380,7 @@ export class StudioStore {
         const template = DEFAULT_ROLES[expert.role]?.prompt
         if (template === undefined) continue
         if (String(expert.prompt ?? '').trim().length >= 20) continue
-        expert.prompt = `你是${expert.domain || ''}业务线的${DEFAULT_ROLES[expert.role].name}。\n${template}`
+        expert.prompt = `You are the ${DEFAULT_ROLES[expert.role].name} for the ${expert.domain || ''} line of business.\n${template}`
         expert.promptVersion = createHash('sha1').update(expert.prompt).digest('hex').slice(0, 8)
       }
       this.state.config.schema = 5
@@ -717,7 +717,7 @@ export class StudioStore {
         let stored = 0
         try { stored = Number(JSON.parse(row.value)?.revision ?? 0) } catch { stored = 0 }
         if (stored !== this.baseRevision) {
-          throw new Error(`状态已被其它进程修改（磁盘 revision=${stored}，本进程基于 ${this.baseRevision}）：这次改动没有保存，请刷新后重试`)
+          throw new Error(`State was modified by another process (on-disk revision=${stored}, this process is based on ${this.baseRevision}): this change was not saved, please refresh and retry`)
         }
       }
       this.db.prepare('INSERT INTO snapshots (at, revision, bytes, blob) VALUES (?, ?, ?, ?)')
@@ -748,9 +748,9 @@ export class StudioStore {
 
   /** 回滚到某个快照（会先给当前状态再存一版，避免回滚本身丢数据）。 */
   async restoreSnapshot(id) {
-    if (this.db === null) throw new Error('当前是单文件模式，没有快照可回滚')
+    if (this.db === null) throw new Error('Running in single-file mode: there are no snapshots to roll back to')
     const row = this.db.prepare('SELECT blob FROM snapshots WHERE id = ?').get(Number(id))
-    if (row === undefined) throw new Error(`没有快照 ${id}`)
+    if (row === undefined) throw new Error(`No snapshot ${id}`)
     const saved = JSON.parse(String(row.blob))
     await this.#persist()
     this.state = {

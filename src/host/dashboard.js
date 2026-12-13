@@ -1,18 +1,18 @@
 import { openBlockedOf } from './blocked.js'
 import { statusFlow } from './delivery.js'
-/* 工作台汇总（从 executor.js 抬出来：那边有 2000 行闸门）。
+/* Dashboard summary (lifted out of executor.js: that one has a 2000-line gate).
  *
- * 只做汇总、不改数据。两个刻意的口径：
- *   - 列表每类最多 6 条（首屏放得下），但**总数**一起下发（listTotal），
- *     否则 KPI 写「逾期 12」、下面只列 6 行，剩下 6 张无从得知；
- *   - 停摆（stalled）不是「跑了很久」，而是「派单印记还挂在这一列、会话已经不在」——
- *     这种卡不会自己恢复，也不会被自动派单，必须单独数出来。
+ * Only summarizes, never changes data. Two deliberate definitions:
+ *   - Each list category shows at most 6 items (fits the first screen), but the **total** is sent along (listTotal),
+ *     otherwise the KPI says "overdue 12" while only 6 rows are listed below and the other 6 cards cannot be found;
+ *   - Stalled is not "ran for a long time" but "the dispatch stamp is still on this column while the session is gone" -
+ *     such a card will not recover by itself and will not be auto-dispatched, so it must be counted separately.
  *
- * 依赖（准出、SLA、发布门禁、集成健康、派单器）由调用方传入：这里不 import
- * 有宿主依赖的模块，避免和 executor 成环。
+ * Dependencies (exit gate, SLA, release gate, integration health, dispatcher) are passed in by the caller: this does not import
+ * modules that have host dependencies, to avoid a cycle with executor.
  *
- * 取名时不用被注入方的原名（下面统一读 deps.xxx 再起别名），是因为仓库里有一条契约测试
- * 专门查「用了别的模块导出的符号却没 import」——那些名字一旦裸着出现就会被判红。
+ * Injected dependencies are not given their original names (below we read deps.xxx uniformly and then alias them), because the repo has a contract test
+ * that checks for "uses a symbol exported by another module without importing it" - such names, once they appear bare, are flagged red.
  * @param deps  { taskExitGate, bugSla, releaseGate, healthReport, activeRunCount, runLog, stalledCtx }
  */
 import { isStalled } from './dispatch-state.js'
@@ -21,12 +21,12 @@ import { requirementProgress } from './requirement-gate.js'
 import { STATUSES } from './domain.js'
 
 /**
- * 待测试 / 待验收卡的准出摘要（`/state` 下发用）。
+ * Exit-gate summary for In Test / Awaiting Acceptance cards (sent with `/state`).
  *
- * 存在的理由：看板点「准出被拦」跳过来时要按这个筛选，而看板拿到的只是 `/state` 上的卡 ——
- * 以前它读的是 `task.gate`，`/state` 里根本没有这个字段，于是点进去永远是**空板**。
- * 口径只在这里算一次：工作台的 `gateFailed` 与看板的「准出被拦」都按 `ready === false`。
- * 只对这两列算（dashboard 也只数这两列），其余列返回 null，不给 /state 加无谓的体积。
+ * Why it exists: when the Board's "exit blocked" is clicked, it jumps here and must filter by this, but the Board only gets the cards in `/state` -
+ * it used to read `task.gate`, a field that does not exist in `/state` at all, so clicking through always showed an **empty board**.
+ * The definition is computed only here, once: the Dashboard's `gateFailed` and the Board's "exit blocked" both use `ready === false`.
+ * Only computed for these two columns (the dashboard only counts those two too); other columns return null so /state does not grow needlessly.
  */
 export function exitGateSummary(state, task, exitGate) {
   const status = String(task?.status ?? '')
@@ -59,15 +59,15 @@ export function dashboardOf(state, deps = {}) {
   }))
 
   const overdue = open.filter(task => task.dueAt > 0 && task.dueAt < now)
-  /* 口径只有一份：未完成且挂阻塞（见 src/host/blocked.js）。 */
+  /* One definition only: not done and blocked (see src/host/blocked.js). */
   const blocked = openBlockedOf(open)
   const stalled = open.filter(task => isStalled(task, stalledCtx))
   const slaOverdue = open.filter(task => task.type === 'bug' && slaOf(task, state.config).state === 'overdue')
-  // 强制放行是逃生舱，用得越来越顺就该被看一眼：30 天内超过上限算风险。
+  // Force-release is an escape hatch; the smoother it gets to use, the more it should be looked at: exceeding the limit within 30 days counts as risk.
   const overrideWindow = overrideSummary(state, { since: Date.now() - 30 * 86_400_000, config: state.config })
   const overrideMax = Number(state.config?.limits?.overrideMax) || 3
   const overrideOver = overrideWindow.total > overrideMax ? overrideWindow.total : 0
-  /* 只数「待测试 / 待验收」两列；判据与 /state 下发的 exitGate 摘要同源（exitGateSummary）。 */
+  /* Only count the "In Test / Awaiting Acceptance" columns; the criterion shares its source with the exitGate summary sent via /state (exitGateSummary). */
   const gateFailed = open.filter(task => exitGateSummary(state, task, exitGate)?.ready === false)
   const pipelineFailed = open.filter(task => task.gitlabMR?.pipeline?.status === 'failed')
 
@@ -80,8 +80,8 @@ export function dashboardOf(state, deps = {}) {
   const done = tasks.filter(task => task.status === 'done')
   const dayStart = new Date()
   dayStart.setHours(0, 0, 0, 0)
-  /* 「今天完成」以前用 updatedAt —— 一张上周完成的卡今天被人评论一句也会算进来。
-     现在取 history 里**最后一次进入 done** 的时间；老数据没有状态流时退回 updatedAt。 */
+  /* "Done today" used to use updatedAt - a card finished last week would also be counted if someone commented on it today.
+     Now take the time of the **last entry into done** in history; old data without a status flow falls back to updatedAt. */
   const doneAtOf = task => {
     const flow = statusFlow(task)
     for (let index = flow.length - 1; index >= 0; index -= 1) {
@@ -117,8 +117,8 @@ export function dashboardOf(state, deps = {}) {
       doneWeek: doneWeek.length,
     },
     ai: { running: Number(activeRunCount) || 0, todayRuns: runs.filter(item => (item.at || 0) >= dayStart.getTime()).length },
-    /* 每类清单只给 6 条（面板首屏要能放下），但**总数要一起给**：
-       以前 KPI 写「逾期 12」、下面只列 6 行，剩下 6 张无从得知。 */
+    /* Each list gives only 6 items (the panel's first screen must fit), but **give the total too**:
+       previously the KPI said "overdue 12" while only 6 rows were listed below and the other 6 cards could not be found. */
     listTotal: {
       overdue: overdue.length,
       blocked: blocked.length,

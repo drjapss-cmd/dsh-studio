@@ -18,7 +18,7 @@ export const QUALITY_TAIL = 4000
 export async function runQualityCommand({ cmd, cwd = '', timeoutMs = QUALITY_DEFAULT_TIMEOUT_MS } = {}) {
   const command = String(cmd ?? '').trim()
   if (command === '') {
-    return { ok: false, exitCode: null, ms: 0, timedOut: false, output: '没有配置项目检查命令' }
+    return { ok: false, exitCode: null, ms: 0, timedOut: false, output: 'No project check command is configured' }
   }
   const started = Date.now()
   const result = await new Promise(finish => {
@@ -45,6 +45,6 @@ export async function runQualityCommand({ cmd, cwd = '', timeoutMs = QUALITY_DEF
     exitCode: timedOut ? null : exitCode,
     ms: Date.now() - started,
     timedOut,
-    output: timedOut ? `（超时 ${Math.round((Date.now() - started) / 1000)}s 被终止）\n${tail}` : tail,
+    output: timedOut ? `(timed out after ${Math.round((Date.now() - started) / 1000)}s and was terminated)\n${tail}` : tail,
   }
 }

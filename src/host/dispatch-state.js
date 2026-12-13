@@ -52,9 +52,9 @@ export const HANDOFF_MAX_ATTEMPTS = 3
 export function permanentAgentError(message) {
   const value = String(message ?? '')
   if (value === '') return ''
-  if (/MISSING_CREDENTIAL|no API key|invalid api key|unauthorized|forbidden|\b401\b|\b403\b/i.test(value)) return '凭据没配好'
-  if (/no available channel|model not found|\b404\b/i.test(value)) return '模型或通道不可用'
-  if (/\b400\b/.test(value) && !/\b429\b/.test(value)) return '请求被模型服务拒绝'
+  if (/MISSING_CREDENTIAL|no API key|invalid api key|unauthorized|forbidden|\b401\b|\b403\b/i.test(value)) return 'credentials are not configured'
+  if (/no available channel|model not found|\b404\b/i.test(value)) return 'model or channel unavailable'
+  if (/\b400\b/.test(value) && !/\b429\b/.test(value)) return 'request rejected by the model service'
   return ''
 }
 

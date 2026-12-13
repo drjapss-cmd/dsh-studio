@@ -13,16 +13,16 @@
 export const DONE_SKIP_ISSUES = new Set(['open', 'overdue', 'stalled', 'blocked', 'slaOverdue', 'pipelineFailed', 'bug', 'designPending'])
 
 export const ISSUE_LABEL = {
-  overdue: '逾期',
-  stalled: '停摆',
-  gateFailed: '准出被拦',
-  noRequirement: '未挂需求',
-  designPending: '设计待评审',
-  bug: '缺陷',
-  blocked: '阻塞',
-  slaOverdue: '缺陷超时',
-  pipelineFailed: '流水线失败',
-  open: '在办',
+  overdue: 'Overdue',
+  stalled: 'Stalled',
+  gateFailed: 'Exit gate blocked',
+  noRequirement: 'No requirement',
+  designPending: 'Design pending review',
+  bug: 'Bug',
+  blocked: 'Blocked',
+  slaOverdue: 'Bug SLA overdue',
+  pipelineFailed: 'Pipeline failed',
+  open: 'In progress',
 }
 
 /** 是不是「未完成且挂阻塞」——与 src/host/blocked.js 的 isOpenBlocked 同一口径。 */

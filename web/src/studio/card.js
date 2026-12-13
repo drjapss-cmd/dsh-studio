@@ -16,7 +16,7 @@ import { artifactsWithoutBody, cardOwner, caseSummaryOf, checkSummaryOf, columnU
 /** SLA 剩余时间换成人能读的量级：48 小时以内给小时，再往上给天。 */
 function slaText(ms) {
   const hours = Math.max(1, Math.round(Math.abs(ms) / 3600000))
-  return hours >= 48 ? `${Math.round(hours / 24)} 天` : `${hours}h`
+  return hours >= 48 ? `${Math.round(hours / 24)} d` : `${hours}h`
 }
 
 /* 卡片表面 + 各种状态（紧急 / 正在跑 / 阻塞 / 缺正文）都用 data-* 变体表达，
@@ -80,8 +80,8 @@ function Card({ task, onOpen, config, requirements, onPickRequirement, onPickPro
   const reviewStatus = String(coding?.review?.status ?? '')
   const reviewNote = String(coding?.review?.note ?? '').trim()
   const reviewTitle = reviewStatus === 'approved'
-    ? `代码评审已通过${coding?.review?.by ? ` · ${coding.review.by}` : ''}${reviewNote === '' ? '' : `：${reviewNote.slice(0, 120)}`}`
-    : `代码评审要求修改${coding?.review?.by ? ` · ${coding.review.by}` : ''}${reviewNote === '' ? '' : `：${reviewNote.slice(0, 120)}`}`
+    ? `Code review approved${coding?.review?.by ? ` · ${coding.review.by}` : ''}${reviewNote === '' ? '' : `: ${reviewNote.slice(0, 120)}`}`
+    : `Code review requested changes${coding?.review?.by ? ` · ${coding.review.by}` : ''}${reviewNote === '' ? '' : `: ${reviewNote.slice(0, 120)}`}`
   const overdue = task.dueAt > 0 && task.dueAt < Date.now() && task.status !== 'done'
   return h('div', {
     className: CARD,
@@ -100,13 +100,13 @@ function Card({ task, onOpen, config, requirements, onPickRequirement, onPickPro
        键盘用户在看板上根本进不去抽屉。role=button + Enter/Space 与鼠标点击等价。 */
     role: 'button',
     tabIndex: 0,
-    'aria-label': `打开卡片 ${task.code || task.id}：${task.title}`,
+    'aria-label': `Open card ${task.code || task.id}: ${task.title}`,
     onKeyDown: event => {
       if (event.key !== 'Enter' && event.key !== ' ') return
       event.preventDefault()
       onOpen(task.id)
     },
-    title: blocked === null ? (task.requirement || task.title) : `阻塞：${blocked.reason || '未填写原因'}`,
+    title: blocked === null ? (task.requirement || task.title) : `Blocked: ${blocked.reason || 'No reason given'}`,
   },
     h('div', { className: TITLE }, task.title),
     h('div', { className: META },
@@ -117,32 +117,32 @@ function Card({ task, onOpen, config, requirements, onPickRequirement, onPickPro
         'data-priority': task.priority,
         title: PRIORITY_LABEL[task.priority],
       }),
-      task.code ? h(ChipField, { variant: 'soft', title: '卡编号：需求编号 + 需求内序号（如 REQ-2026-003-01）' }, task.code) : null,
+      task.code ? h(ChipField, { variant: 'soft', title: 'Card number: requirement number + sequence within the requirement (e.g. REQ-2026-003-01)' }, task.code) : null,
       requirement !== undefined
         ? h(ChipField, {
             variant: 'purple',
             'data-req': '1',
-            title: `需求 ${requirement.code || requirement.id}｜${requirement.title}${onPickRequirement === undefined ? '' : '（点一下只看这条需求）'}`,
+            title: `Requirement ${requirement.code || requirement.id} | ${requirement.title}${onPickRequirement === undefined ? '' : ' (click to show only this requirement)'}`,
             onClick: event => {
               if (onPickRequirement === undefined) return
               event.stopPropagation()
               onPickRequirement(requirement.id)
             },
-          }, uiIcon(h, 'file'), ` ${requirement.code || requirement.title || '需求'}`)
+          }, uiIcon(h, 'file'), ` ${requirement.code || requirement.title || 'Requirement'}`)
         : h(ChipField, {
             variant: 'neutral',
             'data-req-missing': '1',
-            title: '这张卡还没挂到需求上：点开卡片，在「计划」里选一条需求，编号会自动补',
+            title: 'This card is not linked to a requirement yet: open the card and pick one under "Plan"; the number is filled in automatically',
             onClick: event => {
               event.stopPropagation()
               onOpen(task.id)
             },
-          }, '未挂需求'),
+          }, 'No requirement'),
       project !== undefined
         ? h(ChipField, {
             variant: 'blue',
             'data-proj': '1',
-            title: `${project.name}${onPickProject === undefined ? '' : '（点一下只看这个项目）'}`,
+            title: `${project.name}${onPickProject === undefined ? '' : ' (click to show only this project)'}`,
             onClick: event => {
               if (onPickProject === undefined) return
               event.stopPropagation()
@@ -151,31 +151,31 @@ function Card({ task, onOpen, config, requirements, onPickRequirement, onPickPro
           }, project.key || project.name)
         : null,
       iteration !== undefined
-        ? h(ChipField, { variant: 'neutral', 'data-iter': '1', title: `迭代 ${iteration.name}（${iteration.start || '未定'} → ${iteration.due || '未定'}）` }, uiIcon(h, 'clock'), ` ${iteration.name || iteration.id}`)
+        ? h(ChipField, { variant: 'neutral', 'data-iter': '1', title: `Iteration ${iteration.name} (${iteration.start || 'TBD'} → ${iteration.due || 'TBD'})` }, uiIcon(h, 'clock'), ` ${iteration.name || iteration.id}`)
         : null,
       service !== undefined
-        ? h(ChipField, { variant: 'neutral', 'data-svc': '1', title: `服务 ${service.name}${service.repoPath ? `｜${service.repoPath}` : ''}（worktree 从这里切）` }, uiIcon(h, 'suite'), ` ${service.name}`)
+        ? h(ChipField, { variant: 'neutral', 'data-svc': '1', title: `Service ${service.name}${service.repoPath ? ` | ${service.repoPath}` : ''} (worktree is cut from here)` }, uiIcon(h, 'suite'), ` ${service.name}`)
         : (task.service ?? '') !== ''
-          ? h(ChipField, { variant: 'rose', 'data-svc-missing': '1', title: `卡上记的服务 ${task.service} 已经不在项目里了（服务被改名或删除），重新选一个` }, '服务已失效')
+          ? h(ChipField, { variant: 'rose', 'data-svc-missing': '1', title: `The service ${task.service} recorded on this card is no longer in the project (renamed or deleted); pick another one` }, 'Service no longer valid')
           : null,
       task.design === null || task.design === undefined || task.design.status === 'approved'
     ? null
-    : h(ChipField, { variant: task.design.status === 'changes_requested' ? 'rose' : 'yellow', 'data-design': task.design.status }, task.design.status === 'changes_requested' ? '设计要改' : '设计待评审'),
+    : h(ChipField, { variant: task.design.status === 'changes_requested' ? 'rose' : 'yellow', 'data-design': task.design.status }, task.design.status === 'changes_requested' ? 'Design changes needed' : 'Design pending review'),
   task.design?.diff === null || task.design?.diff === undefined
     ? null
-    : h(ChipField, { variant: 'neutral', 'data-diff': task.design.diff.percent }, `还原度 ${Math.max(0, 100 - task.design.diff.percent).toFixed(1)}%${(() => {
+    : h(ChipField, { variant: 'neutral', 'data-diff': task.design.diff.percent }, `Fidelity ${Math.max(0, 100 - task.design.diff.percent).toFixed(1)}%${(() => {
         const history = task.design.diffHistory ?? []
         if (history.length < 2) return ''
         const delta = (history[0].percent - history[1].percent)
-        return delta === 0 ? '（持平）' : delta > 0 ? `（−${delta.toFixed(1)}）` : `（+${Math.abs(delta).toFixed(1)}）`
+        return delta === 0 ? ' (unchanged)' : delta > 0 ? ` (−${delta.toFixed(1)})` : ` (+${Math.abs(delta).toFixed(1)})`
       })()}`),
   task.design?.spec === null || task.design?.spec === undefined
     ? null
     : h(ChipField, {
       variant: task.design.spec.violations > 0 ? 'rose' : 'lime',
       'data-spec': task.design.spec.violations,
-      title: (task.design.spec.top ?? []).map(item => `${item.value} ×${item.count}${item.sample === '' ? '' : ` — ${item.sample}`}`).join('\\n') || '没有野值',
-    }, task.design.spec.violations > 0 ? `规范 ${task.design.spec.violations} 处` : '规范达标'),
+      title: (task.design.spec.top ?? []).map(item => `${item.value} ×${item.count}${item.sample === '' ? '' : ` — ${item.sample}`}`).join('\\n') || 'No stray values',
+    }, task.design.spec.violations > 0 ? `${task.design.spec.violations} spec violation(s)` : 'Spec compliant'),
   task.type === 'bug' ? h(ChipField, { variant: 'rose', 'data-sev': task.severity ?? 'p2' }, `BUG ${String(task.severity || 'p2').toUpperCase()}`) : null,
       // 改动的代码：卡面先给规模（多少文件、增删多少行），点开卡片能看逐行 diff。
       codeFiles.length > 0 || (coding?.commits ?? []).length > 0
@@ -183,59 +183,59 @@ function Card({ task, onOpen, config, requirements, onPickRequirement, onPickPro
           variant: 'neutral',
           'data-code': `${codeFiles.length}-${codeAdditions}-${codeDeletions}`,
           title: [
-            `代码改动：${codeFiles.length} 个文件 +${codeAdditions} −${codeDeletions}`,
-            (coding?.commits ?? []).length > 0 ? `${coding.commits.length} 次提交` : '',
-            coding?.branch ? `分支 ${coding.branch}` : '',
-            '点开卡片 → 执行记录 → 代码改动，看逐行 diff',
+            `Code changes: ${codeFiles.length} file(s) +${codeAdditions} −${codeDeletions}`,
+            (coding?.commits ?? []).length > 0 ? `${coding.commits.length} commit(s)` : '',
+            coding?.branch ? `Branch ${coding.branch}` : '',
+            'Open the card → Run records → Code changes for the line-by-line diff',
           ].filter(Boolean).join(' · '),
-        }, codeFiles.length > 0 ? `代码 +${codeAdditions} −${codeDeletions}` : `${coding.commits.length} 次提交`)
+        }, codeFiles.length > 0 ? `Code +${codeAdditions} −${codeDeletions}` : `${coding.commits.length} commit(s)`)
         : null,
       // 评审结论：审批人、结论与意见摘要都放进 title，卡面一眼看到「过没过」。
       reviewStatus === 'approved'
-        ? h(ChipField, { variant: 'lime', 'data-coding-review': 'approved', title: reviewTitle }, '评审通过')
+        ? h(ChipField, { variant: 'lime', 'data-coding-review': 'approved', title: reviewTitle }, 'Review approved')
         : reviewStatus === 'changes_requested'
-          ? h(ChipField, { variant: 'rose', 'data-coding-review': 'changes_requested', title: reviewTitle }, '评审要改')
+          ? h(ChipField, { variant: 'rose', 'data-coding-review': 'changes_requested', title: reviewTitle }, 'Review: changes needed')
           : null,
       task.sla !== null && task.sla !== undefined && task.status !== 'done'
         ? h(ChipField, {
             variant: task.sla.state === 'overdue' ? 'rose' : task.sla.state === 'due_soon' ? 'yellow' : 'lime',
             'data-sla': task.sla.state,
-            title: `SLA ${task.sla.hours} 小时，应修于 ${new Date(task.sla.dueAt).toLocaleString('zh-CN')}`,
+            title: `SLA ${task.sla.hours} h, due by ${new Date(task.sla.dueAt).toLocaleString('en-US')}`,
           }, task.sla.state === 'overdue'
-            ? `逾期 ${slaText(Math.abs(task.sla.remaining))}`
-            : task.sla.state === 'due_soon' ? '快到时限' : `剩 ${slaText(task.sla.remaining)}`)
+            ? `Overdue ${slaText(Math.abs(task.sla.remaining))}`
+            : task.sla.state === 'due_soon' ? 'Due soon' : `${slaText(task.sla.remaining)} left`)
         : null,
-      task.duplicateOf ? h(ChipField, { variant: 'neutral', 'data-duplicate': '1', title: '和另一张缺陷是同一件事' }, '重复') : null,
+      task.duplicateOf ? h(ChipField, { variant: 'neutral', 'data-duplicate': '1', title: 'Duplicate of another bug' }, 'Duplicate') : null,
       (Number(task.reopenCount) || 0) > 0
-        ? h(ChipField, { variant: 'yellow', 'data-reopen': task.reopenCount, title: `${task.reopenCount} 次修完又被打开` }, `重开 ${task.reopenCount}`)
+        ? h(ChipField, { variant: 'yellow', 'data-reopen': task.reopenCount, title: `Reopened ${task.reopenCount} time(s) after being fixed` }, `Reopened ${task.reopenCount}`)
         : null,
-      blocked !== null ? h(ChipField, { variant: 'rose', 'data-blocked-chip': '1' }, '阻塞') : null,
+      blocked !== null ? h(ChipField, { variant: 'rose', 'data-blocked-chip': '1' }, 'Blocked') : null,
       h(ChipField, {
-        variant: owner.label === '未指派' ? 'neutral' : (ROLE_CHIP[owner.expert?.role || task.role] ?? 'neutral'),
+        variant: (owner.label === 'Unassigned' || owner.label === '未指派') ? 'neutral' : (ROLE_CHIP[owner.expert?.role || task.role] ?? 'neutral'),
         'data-role': owner.expert?.role || task.role,
-        'data-open': owner.label === '未指派' ? '1' : '0',
+        'data-open': (owner.label === 'Unassigned' || owner.label === '未指派') ? '1' : '0',
         title: owner.note === undefined || owner.note === '' ? owner.label : `${owner.label} · ${owner.note}`,
       }, owner.label),
       task.domain ? h(ChipField, { variant: 'neutral' }, task.domain) : null,
-      running ? h(ChipField, { variant: 'purple', 'data-ai': '1' }, 'AI 处理中') : null,
+      running ? h(ChipField, { variant: 'purple', 'data-ai': '1' }, 'AI working') : null,
 
     ),
-    blocked !== null ? h('div', { className: 'line-clamp-2 text-caption-1-regular text-text-error-primary', 'data-blocked-line': '' }, blocked.reason || '未填写原因') : null,
+    blocked !== null ? h('div', { className: 'line-clamp-2 text-caption-1-regular text-text-error-primary', 'data-blocked-line': '' }, blocked.reason || 'No reason given') : null,
     /* 停摆用独立一行，不用 chip：Chip 适配层会把自定义类名吃掉（试过，DOM 里没有这个类）。
        这条必须一眼能看见 —— 停摆的卡不会再被自动派单，只会静静躺着。 */
     dispatchPhase === 'stalled'
-      ? h('div', { className: 'rounded-md bg-status-yellow-background px-2 py-1 text-caption-1-regular text-status-yellow-text', 'data-stalled-line': '' }, 'AI 上次没有正常结束，这张卡不会再被自动派单 —— 需要手动「重新派单」')
+      ? h('div', { className: 'rounded-md bg-status-yellow-background px-2 py-1 text-caption-1-regular text-status-yellow-text', 'data-stalled-line': '' }, 'The AI did not finish normally last time; this card will no longer be auto-dispatched -- use "Re-dispatch" manually')
       : null,
     h('div', { className: FOOT },
-      task.dueAt > 0 ? h('span', { className: `${META_ITEM}${overdue ? ' ' + DANGER : ''}`, 'data-overdue': overdue ? '1' : '0', 'data-due': '' }, `${fmtDate(task.dueAt)}${overdue ? ' 逾期' : ''}`) : null,
-      check.total > 0 ? h('span', { className: META_ITEM, title: '验收清单' }, uiIcon(h, 'checks'), ` ${check.done}/${check.total}`) : null,
-      artifactCount > 0 ? h('span', { className: META_ITEM, title: '已登记交付物' }, uiIcon(h, 'attach'), ` ${artifactCount}`) : null,
+      task.dueAt > 0 ? h('span', { className: `${META_ITEM}${overdue ? ' ' + DANGER : ''}`, 'data-overdue': overdue ? '1' : '0', 'data-due': '' }, `${fmtDate(task.dueAt)}${overdue ? ' overdue' : ''}`) : null,
+      check.total > 0 ? h('span', { className: META_ITEM, title: 'Acceptance checklist' }, uiIcon(h, 'checks'), ` ${check.done}/${check.total}`) : null,
+      artifactCount > 0 ? h('span', { className: META_ITEM, title: 'Registered deliverables' }, uiIcon(h, 'attach'), ` ${artifactCount}`) : null,
       caseRun.total > 0 ? h('span', {
         className: `${META_ITEM}${caseRun.fail > 0 ? ' ' + DANGER : ''}`,
         'data-case': '1',
-        title: `测试用例：通过 ${caseRun.pass}/${caseRun.total}${caseRun.fail > 0 ? `，不通过 ${caseRun.fail}` : ''}${(() => {
+        title: `Test cases: ${caseRun.pass}/${caseRun.total} passed${caseRun.fail > 0 ? `, ${caseRun.fail} failed` : ''}${(() => {
           const tiers = task.caseTiers ?? {}
-          const rows = ['unit', 'integration', 'e2e'].map(tier => `${CASE_TIER_LABEL[tier]} ${tiers[tier]?.pass ?? 0}/${tiers[tier]?.total ?? 0}${tiers[tier]?.applicable === false ? '（不适用）' : ''}`)
+          const rows = ['unit', 'integration', 'e2e'].map(tier => `${CASE_TIER_LABEL[tier]} ${tiers[tier]?.pass ?? 0}/${tiers[tier]?.total ?? 0}${tiers[tier]?.applicable === false ? ' (n/a)' : ''}`)
           return rows.length > 0 ? `；${rows.join(' · ')}` : ''
         })()}`,
       }, uiIcon(h, caseRun.fail > 0 ? 'resultFail' : 'resultPass'), ` ${caseRun.pass}/${caseRun.total}`) : null,
@@ -249,15 +249,15 @@ function Card({ task, onOpen, config, requirements, onPickRequirement, onPickPro
         return h('span', {
           className: `${META_ITEM} text-status-yellow-text`,
           'data-tier-gap': missing.join(','),
-          title: `三条测试线还缺：${missing.map(tier => CASE_TIER_LABEL[tier]).join('、')}。补能跑的用例，或在大模型会话里用 studio_task_test_plan 写明这一层为什么不适用`,
-        }, '缺 ', missing.map(tier => CASE_TIER_LABEL[tier]).join('/'))
+          title: `Test tiers still missing: ${missing.map(tier => CASE_TIER_LABEL[tier]).join(', ')}. Add runnable test cases, or use studio_task_test_plan in the LLM session to explain why this tier does not apply`,
+        }, 'Missing ', missing.map(tier => CASE_TIER_LABEL[tier]).join('/'))
       })(),
       /* 本列没人负责：卡不会被自动派单，光看卡片看不出来（tick 静默跳过）。 */
       columnUnowned(config, task.status) && task.status !== 'done'
-        ? h('span', { className: `${META_ITEM} ${DANGER}`, 'data-owner-missing': '1', title: '这一列还没配置负责人：这张卡不会被自动派单。到「设置 → 列的负责人」指派，或在卡上手动派单' }, statusDot(h, 'warn'), ' 等指派')
+        ? h('span', { className: `${META_ITEM} ${DANGER}`, 'data-owner-missing': '1', title: 'No owner is configured for this column: this card will not be auto-dispatched. Assign one under "Settings → Column owners", or dispatch manually on the card' }, statusDot(h, 'warn'), ' Awaiting assignment')
         : null,
-      noBody > 0 ? h('span', { className: `${META_ITEM} ${DANGER}`, 'data-nobody-warn': '1', title: `${noBody} 件交付物还没写正文，云盘文档里只有标题` }, statusDot(h, 'warn'), ' 缺正文') : null,
-      commentCountOf(task) > 0 ? h('span', { className: META_ITEM }, `${commentCountOf(task)} 评论`) : null,
+      noBody > 0 ? h('span', { className: `${META_ITEM} ${DANGER}`, 'data-nobody-warn': '1', title: `${noBody} deliverable(s) have no body text yet; the Drive document has just a title` }, statusDot(h, 'warn'), ' Missing body') : null,
+      commentCountOf(task) > 0 ? h('span', { className: META_ITEM }, `${commentCountOf(task)} comments`) : null,
       h('span', { className: 'ml-auto shrink-0 whitespace-nowrap tabular-nums' }, fmtTime(task.updatedAt)),
     ),
   )

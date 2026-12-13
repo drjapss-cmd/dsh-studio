@@ -15,7 +15,7 @@ function sanitizeDraft(raw, index) {
   if (link === '' && image === '') return undefined
   return {
     id: String(raw.id ?? '').trim().slice(0, 24) || `d${index + 1}`,
-    name: String(raw.name ?? '').trim().slice(0, 60) || `第 ${index + 1} 稿`,
+    name: String(raw.name ?? '').trim().slice(0, 60) || `Draft ${index + 1}`,
     link,
     image,
     note: String(raw.note ?? '').slice(0, 300),
@@ -39,7 +39,7 @@ export function sanitizeDrafts(input, legacyLink) {
     out.push(draft)
   }
   if (out.length === 0 && Array.isArray(input) !== true && String(legacyLink ?? '').trim() !== '') {
-    out.push({ id: 'd1', name: '原稿', link: String(legacyLink).trim().slice(0, 500), image: '', note: '', by: '', at: 0 })
+    out.push({ id: 'd1', name: 'Original draft', link: String(legacyLink).trim().slice(0, 500), image: '', note: '', by: '', at: 0 })
   }
   return out
 }
@@ -121,8 +121,8 @@ export const FIDELITY_TARGET = 95
 export function applyFidelityItem(checklist, percent) {
   const list = Array.isArray(checklist) ? checklist : []
   const score = Math.max(0, 100 - (Number(percent) || 0))
-  const text = `设计还原度 ≥ ${FIDELITY_TARGET}%（当前 ${score.toFixed(1)}%）`
-  const index = list.findIndex(item => String(item?.text ?? '').startsWith('设计还原度'))
+  const text = `Design fidelity ≥ ${FIDELITY_TARGET}% (current ${score.toFixed(1)}%)`
+  const index = list.findIndex(item => /^(设计还原度|Design fidelity)/.test(String(item?.text ?? '')))
   const item = { id: index >= 0 ? list[index].id : `k-fidelity-${Date.now().toString(36)}`, text, done: score >= FIDELITY_TARGET }
   if (index >= 0) list[index] = { ...list[index], ...item }
   else list.push(item)
@@ -133,11 +133,11 @@ export function applyFidelityItem(checklist, percent) {
 export function applySpecItem(checklist, spec) {
   const list = Array.isArray(checklist) ? checklist : []
   const count = Math.max(0, Number(spec?.violations) || 0)
-  const top = (Array.isArray(spec?.top) ? spec.top : []).slice(0, 2).map(item => `${item.value}×${item.count}`).join('、')
+  const top = (Array.isArray(spec?.top) ? spec.top : []).slice(0, 2).map(item => `${item.value}×${item.count}`).join(', ')
   const text = count === 0
-    ? '设计规范体检：没有野值'
-    : `设计规范体检：${count} 处待复核${top === '' ? '' : `（${top}）`}`
-  const index = list.findIndex(item => String(item?.text ?? '').startsWith('设计规范体检'))
+    ? 'Design lint: no stray values'
+    : `Design lint: ${count} to review${top === '' ? '' : ` (${top})`}`
+  const index = list.findIndex(item => /^(设计规范体检|Design lint)/.test(String(item?.text ?? '')))
   const item = { id: index >= 0 ? list[index].id : `k-spec-${Date.now().toString(36)}`, text, done: count === 0 }
   if (index >= 0) list[index] = { ...list[index], ...item }
   else list.push(item)
@@ -159,14 +159,14 @@ export function designGate(config, task, nextStatus) {
        结果研发照着错的那稿做。所以通过之后还必须指认一稿。 */
     const drafts = Array.isArray(task?.design?.drafts) ? task.design.drafts : []
     const chosenId = String(task?.design?.chosenId ?? '')
-    if (drafts.length === 0) return { needed: true, ready: false, blockers: ['设计评审通过了，但卡上一稿都没有：先放一稿（或填 override 说明原因）'] }
+    if (drafts.length === 0) return { needed: true, ready: false, blockers: ['Design review passed, but the card has no draft: add a draft first (or fill in override with a reason)'] }
     if (!drafts.some(item => item.id === chosenId)) {
-      return { needed: true, ready: false, blockers: [`设计有 ${drafts.length} 稿但没定案：先选定哪一稿再进开发（或填 override 说明原因）`] }
+      return { needed: true, ready: false, blockers: [`The design has ${drafts.length} drafts but none is finalized: pick one before moving to development (or fill in override with a reason)`] }
     }
     return { needed: true, ready: true, blockers: [] }
   }
-  const label = { pending: '还没评审', changes_requested: '评审要求修改' }[state] ?? '还没有设计记录'
-  return { needed: true, ready: false, blockers: [`设计${label}：先把设计稿放进卡片并让评审通过（或填 override 说明原因）`] }
+  const label = { pending: 'is not reviewed yet', changes_requested: 'review requested changes' }[state] ?? 'has no record yet'
+  return { needed: true, ready: false, blockers: [`Design ${label}: add the design draft to the card and get the review passed first (or fill in override with a reason)`] }
 }
 
 /** 设计退回：设计处于「要改 / 未评审」时，卡不该继续停在闸门列之后 ——
@@ -199,7 +199,7 @@ export function designRedirect(config, task, nextStatus) {
   const design = config?.design ?? {}
   const gateColumns = Array.isArray(design.columns) && design.columns.length > 0 ? design.columns : ['dev']
   if (!gateColumns.includes(String(nextStatus ?? ''))) return null
-  return { status: 'design', note: '方案还在「要求修改」：这次推进改成退回「设计」列，先把方案定案再进开发' }
+  return { status: 'design', note: 'The design is still in "changes requested": this move is changed to send the card back to the Design column; finalize the design before development' }
 }
 
 /** 请求体里到底有没有"要改设计评审"的内容。
@@ -229,5 +229,5 @@ export function designGateOffNote(config, nextStatus, currentStatus) {
   if (gate.enabled === true) return ''
   if (!columns.includes(String(nextStatus ?? ''))) return ''
   if (String(currentStatus ?? '') === String(nextStatus ?? '')) return ''
-  return '设计闸门当时是关闭的：这一步没有经过设计评审'
+  return 'The design gate was off at the time: this step did not go through design review'
 }

@@ -22,8 +22,8 @@ export function rejectUnknownFields(route, body) {
   const unknown = Object.keys(body).filter(key => !allowed.includes(key))
   if (unknown.length === 0) return
   throw new Error(
-    `未知字段「${unknown.join('、')}」：${route} 只接受 ${allowed.join(' / ')}。` +
-    '以前多传的字段会被静默忽略，所以这里直接拒绝 —— 要么改用接受的字段名，要么先提 issue 加参数',
+    `Unknown field(s) "${unknown.join(', ')}": ${route} only accepts ${allowed.join(' / ')}. ` +
+    'Extra fields used to be silently ignored, so they are rejected here - either use an accepted field name, or file an issue to add the parameter',
   )
 }
 

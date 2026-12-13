@@ -50,10 +50,10 @@ function listSection({ h, title, hint, addLabel, onAdd, rows, empty, hook, extra
         hint === undefined || hint === null ? null : h('div', { className: DESC }, hint),
       ),
       extra === undefined || extra === null ? null : extra,
-      h(Button, { variant: 'secondary', size: 'sm', onClick: onAdd }, addLabel ?? '新增'),
+      h(Button, { variant: 'secondary', size: 'sm', onClick: onAdd }, addLabel ?? 'Add'),
     ),
     rows.length === 0
-      ? h(EmptyState, { title: empty ?? '还没有内容。' })
+      ? h(EmptyState, { title: empty ?? 'Nothing here yet.' })
       : h('div', { className: 'flex min-w-0 flex-col' }, rows),
   )
 }
@@ -84,16 +84,16 @@ export function ExpertsPanel({ config, onChanged }) {
   /* 和某位专家「发起一次会话」（issue #148）：说一句想聊什么就开聊——
      不建卡、不派单、不往看板写评论，聊清楚再决定建不建需求/卡。 */
   const startChat = async (expert) => {
-    const topic = await promptDialog(`和「${expert.name}」聊什么？`, {
-      title: '发起会话',
-      placeholder: '例如：下个版本结算模块先做哪几张卡？',
-      okText: '开聊',
+    const topic = await promptDialog(`What would you like to discuss with "${expert.name}"?`, {
+      title: 'Start a session',
+      placeholder: 'e.g. Which cards should the settlement module do first in the next release?',
+      okText: 'Start chat',
     })
     if (topic === null || String(topic).trim() === '') return
     setBusy(true); setError(null)
     try {
       const out = await api('/agents/chat', { expert: expert.id, topic: String(topic).trim() })
-      toast(out.hint ?? `已和「${expert.name}」发起会话`, 'success')
+      toast(out.hint ?? `Started a session with "${expert.name}"`, 'success')
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
 
@@ -104,7 +104,7 @@ export function ExpertsPanel({ config, onChanged }) {
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
   const remove = async expert => {
-    if (!(await confirmDialog(`删除专家「${expert.name}」？已用它派的单会保留历史评论。`, { title: '删除专家', danger: true, okText: '删除' }))) return
+    if (!(await confirmDialog(`Delete Expert "${expert.name}"? Cards already dispatched to them keep their comment history.`, { title: 'Delete Expert', danger: true, okText: 'Delete' }))) return
     setBusy(true); setError(null)
     try { await api('/experts/delete', { id: expert.id }); await onChanged() }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
@@ -122,13 +122,13 @@ export function ExpertsPanel({ config, onChanged }) {
   const addRole = () => {
     const id = roleInput.trim().toLowerCase()
     if (id === '') return
-    if (!/^[a-z][a-z0-9-]{0,31}$/.test(id)) { setError('角色 id 只能是小写字母 / 数字 / 连字符，且以字母开头（如 finance、support-lead）'); return }
-    if (roles.includes(id)) { setError(`角色「${id}」已经在白名单里`); return }
+    if (!/^[a-z][a-z0-9-]{0,31}$/.test(id)) { setError('A role id may only contain lowercase letters / digits / hyphens and must start with a letter (e.g. finance, support-lead)'); return }
+    if (roles.includes(id)) { setError(`Role "${id}" is already in the whitelist`); return }
     setRoleInput('')
     void saveRoles([...roles, id])
   }
   const removeRole = role => {
-    if (roles.length <= 1) { setError('至少保留一个角色位（全删了就没人能被列负责人选中）'); return }
+    if (roles.length <= 1) { setError('Keep at least one role slot (if all are deleted, no one can be chosen as a column owner)'); return }
     void saveRoles(roles.filter(item => item !== role))
   }
   const [batchDomain, setBatchDomain] = React.useState('')
@@ -156,10 +156,10 @@ export function ExpertsPanel({ config, onChanged }) {
     setBusy(true); setError(null)
     try {
       const roles = [
-        { role: 'product', name: '产品经理', emoji: '📋', prompt: `你是${domain}业务的产品经理。\n先读 docs/ 与本领域的历史工单，再动手。\n需求写清：目标用户、主流程、异常路径、验收口径。` },
-        { role: 'architect', name: '架构师', emoji: '🏛️', prompt: `你是${domain}业务的架构师。\n方案必须给出：数据模型、接口契约、失败与回滚、性能与容量估算。\n不确定就去代码里找证据。` },
-        { role: 'dev', name: '开发工程师', emoji: '🛠️', prompt: `你是${domain}业务的开发工程师。\n改动要小步可验证，跑测试，写清改动的文件与风险。` },
-        { role: 'qa', name: '测试工程师', emoji: '🧪', prompt: `你是${domain}业务的测试工程师。\n按边界值、异常流、并发与幂等设计用例，列出实际执行结果。` },
+        { role: 'product', name: 'Product Manager', emoji: '📋', prompt: `You are the product manager of the ${domain} line of business.\nRead docs/ and the historical tickets of this domain first, then start.\nWrite requirements clearly: target users, main flow, exception paths, acceptance criteria.` },
+        { role: 'architect', name: 'Architect', emoji: '🏛️', prompt: `You are the architect of the ${domain} line of business.\nThe design must include: data model, interface contract, failure and rollback, performance and capacity estimates.\nWhen unsure, look for evidence in the code.` },
+        { role: 'dev', name: 'Developer', emoji: '🛠️', prompt: `You are the developer of the ${domain} line of business.\nKeep changes small and verifiable, run the tests, and state the changed files and the risks.` },
+        { role: 'qa', name: 'QA Engineer', emoji: '🧪', prompt: `You are the QA engineer of the ${domain} line of business.\nDesign cases by boundary values, exception flows, concurrency and idempotency, and list the actual execution results.` },
       ]
       for (const role of roles) {
         await api('/experts/save', {
@@ -168,7 +168,7 @@ export function ExpertsPanel({ config, onChanged }) {
             emoji: role.emoji,
             role: role.role,
             domain,
-            description: `负责${domain}业务线的${role.name}工作`,
+            description: `Responsible for the ${role.name} work of the ${domain} line of business`,
             prompt: role.prompt,
             model: '', preset: '', enabled: true,
           },
@@ -191,108 +191,108 @@ export function ExpertsPanel({ config, onChanged }) {
         uiIcon(h, expertIconName(expert)),
         h('span', { className: 'min-w-0 truncate' }, expert.name),
         expert.domain ? h(ChipField, { variant: 'gray' }, expert.domain) : null,
-        expert.enabled === false ? h('span', { className: HINT }, '已停用') : null,
+        expert.enabled === false ? h('span', { className: HINT }, 'Disabled') : null,
       ),
-      h('div', { className: HINT }, `${expert.model || '跟随默认模型'}${expert.description ? ' · ' + expert.description : ''}`),
+      h('div', { className: HINT }, `${expert.model || 'Follow default model'}${expert.description ? ' · ' + expert.description : ''}`),
       promptPreview(expert.prompt) === ''
-        ? h('div', { className: HINT, 'data-empty': '1' }, '提示词：还没有写，会退回该角色位的一句话职责（点「编辑」补上完整要求）')
+        ? h('div', { className: HINT, 'data-empty': '1' }, 'Prompt: not written yet; falls back to the one-line duty of the role slot (click "Edit" to add the full requirements)')
         : h('div', {
             className: HINT,
             'data-prompt': '1',
             title: String(expert.prompt ?? ''),
             style: { cursor: 'pointer' },
             onClick: () => setDraft({ ...expert }),
-          }, `提示词：${promptPreview(expert.prompt)}`),
-      (expert.skills ?? []).length > 0 ? h('div', { className: HINT }, `技能：${expert.skills.join('、')}`) : null,
+          }, `Prompt: ${promptPreview(expert.prompt)}`),
+      (expert.skills ?? []).length > 0 ? h('div', { className: HINT }, `Skills: ${expert.skills.join(', ')}`) : null,
     ),
     h('div', { className: LISTROW_ACTIONS },
-      tipOf('和这位专家发起一次会话（不建卡、不派单）', h(Button, {
+      tipOf('Start a session with this Expert (no card, no dispatch)', h(Button, {
         variant: 'ghost', size: 'sm', disabled: busy, 'data-chat': 'expert',
         onClick: () => void startChat(expert),
-      }, '发起会话')),
-      tipOf('编辑这位专家', h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft({ ...expert }) }, '编辑')),
-      tipOf('删除这位专家', h(Button, { variant: 'danger', size: 'sm', disabled: busy, onClick: () => void remove(expert), 'data-danger': '1' }, '删除')),
+      }, 'Start a session')),
+      tipOf('Edit this Expert', h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft({ ...expert }) }, 'Edit')),
+      tipOf('Delete this Expert', h(Button, { variant: 'danger', size: 'sm', disabled: busy, onClick: () => void remove(expert), 'data-danger': '1' }, 'Delete')),
     ),
   ))
 
   return h('div', { className: PANE, 'data-panel': 'people-experts' },
     listSection({
       h, hook: 'experts',
-      title: '专家（可在评论里 @ 他们）',
-      hint: '每个专家有名字、业务领域、角色提示词和技能；评论里 @名字 就会把这条工作派给他。',
-      rows, addLabel: '新增专家',
+      title: 'Experts (mention them with @ in comments)',
+      hint: 'Each Expert has a name, business domain, role prompt and Skills; @name in a comment dispatches that work to them.',
+      rows, addLabel: 'Add Expert',
       onAdd: () => setDraft({ id: '', name: '', emoji: '🧩', role: '', domain: '', description: '', prompt: '', skills: [], model: '', preset: '', sandbox: '', enabled: true }),
-      empty: '还没有专家，点「新增专家」建一个。',
+      empty: 'No Experts yet; click "Add Expert" to create one.',
     }),
     h('div', { className: 'flex min-w-0 flex-col gap-3 rounded-xl border border-separator-border bg-background-primary-default p-4', 'data-section': 'roles' },
-      h('div', { className: SECTION_TITLE }, '角色位（岗位白名单）'),
-      h('div', { className: HINT }, '角色位是「按业务领域挑人」的依据（专家岗位 / 列负责人 / 卡片 role 都按它校验）。有财务、支持等岗位就在这里加；删岗位前先把用到它的专家和列改掉。'),
+      h('div', { className: SECTION_TITLE }, 'Role slots (position whitelist)'),
+      h('div', { className: HINT }, 'Role slots are the basis for "picking people by business domain" (Expert position / column owner / card role are all validated against it). Add positions such as Finance or Support here; before deleting a position, change the Experts and columns that use it.'),
       h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2', 'data-role-chips': roles.join(',') },
         roles.map(role => h(ChipField, { key: role, variant: 'gray', 'data-role-chip': role },
           ROLE_LABEL[role] ?? role,
           h(Button, {
             variant: 'ghost', size: 'xs', disabled: busy || roles.length <= 1,
-            'aria-label': `从岗位白名单里删掉 ${ROLE_LABEL[role] ?? role}`,
-            title: '从白名单里删掉',
+            'aria-label': `Remove ${ROLE_LABEL[role] ?? role} from the position whitelist`,
+            title: 'Remove from whitelist',
             onClick: () => removeRole(role),
           }, '×'),
         )),
       ),
       h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2' },
         h(TextField, {
-          style: { maxWidth: 220 }, value: roleInput, placeholder: '新岗位 id，如 finance',
-          'aria-label': '新岗位 id',
+          style: { maxWidth: 220 }, value: roleInput, placeholder: 'New position id, e.g. finance',
+          'aria-label': 'New position id',
           onChange: e => setRoleInput(e.target.value),
           onKeyDown: e => { if (e.key === 'Enter') { e.preventDefault(); addRole() } },
         }),
-        h(Button, { variant: 'secondary', size: 'sm', disabled: busy || roleInput.trim() === '', onClick: () => addRole() }, '加上岗位'),
+        h(Button, { variant: 'secondary', size: 'sm', disabled: busy || roleInput.trim() === '', onClick: () => addRole() }, 'Add position'),
       ),
     ),
     h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-separator-border bg-background-primary-default p-4', 'data-section': 'batch-domain' },
-      h('span', { className: DESC }, '按业务领域一次生成四位：'),
+      h('span', { className: DESC }, 'Generate all four by business domain at once:'),
       h(TextField, {
-        style: { maxWidth: 180 }, value: batchDomain, placeholder: '支付 / 风控 / 会员',
+        style: { maxWidth: 180 }, value: batchDomain, placeholder: 'Payments / Risk / Membership',
         onChange: e => setBatchDomain(e.target.value),
       }),
-      h(Button, { variant: 'secondary', size: 'sm', disabled: busy || batchDomain.trim().length === 0, onClick: () => void createDomainSet() }, '生成产品/架构/研发/测试'),
+      h(Button, { variant: 'secondary', size: 'sm', disabled: busy || batchDomain.trim().length === 0, onClick: () => void createDomainSet() }, 'Generate Product/Architect/Dev/QA'),
       error !== null && draft === null ? h('span', { className: ERR, role: 'alert' }, error) : null,
     ),
     draft === null ? null : h(SideDrawer, {
-      title: draft.id ? `编辑专家：${draft.name || draft.id}` : '新增专家',
-      hint: '技能与提示词会随下一次派活生效，改完点右下角「保存」。',
+      title: draft.id ? `Edit Expert: ${draft.name || draft.id}` : 'Add Expert',
+      hint: 'Skills and prompts take effect on the next dispatch; click "Save" at the bottom right when done.',
       onClose: () => setDraft(null),
       footer: [
-        h(Button, { key: 'save', variant: 'primary', size: 'sm', disabled: busy, onClick: () => void save() }, busy ? '保存中…' : '保存'),
-        h(Button, { key: 'cancel', variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft(null) }, '取消'),
+        h(Button, { key: 'save', variant: 'primary', size: 'sm', disabled: busy, onClick: () => void save() }, busy ? 'Saving…' : 'Save'),
+        h(Button, { key: 'cancel', variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft(null) }, 'Cancel'),
         error !== null ? h('span', { key: 'error', className: ERR }, error) : null,
       ],
     },
-        fieldOf(h, '名字（@ 用这个名字）',
-          h(TextField, { value: draft.name, placeholder: '安全专家', onChange: e => set('name', e.target.value) })),
-        h('div', { className: HINT }, '图标由角色决定（产品 / 架构 / 研发 / 测试各一个），全站一致，不用再挑 emoji。'),
-        fieldOf(h, '一句话定位',
-          h(TextField, { value: draft.description, placeholder: '负责接口安全与权限模型评审', onChange: e => set('description', e.target.value) })),
+        fieldOf(h, 'Name (use this name for @)',
+          h(TextField, { value: draft.name, placeholder: 'Security Expert', onChange: e => set('name', e.target.value) })),
+        h('div', { className: HINT }, 'The icon is determined by the role (one each for Product / Architect / Dev / QA) and is consistent across the product; no need to pick an emoji.'),
+        fieldOf(h, 'One-line positioning',
+          h(TextField, { value: draft.description, placeholder: 'Responsible for API security and permission model review', onChange: e => set('description', e.target.value) })),
         h('div', { className: 'flex min-w-0 items-start gap-3' },
           h('div', { className: FIELD, style: { flex: '0 0 132px' } },
-            labelTip(h, tipOf, '角色位', '决定它对应看板上的哪一列；列负责人按角色位挑人时用得上'),
+            labelTip(h, tipOf, 'Role slot', 'Determines which board column it maps to; used when column owners are picked by role slot'),
             h(SelectField, {
               size: 'md',
               value: draft.role ?? '',
-              'aria-label': '角色位',
+              'aria-label': 'Role slot',
               onChange: e => set('role', e.target.value),
             },
-              h('option', { value: '' }, '不限'),
+              h('option', { value: '' }, 'Any'),
               roles.map(v => h('option', { key: v, value: v }, ROLE_LABEL[v] ?? v))),
-            h('div', { className: HINT }, roles.length === 5 ? '决定默认接哪一列' : `决定默认接哪一列（可选 ${roles.length} 个角色位）`),
+            h('div', { className: HINT }, roles.length === 5 ? 'Determines which column it takes by default' : `Determines which column it takes by default (${roles.length} role slots available)`),
           ),
           h('div', { className: FIELD, style: { flex: 1 } },
-            labelTip(h, tipOf, '业务领域', '「按专长匹配」看这里：领域相同的卡优先派给它'),
-            h(TextField, { value: draft.domain ?? '', placeholder: '支付 / 风控 / 会员（选填）', onChange: e => set('domain', e.target.value) }),
-            h('div', { className: HINT }, '同一张卡会优先派给同领域的专家'),
+            labelTip(h, tipOf, 'Business domain', '"Match by expertise" looks here: cards in the same domain are dispatched to it first'),
+            h(TextField, { value: draft.domain ?? '', placeholder: 'Payments / Risk / Membership (optional)', onChange: e => set('domain', e.target.value) }),
+            h('div', { className: HINT }, 'A card is dispatched to an Expert in the same domain first'),
           ),
         ),
         h('div', { className: FIELD },
-          h('div', { className: LABEL }, `技能（从技能库勾选 · 已选 ${(draft.skills ?? []).length} 项）`),
+          h('div', { className: LABEL }, `Skills (pick from the Skill library · ${(draft.skills ?? []).length} selected)`),
           library.length > 0
             ? h('div', { className: 'flex max-h-[190px] min-w-0 flex-col gap-1 overflow-y-auto rounded-xl border border-separator-border bg-background-secondary-default p-2' },
               library.map(skill => {
@@ -307,65 +307,65 @@ export function ExpertsPanel({ config, onChanged }) {
                   h(CheckField, { checked: on, 'aria-label': skill.name, onChange: () => toggleSkill(skill.name) }),
                   h('span', { className: 'font-mono text-caption-1-regular text-text-primary' }, skill.name),
                   h('span', { className: 'min-w-0 flex-1 truncate text-caption-1-regular text-text-tertiary' }, String(skill.description ?? '').slice(0, 46)),
-                  users > 0 ? h('span', { className: 'shrink-0 text-caption-1-regular text-text-tertiary' }, `${users} 位在用`) : null,
+                  users > 0 ? h('span', { className: 'shrink-0 text-caption-1-regular text-text-tertiary' }, `${users} using`) : null,
                 )
               }),
             )
-            : h('div', { className: HINT }, '技能库还是空的，去「技能库」建一条，或者在下面直接写名字。'),
+            : h('div', { className: HINT }, 'The Skill library is empty; create one in "Skill library" or type a name below.'),
           h('div', { className: ROW },
             h(TextField, {
               style: { flex: 1 }, value: skillInput,
-              placeholder: '技能库以外的技能名，例如 lark-doc、office-xlsx（回车或点「加上」）',
+              placeholder: 'Skill names outside the library, e.g. lark-doc, office-xlsx (press Enter or click "Add")',
               onChange: e => setSkillInput(e.target.value),
               onKeyDown: e => { if (e.key === 'Enter') { e.preventDefault(); addSkillName() } },
             }),
-            h(Button, { variant: 'secondary', size: 'sm', onClick: () => addSkillName() }, '加上'),
+            h(Button, { variant: 'secondary', size: 'sm', onClick: () => addSkillName() }, 'Add'),
           ),
           (draft.skills ?? []).filter(name => !library.some(skill => skill.name === name)).length > 0
             ? h('div', { className: ROW },
-              h('span', { className: HINT }, '不在技能库（仍会写进提示词）：'),
+              h('span', { className: HINT }, 'Not in the Skill library (still written into the prompt):'),
               (draft.skills ?? []).filter(name => !library.some(skill => skill.name === name)).map(name => h(ChipField, { key: name, variant: 'rose', 'data-missing': '1' },
                 name,
-                h(Button, { variant: 'ghost', size: 'xs', 'aria-label': `移除技能 ${name}`, onClick: () => set('skills', (draft.skills ?? []).filter(entry => entry !== name)) }, '×'),
+                h(Button, { variant: 'ghost', size: 'xs', 'aria-label': `Remove Skill ${name}`, onClick: () => set('skills', (draft.skills ?? []).filter(entry => entry !== name)) }, '×'),
               )),
             )
             : null,
         ),
         h('div', { className: 'flex min-w-0 flex-wrap items-start gap-2' },
           h('div', { className: FIELD, style: { flex: 1 } },
-            h('div', { className: LABEL }, '模型'),
-            h(TextField, { value: draft.model, placeholder: 'deepseek-v4.1-flash（留空跟随角色默认）', onChange: e => set('model', e.target.value) }),
+            h('div', { className: LABEL }, 'Model'),
+            h(TextField, { value: draft.model, placeholder: 'deepseek-v4.1-flash (empty = follow role default)', onChange: e => set('model', e.target.value) }),
           ),
           h('div', { className: FIELD, style: { flex: 1 } },
-            labelTip(h, tipOf, 'Agent 预设', '预设决定这个专家能用哪些工具、以什么身份干活（如 standard、架构师）'),
+            labelTip(h, tipOf, 'Agent preset', 'The preset decides which tools this Expert can use and in what identity it works (e.g. standard, Architect)'),
             h(TextField, { value: draft.preset, placeholder: 'standard', onChange: e => set('preset', e.target.value) }),
           ),
           h('div', { className: FIELD, style: { flex: 1 } },
-            labelTip(h, tipOf, '沙箱档位', 'read-only 只能看；workspace-write 能改工作区；danger-full-access 不做限制'),
+            labelTip(h, tipOf, 'Sandbox level', 'read-only can only view; workspace-write can modify the workspace; danger-full-access has no restrictions'),
             h(SelectField, {
               size: 'md',
               value: draft.sandbox ?? '',
-              'aria-label': '沙箱档位',
+              'aria-label': 'Sandbox level',
               onChange: e => set('sandbox', e.target.value),
             },
-              [['', '跟随全局'],
-                ['read-only', '只读'],
-                ['workspace-write', '只写工作区'],
-                ['danger-full-access', '无沙箱']].map(([id, label]) =>
+              [['', 'Follow global'],
+                ['read-only', 'Read-only'],
+                ['workspace-write', 'Workspace write'],
+                ['danger-full-access', 'No sandbox']].map(([id, label]) =>
                 h('option', { key: id, value: id }, label)),
             ),
-            h('div', { className: HINT }, '研发/测试这类要真跑命令的专家建议「只写工作区」。'),
+            h('div', { className: HINT }, 'For Dev/QA Experts that really run commands, "Workspace write" is recommended.'),
           ),
         ),
-        fieldOf(h, '角色提示词（每次派活都会作为系统提示发给这个专家）',
+        fieldOf(h, 'Role prompt (sent to this Expert as the system prompt on every dispatch)',
           h(TextAreaField, {
             rows: 9, value: draft.prompt,
-            placeholder: '例如：\n你是支付域的产品经理。先读 docs/ 与支付相关的 ADR，再动手。\n需求写清：目标用户、主流程、异常与退款路径。\n不确定的地方去代码或历史工单里找证据，禁止编造接口字段。',
+            placeholder: 'e.g.:\nYou are the product manager of the payments domain. Read docs/ and payment-related ADRs first, then start.\nWrite requirements clearly: target users, main flow, exception and refund paths.\nWhen unsure, look for evidence in the code or historical tickets; never invent API fields.',
             onChange: e => set('prompt', e.target.value),
           })),
         h(SwitchToggle, {
           checked: draft.enabled !== false,
-          label: '启用这个专家',
+          label: 'Enable this Expert',
           onChange: e => set('enabled', e.target.checked),
         }),
     ),
@@ -381,16 +381,16 @@ export function TeamsPanel({ config, onChanged }) {
   const [busy, setBusy] = React.useState(false)
   /* 和整个专家团「发起一次会话」：由团长接话，需要成员接手时会 @ 他。同样不建卡（issue #148）。 */
   const startChat = async (team) => {
-    const topic = await promptDialog(`和「${team.name}」聊什么？（团长 ${(experts.find(item => item.id === team.lead)?.name ?? team.lead) || '—'} 接话）`, {
-      title: '发起会话',
-      placeholder: '例如：下个版本这个团先接哪几张卡？',
-      okText: '开聊',
+    const topic = await promptDialog(`What would you like to discuss with "${team.name}"? (Team lead ${(experts.find(item => item.id === team.lead)?.name ?? team.lead) || '—'} will respond)`, {
+      title: 'Start a session',
+      placeholder: 'e.g. Which cards should this Team take first in the next release?',
+      okText: 'Start chat',
     })
     if (topic === null || String(topic).trim() === '') return
     setBusy(true); setError(null)
     try {
       const out = await api('/agents/chat', { expert: team.id, topic: String(topic).trim() })
-      toast(out.hint ?? `已和「${team.name}」发起会话`, 'success')
+      toast(out.hint ?? `Started a session with "${team.name}"`, 'success')
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
   // 团级记忆：卡做完/缺陷修完会自动记一条，派活时会带进专家提示词。
@@ -401,11 +401,11 @@ export function TeamsPanel({ config, onChanged }) {
     return () => { alive = false }
   }, [config.teams])
   const clearMemory = async team => {
-    if (!(await confirmDialog('清空「' + team.name + '」的团队记忆？', { title: '清空团队记忆', danger: true, okText: '清空' }))) return
+    if (!(await confirmDialog('Clear the Team memory of "' + team.name + '"?', { title: 'Clear Team memory', danger: true, okText: 'Clear' }))) return
     try {
       const out = await api('/team/memory/clear', { teamId: team.id })
       setMemory(out?.memory ?? {})
-      toast('已清空这个团的记忆')
+      toast('Cleared the memory of this Team')
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
   }
   const nameOf = id => {
@@ -419,7 +419,7 @@ export function TeamsPanel({ config, onChanged }) {
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
   const remove = async team => {
-    if (!(await confirmDialog(`删除专家团「${team.name}」？`, { title: '删除专家团', danger: true, okText: '删除' }))) return
+    if (!(await confirmDialog(`Delete Team "${team.name}"?`, { title: 'Delete Team', danger: true, okText: 'Delete' }))) return
     setBusy(true); setError(null)
     try { await api('/teams/delete', { id: team.id }); await onChanged() }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
@@ -429,50 +429,50 @@ export function TeamsPanel({ config, onChanged }) {
   const rows = teams.map(team => h('div', { className: LISTROW, key: team.id, 'data-team-row': '' },
     h('div', { className: LISTROW_MAIN },
       h('div', { className: LISTROW_TITLE }, team.name),
-      h('div', { className: HINT }, `团长 ${nameOf(team.lead)} · 成员 ${team.members.map(nameOf).join('、')}`),
+      h('div', { className: HINT }, `Lead ${nameOf(team.lead)} · Members ${team.members.map(nameOf).join(', ')}`),
       h('div', { className: HINT }, (memory[team.id] ?? []).length === 0
-        ? '团队记忆：还没有（卡做完会自动记一条，派活时带进提示词）'
-        : `团队记忆 ${memory[team.id].length} 条 · 最近：${memory[team.id][0]?.outcome ?? ''} ${memory[team.id][0]?.title ?? ''}`),
+        ? 'Team memory: none yet (one is recorded automatically when a card is done and added to the prompt on dispatch)'
+        : `Team memory: ${memory[team.id].length} entries · latest: ${memory[team.id][0]?.outcome ?? ''} ${memory[team.id][0]?.title ?? ''}`),
     ),
     h('div', { className: LISTROW_ACTIONS },
-      tipOf('和这个专家团发起一次会话（团长接话，不建卡）', h(Button, {
+      tipOf('Start a session with this Team (the lead responds, no card)', h(Button, {
         variant: 'ghost', size: 'sm', disabled: busy, 'data-chat': 'team',
         onClick: () => void startChat(team),
-      }, '发起会话')),
-      tipOf('清空这个团的记忆', h(Button, { variant: 'ghost', size: 'sm', disabled: busy || (memory[team.id] ?? []).length === 0, onClick: () => void clearMemory(team) }, '清空记忆')),
-      tipOf('编辑这个专家团', h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft({ ...team }) }, '编辑')),
-      tipOf('删除这个专家团', h(Button, { variant: 'danger', size: 'sm', disabled: busy, onClick: () => void remove(team), 'data-danger': '1' }, '删除')),
+      }, 'Start a session')),
+      tipOf('Clear the memory of this Team', h(Button, { variant: 'ghost', size: 'sm', disabled: busy || (memory[team.id] ?? []).length === 0, onClick: () => void clearMemory(team) }, 'Clear memory')),
+      tipOf('Edit this Team', h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft({ ...team }) }, 'Edit')),
+      tipOf('Delete this Team', h(Button, { variant: 'danger', size: 'sm', disabled: busy, onClick: () => void remove(team), 'data-danger': '1' }, 'Delete')),
     ),
   ))
 
   return h('div', { className: PANE, 'data-panel': 'people-teams' },
     listSection({
       h, hook: 'teams',
-      title: '专家团（一起干活）',
-      hint: '专家团有团长和成员。评论里 @团名，团长会拆活、给成员派活并汇总结论；成员之间可以继续 @ 接棒。',
-      rows, addLabel: '新增专家团',
+      title: 'Teams (working together)',
+      hint: 'A Team has a lead and members. @TeamName in a comment, and the lead splits the work, dispatches it to members and summarizes the conclusion; members can keep passing the baton with @.',
+      rows, addLabel: 'Add Team',
       onAdd: () => setDraft({ id: '', name: '', description: '', members: [], lead: '', enabled: true }),
-      empty: '还没有专家团。',
+      empty: 'No Teams yet.',
     }),
     error !== null && draft === null ? h('div', { className: ERR, role: 'alert' }, error) : null,
     draft === null ? null : h(SideDrawer, {
-      title: draft.id ? `编辑专家团：${draft.name || draft.id}` : '新增专家团',
-      hint: '团长负责拆活，成员之间在评论里用 @名字 接棒；改完点右下角「保存」。',
+      title: draft.id ? `Edit Team: ${draft.name || draft.id}` : 'Add Team',
+      hint: 'The lead splits the work, and members pass the baton with @name in comments; click "Save" at the bottom right when done.',
       onClose: () => setDraft(null),
       footer: [
-        h(Button, { key: 'save', variant: 'primary', size: 'sm', disabled: busy, onClick: () => void save() }, busy ? '保存中…' : '保存'),
-        h(Button, { key: 'cancel', variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft(null) }, '取消'),
+        h(Button, { key: 'save', variant: 'primary', size: 'sm', disabled: busy, onClick: () => void save() }, busy ? 'Saving…' : 'Save'),
+        h(Button, { key: 'cancel', variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft(null) }, 'Cancel'),
         error !== null ? h('span', { key: 'error', className: ERR }, error) : null,
       ],
     },
-        fieldOf(h, '团名（@ 用这个名字）',
-          h(TextField, { value: draft.name, placeholder: '需求交付组', onChange: e => set('name', e.target.value) })),
-        fieldOf(h, '这个团负责什么',
-          h(TextField, { value: draft.description, placeholder: '从需求澄清一路做到验收', onChange: e => set('description', e.target.value) })),
+        fieldOf(h, 'Team name (use this name for @)',
+          h(TextField, { value: draft.name, placeholder: 'Requirement Delivery Team', onChange: e => set('name', e.target.value) })),
+        fieldOf(h, 'What this Team is responsible for',
+          h(TextField, { value: draft.description, placeholder: 'From requirement clarification all the way to acceptance', onChange: e => set('description', e.target.value) })),
         h('div', { className: FIELD },
-          h('div', { className: LABEL }, '成员'),
+          h('div', { className: LABEL }, 'Members'),
           experts.length === 0
-            ? h('div', { className: HINT }, '先去上面建几个专家。')
+            ? h('div', { className: HINT }, 'Create some Experts above first.')
             : h('div', { className: 'flex min-w-0 flex-col gap-2' },
               experts.map(expert => h(CheckField, {
                 key: expert.id,
@@ -483,14 +483,14 @@ export function TeamsPanel({ config, onChanged }) {
               }, expert.name)),
             ),
         ),
-        fieldOf(h, '团长（负责拆活和汇总）',
+        fieldOf(h, 'Team lead (splits work and summarizes)',
           h(SelectField, {
             size: 'md',
             value: draft.lead ?? '',
-            'aria-label': '团长',
+            'aria-label': 'Team lead',
             onChange: e => set('lead', e.target.value),
           },
-            h('option', { value: '' }, '自动（第一个成员）'),
+            h('option', { value: '' }, 'Auto (first member)'),
             (draft.members ?? []).map(id => h('option', { key: id, value: id }, nameOf(id))),
           )),
     ),
@@ -521,17 +521,17 @@ export function TestingPanel({ config, onChanged }) {
   const saveFlags = async next => {
     setFlags(next)
     setBusy(true); setNote(null)
-    try { await api('/config', { testing: { ...testing, allowShell: next.allowShell, allowDb: next.allowDb, allowBrowser: next.allowBrowser } }); setNote('已保存'); await onChanged() }
+    try { await api('/config', { testing: { ...testing, allowShell: next.allowShell, allowDb: next.allowDb, allowBrowser: next.allowBrowser } }); setNote('Saved'); await onChanged() }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
   const saveLimits = async () => {
     setBusy(true); setNote(null)
-    try { await api('/config', { limits: limitsDraft }); setNote('上限已保存'); toast('上限已保存'); await onChanged() }
+    try { await api('/config', { limits: limitsDraft }); setNote('Limits saved'); toast('Limits saved'); await onChanged() }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
   const saveHooks = async () => {
     setBusy(true); setNote(null)
-    try { await api('/config', { webhooks: hooks.filter(hook => String(hook.url ?? '').trim() !== '') }); setNote('webhook 已保存'); toast('webhook 已保存'); await onChanged() }
+    try { await api('/config', { webhooks: hooks.filter(hook => String(hook.url ?? '').trim() !== '') }); setNote('Webhook saved'); toast('Webhook saved'); await onChanged() }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
 
@@ -547,7 +547,7 @@ export function TestingPanel({ config, onChanged }) {
           concurrency: testing.concurrency ?? 4,
         },
       })
-      setNote('已保存'); toast('已保存')
+      setNote('Saved'); toast('Saved')
       await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
@@ -555,7 +555,7 @@ export function TestingPanel({ config, onChanged }) {
     if (draft === null) return
     const name = String(draft.name ?? '').trim()
     const baseUrl = String(draft.baseUrl ?? '').trim()
-    if (name === '') { setError('环境名不能为空'); return }
+    if (name === '') { setError('Environment name cannot be empty'); return }
     const entry = { id: draft.id ?? '', name, baseUrl }
     const next = draft.id === undefined || draft.id === ''
       ? [...envs, entry]
@@ -564,7 +564,7 @@ export function TestingPanel({ config, onChanged }) {
     await push({ envs: next, defaultEnv: testing.defaultEnv === '' ? '' : testing.defaultEnv })
   }
   const removeEnv = async env => {
-    if (!(await confirmDialog(`删除环境「${env.name}」？`, { title: '删除环境', danger: true, okText: '删除' }))) return
+    if (!(await confirmDialog(`Delete environment "${env.name}"?`, { title: 'Delete environment', danger: true, okText: 'Delete' }))) return
     const next = envs.filter(item => item.id !== env.id)
     await push({ envs: next, defaultEnv: testing.defaultEnv === env.id ? (next[0]?.id ?? '') : testing.defaultEnv })
   }
@@ -578,26 +578,26 @@ export function TestingPanel({ config, onChanged }) {
     h('div', { className: LISTROW_MAIN },
       h('div', { className: LISTROW_TITLE },
         h('span', { className: 'min-w-0 truncate' }, env.name),
-        testing.defaultEnv === env.id ? h('span', { className: HINT }, '默认') : null,
+        testing.defaultEnv === env.id ? h('span', { className: HINT }, 'Default') : null,
       ),
-      h('div', { className: HINT }, env.baseUrl === '' ? '相对地址会因为没有 baseUrl 而失败' : env.baseUrl),
+      h('div', { className: HINT }, env.baseUrl === '' ? 'Relative URLs will fail because there is no baseUrl' : env.baseUrl),
     ),
     h('div', { className: LISTROW_ACTIONS },
-      testing.defaultEnv === env.id ? null : h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => void push({ defaultEnv: env.id }) }, '设为默认'),
-      h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft({ ...env }) }, '编辑'),
-      h(Button, { variant: 'danger', size: 'sm', disabled: busy, onClick: () => void removeEnv(env), 'data-danger': '1' }, '删除'),
+      testing.defaultEnv === env.id ? null : h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => void push({ defaultEnv: env.id }) }, 'Set as default'),
+      h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft({ ...env }) }, 'Edit'),
+      h(Button, { variant: 'danger', size: 'sm', disabled: busy, onClick: () => void removeEnv(env), 'data-danger': '1' }, 'Delete'),
     ),
   )
 
   const form = draft === null ? null : h('div', { className: SECTION, 'data-section': 'env-form' },
-    h('div', { className: SECTION_TITLE }, draft.id === undefined || draft.id === '' ? '新增环境' : `编辑环境：${draft.name}`),
-    fieldOf(h, '环境名',
-      h(TextField, { value: draft.name ?? '', placeholder: '例如 测试环境 / 预发环境', onChange: event => setDraft({ ...draft, name: event.target.value }) })),
-    fieldOf(h, labelTip(h, tipOf, 'baseUrl', '接口测试的根地址，用例里的 /path 会拼在它后面'),
+    h('div', { className: SECTION_TITLE }, draft.id === undefined || draft.id === '' ? 'Add environment' : `Edit environment: ${draft.name}`),
+    fieldOf(h, 'Environment name',
+      h(TextField, { value: draft.name ?? '', placeholder: 'e.g. Test environment / Staging environment', onChange: event => setDraft({ ...draft, name: event.target.value }) })),
+    fieldOf(h, labelTip(h, tipOf, 'baseUrl', 'Root URL for API tests; the /path in a test case is appended to it'),
       h(TextField, { value: draft.baseUrl ?? '', placeholder: 'https://test.example.com', onChange: event => setDraft({ ...draft, baseUrl: event.target.value }) })),
     h('div', { className: ROW_END },
-      h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft(null) }, '取消'),
-      h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void saveEnv() }, '保存环境'),
+      h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft(null) }, 'Cancel'),
+      h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void saveEnv() }, 'Save environment'),
     ),
   )
 
@@ -606,97 +606,97 @@ export function TestingPanel({ config, onChanged }) {
     h('div', { className: SECTION, 'data-section': 'run-flags' },
       h('div', { className: SECTION_HEAD },
         h('div', { className: C1 },
-          h('div', { className: SECTION_TITLE }, '执行开关'),
-          h('div', { className: DESC }, '默认都关：打开等于把宿主机的能力交给看板使用者'),
+          h('div', { className: SECTION_TITLE }, 'Execution switches'),
+          h('div', { className: DESC }, 'All off by default: turning one on hands host machine capabilities to board users'),
         ),
       ),
       h(CheckField, {
         checked: flags.allowShell,
         disabled: busy,
         onChange: e => void saveFlags({ ...flags, allowShell: e.target.checked }),
-      }, '允许 shell 用例（能在宿主机执行命令）'),
+      }, 'Allow shell test cases (can run commands on the host)'),
       h(CheckField, {
         checked: flags.allowDb,
         disabled: busy,
         onChange: e => void saveFlags({ ...flags, allowDb: e.target.checked }),
-      }, '允许数据库用例（默认只读打开 SQLite）'),
+      }, 'Allow database test cases (SQLite is opened read-only by default)'),
       h(CheckField, {
         checked: flags.allowBrowser,
         disabled: busy,
         onChange: e => void saveFlags({ ...flags, allowBrowser: e.target.checked }),
-      }, '允许浏览器用例（真开 Chrome / Edge 打开页面；能访问内网地址，风险同 shell）'),
-      fieldOf(h, '浏览器可执行文件（留空则自动找 Chrome / Edge，或读环境变量 CHROME_PATH）',
+      }, 'Allow browser test cases (actually launches Chrome / Edge to open pages; can reach intranet addresses, same risk as shell)'),
+      fieldOf(h, 'Browser executable (empty = auto-detect Chrome / Edge, or read the CHROME_PATH environment variable)',
         h(TextField, {
           value: browserPath, placeholder: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
           onChange: e => setBrowserPath(e.target.value),
           onBlur: async () => {
             setBusy(true); setNote(null)
-            try { await api('/config', { testing: { ...testing, allowBrowser: flags.allowBrowser, browserPath } }); setNote('已保存'); await onChanged() }
+            try { await api('/config', { testing: { ...testing, allowBrowser: flags.allowBrowser, browserPath } }); setNote('Saved'); await onChanged() }
             catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
           },
         })),
       /* shell 用例的默认工作目录：用例里给了 cwd 就用它的，没给就用这里。
          以前只能在 /config 里改，界面上完全看不到（表现是「命令跑了但找不到文件」）。 */
-      fieldOf(h, 'shell 用例的默认工作目录（留空 = 进程当前目录）',
+      fieldOf(h, 'Default working directory for shell test cases (empty = current process directory)',
         h(TextField, {
-          value: shellCwdDraft, placeholder: '例如 /srv/app 或 E:/work/repo',
-          'aria-label': 'shell 用例的默认工作目录',
+          value: shellCwdDraft, placeholder: 'e.g. /srv/app or E:/work/repo',
+          'aria-label': 'Default working directory for shell test cases',
           onChange: e => setShellCwdDraft(e.target.value),
           onBlur: async () => {
             setBusy(true); setNote(null)
-            try { await api('/config', { testing: { ...testing, allowShell: flags.allowShell, shellCwd: shellCwdDraft } }); setNote('已保存'); await onChanged() }
+            try { await api('/config', { testing: { ...testing, allowShell: flags.allowShell, shellCwd: shellCwdDraft } }); setNote('Saved'); await onChanged() }
             catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
           },
         })),
       /* 整批跑用例的并发（1–8）：以前只在保存载荷里带着，界面上没有输入框。 */
-      fieldOf(h, '整批跑用例的并发（1–8，默认 4）',
+      fieldOf(h, 'Concurrency for batch test runs (1–8, default 4)',
         h(TextField, {
           type: 'number',
-          'aria-label': '整批跑用例的并发',
+          'aria-label': 'Concurrency for batch test runs',
           value: String(concurrencyDraft),
           onChange: e => setConcurrencyDraft(e.target.value),
           onBlur: async () => {
             const value = Math.min(8, Math.max(1, Math.trunc(Number(concurrencyDraft)) || 4))
             setConcurrencyDraft(String(value))
             setBusy(true); setNote(null)
-            try { await api('/config', { testing: { ...testing, allowShell: flags.allowShell, concurrency: value } }); setNote('已保存：并发 ' + value); await onChanged() }
+            try { await api('/config', { testing: { ...testing, allowShell: flags.allowShell, concurrency: value } }); setNote('Saved: concurrency ' + value); await onChanged() }
             catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
           },
         })),
     ),
     h('div', { className: SECTION, 'data-section': 'limits' },
-      h('div', { className: SECTION_TITLE }, '数量上限'),
+      h('div', { className: SECTION_TITLE }, 'Limits'),
       h('div', { className: 'flex min-w-0 flex-wrap items-start gap-2' },
         h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, '每张卡用例上限'),
-          h(TextField, { type: 'number', 'aria-label': '每张卡最多几条用例', value: String(limitsDraft.casesPerTask), onChange: e => setLimitsDraft({ ...limitsDraft, casesPerTask: Number(e.target.value) }) }),
+          h('div', { className: LABEL }, 'Test case limit per card'),
+          h(TextField, { type: 'number', 'aria-label': 'Max test cases per card', value: String(limitsDraft.casesPerTask), onChange: e => setLimitsDraft({ ...limitsDraft, casesPerTask: Number(e.target.value) }) }),
         ),
         h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, '一次批量跑上限'),
-          h(TextField, { type: 'number', 'aria-label': '一次最多跑几条用例', value: String(limitsDraft.runKeys), onChange: e => setLimitsDraft({ ...limitsDraft, runKeys: Number(e.target.value) }) }),
+          h('div', { className: LABEL }, 'Batch run limit'),
+          h(TextField, { type: 'number', 'aria-label': 'Max test cases per run', value: String(limitsDraft.runKeys), onChange: e => setLimitsDraft({ ...limitsDraft, runKeys: Number(e.target.value) }) }),
         ),
         h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, '交付物上限'),
-          h(TextField, { type: 'number', 'aria-label': '每张卡最多几件交付物', value: String(limitsDraft.artifactsPerTask), onChange: e => setLimitsDraft({ ...limitsDraft, artifactsPerTask: Number(e.target.value) }) }),
+          h('div', { className: LABEL }, 'Deliverable limit'),
+          h(TextField, { type: 'number', 'aria-label': 'Max deliverables per card', value: String(limitsDraft.artifactsPerTask), onChange: e => setLimitsDraft({ ...limitsDraft, artifactsPerTask: Number(e.target.value) }) }),
         ),
       ),
       h('div', { className: ROW_END },
-        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void saveLimits() }, '保存上限'),
+        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void saveLimits() }, 'Save limits'),
       ),
     ),
     h('div', { className: SECTION, 'data-section': 'webhooks' },
       h('div', { className: SECTION_HEAD },
-        h('div', { className: C1 }, h('div', { className: SECTION_TITLE }, '出站 webhook')),
-        h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setHooks(list => [...list, { url: '', events: ['task/moved'], enabled: true }]) }, '加一个'),
+        h('div', { className: C1 }, h('div', { className: SECTION_TITLE }, 'Outbound webhooks')),
+        h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setHooks(list => [...list, { url: '', events: ['task/moved'], enabled: true }]) }, 'Add one'),
       ),
       hooks.length === 0
-        ? h(EmptyState, { title: '还没有 webhook。配一个就能把卡片流转、用例失败、门禁拦截推给 CI / IM / 工单系统。' })
+        ? h(EmptyState, { title: 'No webhooks yet. Configure one to push card transitions, test case failures and gate blocks to CI / IM / ticketing systems.' })
         : h('div', { className: 'flex min-w-0 flex-col gap-3' },
           hooks.map((hook, index) => h('div', { key: index, className: 'flex min-w-0 flex-col gap-2 rounded-lg border border-separator-border p-3' },
             h('div', { className: ROW },
-              h(TextField, { style: { flex: 1 }, placeholder: 'https://ci.example/hook', 'aria-label': `第 ${index + 1} 个 webhook 地址`, value: hook.url ?? '', onChange: e => setHooks(list => list.map((item, i) => (i === index ? { ...item, url: e.target.value } : item))) }),
-              h(SwitchToggle, { checked: hook.enabled !== false, label: '启用', onChange: e => setHooks(list => list.map((item, i) => (i === index ? { ...item, enabled: e.target.checked } : item))) }),
-              h(Button, { variant: 'ghost', size: 'sm', disabled: busy, 'aria-label': `删除第 ${index + 1} 个 webhook`, onClick: () => setHooks(list => list.filter((_, i) => i !== index)) }, '删除'),
+              h(TextField, { style: { flex: 1 }, placeholder: 'https://ci.example/hook', 'aria-label': `Webhook ${index + 1} URL`, value: hook.url ?? '', onChange: e => setHooks(list => list.map((item, i) => (i === index ? { ...item, url: e.target.value } : item))) }),
+              h(SwitchToggle, { checked: hook.enabled !== false, label: 'Enabled', onChange: e => setHooks(list => list.map((item, i) => (i === index ? { ...item, enabled: e.target.checked } : item))) }),
+              h(Button, { variant: 'ghost', size: 'sm', disabled: busy, 'aria-label': `Delete webhook ${index + 1}`, onClick: () => setHooks(list => list.filter((_, i) => i !== index)) }, 'Delete'),
             ),
             h('div', { className: 'flex min-w-0 flex-wrap items-center gap-3' },
               ['task/moved', 'case/failed', 'gate/blocked', 'agent/failed', 'regression/finished'].map(name => h(CheckField, {
@@ -707,32 +707,32 @@ export function TestingPanel({ config, onChanged }) {
                   : item))),
               }, name)),
               (hook.events ?? []).length === 0
-                ? h('span', { className: HINT }, '一个都没勾 = 订阅全部事件')
+                ? h('span', { className: HINT }, 'None checked = subscribe to all events')
                 : null,
             ),
           )),
         ),
       hooks.length === 0 ? null : h('div', { className: ROW_END },
-        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void saveHooks() }, '保存 webhook'),
+        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void saveHooks() }, 'Save webhook'),
       ),
     ),
     h('div', { className: SECTION, 'data-section': 'test-envs' },
       h('div', { className: SECTION_HEAD },
-        h('div', { className: C1 }, h('div', { className: SECTION_TITLE }, '测试环境')),
-        h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft({ name: '', baseUrl: '' }) }, '新增环境'),
+        h('div', { className: C1 }, h('div', { className: SECTION_TITLE }, 'Test environments')),
+        h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft({ name: '', baseUrl: '' }) }, 'Add environment'),
       ),
       envs.length === 0
-        ? h(EmptyState, { title: '还没有环境。接口用例里的相对地址会拼到这里配置的 baseUrl。' })
+        ? h(EmptyState, { title: 'No environments yet. Relative URLs in API test cases are appended to the baseUrl configured here.' })
         : h('div', { className: 'flex min-w-0 flex-col' }, envs.map(envRow)),
     ),
     h('div', { className: SECTION, 'data-section': 'constraints' },
-      h('div', { className: SECTION_TITLE }, '执行约束'),
-      fieldOf(h, '允许访问的域名（逗号分隔，支持 *.example.com）',
+      h('div', { className: SECTION_TITLE }, 'Execution constraints'),
+      fieldOf(h, 'Allowed domains (comma separated, *.example.com supported)',
         h(TextField, { value: hosts, placeholder: '127.0.0.1, localhost, test.example.com', onChange: event => setHosts(event.target.value) })),
-      fieldOf(h, '单条用例超时（毫秒）',
+      fieldOf(h, 'Per-test-case timeout (ms)',
         h(TextField, { value: timeoutText, onChange: event => setTimeoutText(event.target.value) })),
       h('div', { className: ROW_END },
-        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void saveHosts() }, busy ? '保存中…' : '保存约束'),
+        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void saveHosts() }, busy ? 'Saving…' : 'Save constraints'),
       ),
       note === null ? null : h('div', { className: OK, role: 'status' }, note),
       error === null ? null : h('div', { className: ERR, role: 'alert' }, error),
@@ -757,25 +757,25 @@ export function EscalatePanel({ config, onChanged }) {
       payload.escalateAfter = Number(after) || 3
       await api('/config', { feishu: payload })
       setHook('')
-      setNote('已保存：连续失败 ' + (Number(after) || 3) + ' 次后往升级群发一条')
+      setNote('Saved: send one message to the escalation group after ' + (Number(after) || 3) + ' consecutive failures')
       await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
   return h('div', { className: PANE, style: { marginTop: 16 }, 'data-panel': 'people-escalate' },
     h('div', { className: SECTION, 'data-section': 'escalate' },
-      h('div', { className: SECTION_TITLE }, '通知升级'),
-      fieldOf(h, '升级群 Webhook',
+      h('div', { className: SECTION_TITLE }, 'Notification escalation'),
+      fieldOf(h, 'Escalation group Webhook',
         h(TextField, {
           value: hook,
-          placeholder: feishu.escalateWebhookSet === true ? '已设置（留空表示不修改）' : 'https://open.feishu.cn/open-apis/bot/v2/hook/…',
+          placeholder: feishu.escalateWebhookSet === true ? 'Set (leave empty to keep unchanged)' : 'https://open.feishu.cn/open-apis/bot/v2/hook/…',
           onChange: event => setHook(event.target.value),
         })),
-      fieldOf(h, '连续失败几次后升级',
+      fieldOf(h, 'Escalate after N consecutive failures',
         h(TextField, { style: { width: 90 }, value: after, onChange: event => setAfter(event.target.value) }),
-        '同一通道连续失败到这个次数，就给升级群发消息'),
-      h('div', { className: HINT }, '飞书通知、GitLab、云盘归档、代码隔离任一通道连续失败达到阈值时，只在跨过阈值那一次往升级群发一条，包含通道、失败次数与最近错误。'),
+        'When the same channel fails this many times in a row, a message is sent to the escalation group'),
+      h('div', { className: HINT }, 'When any of Feishu notifications, GitLab, Drive archive or code isolation fails consecutively up to the threshold, one message is sent to the escalation group only at the moment the threshold is crossed, containing the channel, failure count and latest error.'),
       h('div', { className: ROW_END },
-        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void save() }, busy ? '保存中…' : '保存升级设置'),
+        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void save() }, busy ? 'Saving…' : 'Save escalation settings'),
       ),
       note === null ? null : h('div', { className: OK, role: 'status' }, note),
       error === null ? null : h('div', { className: ERR, role: 'alert' }, error),
@@ -796,7 +796,7 @@ export function EnvironmentsPanel({ config, onChanged }) {
     setRulesNote(null)
     try {
       await api('/config', { releaseRules: patch })
-      setRulesNote({ ok: true, text: '发布准入已更新' })
+      setRulesNote({ ok: true, text: 'Release admission updated' })
       await onChanged()
     } catch (cause) {
       setRulesNote({ ok: false, text: cause instanceof Error ? cause.message : String(cause) })
@@ -811,9 +811,9 @@ export function EnvironmentsPanel({ config, onChanged }) {
       const payload = rows
         .map(row => ({ ...row, name: String(row.name ?? '').trim() }))
         .filter(row => row.name !== '')
-      if (payload.length === 0) throw new Error('至少留一个环境，否则部署记录没处挂')
+      if (payload.length === 0) throw new Error('Keep at least one environment, otherwise deployment records have nowhere to attach')
       await api('/config', { environments: payload })
-      setNote(`已保存 ${payload.length} 个环境`); toast(`已保存 ${payload.length} 个环境`)
+      setNote(`Saved ${payload.length} environments`); toast(`Saved ${payload.length} environments`)
       await onChanged()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
@@ -825,59 +825,59 @@ export function EnvironmentsPanel({ config, onChanged }) {
     h('div', { className: SECTION, 'data-section': 'environments' },
       h('div', { className: SECTION_HEAD },
         h('div', { className: C1 },
-          h('div', { className: SECTION_TITLE }, '部署环境'),
-          h('div', { className: DESC }, '只登记，不触发'),
+          h('div', { className: SECTION_TITLE }, 'Deployment environments'),
+          h('div', { className: DESC }, 'Record only, never triggers'),
         ),
       ),
-      h('div', { className: HINT }, '这些环境只用来在版本上留痕：谁在什么时候把哪个版本放到了哪个环境。平台不会调用任何部署脚本、webhook 或 CI，部署仍然由人或你们自己的流水线完成。'),
+      h('div', { className: HINT }, 'These environments only leave a trace on releases: who put which release into which environment and when. The platform never calls any deploy script, webhook or CI; deployment is still done by people or your own pipeline.'),
       rows.length === 0
-        ? h(EmptyState, { title: '还没有环境。至少留一个，否则部署记录没处挂。' })
+        ? h(EmptyState, { title: 'No environments yet. Keep at least one, otherwise deployment records have nowhere to attach.' })
         : h('div', { className: 'flex min-w-0 flex-col gap-3' }, rows.map((row, index) => h('div', { key: `env-${index}`, className: 'flex min-w-0 flex-wrap items-end gap-2', 'data-deploy-env-row': '' },
           h('div', { className: FIELD, style: { flex: 1 } },
-            h('div', { className: LABEL }, '名字'),
+            h('div', { className: LABEL }, 'Name'),
             h(TextField, {
-              value: row.name, placeholder: '例如 预发', 'aria-label': `第 ${index + 1} 个环境的名字`,
+              value: row.name, placeholder: 'e.g. Staging', 'aria-label': `Name of environment ${index + 1}`,
               onChange: event => setRow(index, { name: event.target.value }),
             }),
           ),
           h('div', { className: FIELD, style: { flex: '0 0 120px' } },
-            h('div', { className: LABEL }, '类型'),
+            h('div', { className: LABEL }, 'Type'),
             h(SelectField, {
               size: 'md',
               value: row.kind,
-              'aria-label': `第 ${index + 1} 个环境的类型`,
+              'aria-label': `Type of environment ${index + 1}`,
               onChange: event => setRow(index, { kind: event.target.value }),
             }, ['dev', 'staging', 'prod', 'other'].map(kind => h('option', { key: kind, value: kind }, kind))),
           ),
           h('div', { className: FIELD, style: { flex: 2 } },
-            h('div', { className: LABEL }, '说明'),
+            h('div', { className: LABEL }, 'Description'),
             h(TextField, {
-              value: row.note, placeholder: '例如 上线前最后一关', 'aria-label': `第 ${index + 1} 个环境的说明`,
+              value: row.note, placeholder: 'e.g. Last stop before go-live', 'aria-label': `Description of environment ${index + 1}`,
               onChange: event => setRow(index, { note: event.target.value }),
             }),
           ),
-          h(Button, { variant: 'danger', size: 'sm', 'aria-label': `删除第 ${index + 1} 个环境`, onClick: () => dropRow(index), 'data-danger': '1' }, '删除'),
+          h(Button, { variant: 'danger', size: 'sm', 'aria-label': `Delete environment ${index + 1}`, onClick: () => dropRow(index), 'data-danger': '1' }, 'Delete'),
         ))),
       h('div', { className: ROW },
-        h(Button, { variant: 'secondary', size: 'sm', onClick: addRow, disabled: rows.length >= 12 }, '加一个环境'),
+        h(Button, { variant: 'secondary', size: 'sm', onClick: addRow, disabled: rows.length >= 12 }, 'Add environment'),
       ),
-      h('div', { className: HINT }, 'id 由名字生成一次就固定了：改名不会断开已有的部署记录；删掉的环境，历史记录里的名字会显示成 id。'),
+      h('div', { className: HINT }, 'The id is generated from the name once and then fixed: renaming does not break existing deployment records; for a deleted environment, history records show the id instead of the name.'),
       h('div', { className: ROW_END },
-        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void save() }, busy ? '保存中…' : '保存环境'),
+        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void save() }, busy ? 'Saving…' : 'Save environment'),
       ),
       note === null ? null : h('div', { className: OK, role: 'status' }, note),
       error === null ? null : h('div', { className: ERR, role: 'alert' }, error),
       h('div', { className: 'flex min-w-0 flex-col gap-2 border-t border-separator-border pt-3' },
-        h('div', { className: LABEL }, '发布准入（发布时会检查，不满足要「强制发布」并写原因）'),
+        h('div', { className: LABEL }, 'Release admission (checked on release; if unmet you must "force release" and give a reason)'),
         h(CheckField, {
           checked: (config.releaseRules?.requireStaging ?? false) === true,
           onChange: event => void saveRules({ requireStaging: event.target.checked }),
-        }, '发布前必须先在「预发」环境登记过一次部署'),
+        }, 'A deployment must be recorded in the "Staging" environment before release'),
         h(CheckField, {
           checked: (config.releaseRules?.requireRequirementSignoff ?? false) === true,
           onChange: event => void saveRules({ requireRequirementSignoff: event.target.checked }),
-        }, '关联需求必须都签过验收字'),
-        h('div', { className: HINT }, '两条默认都不勾：不勾的时候发布只看门禁，不看你上没上过预发、需不需要签字。'),
+        }, 'All linked requirements must be signed off for acceptance'),
+        h('div', { className: HINT }, 'Both are unchecked by default: when unchecked, release only looks at the gates, not whether you went through staging or whether sign-off is needed.'),
         rulesNote === null ? null : h('div', { className: rulesNote.ok === true ? OK : ERR, role: rulesNote.ok === true ? 'status' : 'alert', 'data-release-rules-note': rulesNote.ok === true ? 'ok' : 'error' }, rulesNote.text),
       ),
     ),

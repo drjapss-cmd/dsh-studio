@@ -24,32 +24,32 @@ export async function runDbCase(item, config) {
   const started = Date.now()
   const spec = item.db
   if (config?.testing?.allowDb !== true) {
-    return { ok: false, status: 0, ms: 0, error: '这台机器没开数据库用例：设置 → 测试执行 里打开「允许数据库用例」', preview: '' }
+    return { ok: false, status: 0, ms: 0, error: 'Database cases are not enabled on this machine: turn on "Allow database cases" in Settings → Test execution', preview: '' }
   }
   let database
   try {
     database = new DatabaseSync(spec.file, { readOnly: spec.readOnly })
   } catch (error) {
-    return { ok: false, status: 0, ms: Date.now() - started, error: '打不开这个库：' + String(error?.message ?? error).slice(0, 200), preview: '' }
+    return { ok: false, status: 0, ms: Date.now() - started, error: 'Cannot open this database: ' + String(error?.message ?? error).slice(0, 200), preview: '' }
   }
   try {
     const rows = database.prepare(spec.sql).all(...(spec.params ?? []))
     const problems = []
-    if (spec.expectRows !== null && rows.length !== spec.expectRows) problems.push('行数 ' + rows.length + '（期望 ' + spec.expectRows + '）')
+    if (spec.expectRows !== null && rows.length !== spec.expectRows) problems.push('Row count ' + rows.length + ' (expected ' + spec.expectRows + ')')
     if (spec.expectColumn !== '' && spec.expectValue !== null) {
       const first = rows[0] ?? {}
       const actual = first[spec.expectColumn]
-      if (String(actual) !== spec.expectValue) problems.push('首行 ' + spec.expectColumn + ' = ' + String(actual) + '（期望 ' + spec.expectValue + '）')
+      if (String(actual) !== spec.expectValue) problems.push('First row ' + spec.expectColumn + ' = ' + String(actual) + ' (expected ' + spec.expectValue + ')')
     }
     return {
       ok: problems.length === 0,
       status: 200,
       ms: Date.now() - started,
-      error: problems.join('；').slice(0, 300),
+      error: problems.join('; ').slice(0, 300),
       preview: JSON.stringify(rows.slice(0, 5)).slice(0, 600),
     }
   } catch (error) {
-    return { ok: false, status: 0, ms: Date.now() - started, error: '语句执行失败：' + String(error?.message ?? error).slice(0, 200), preview: '' }
+    return { ok: false, status: 0, ms: Date.now() - started, error: 'Statement failed: ' + String(error?.message ?? error).slice(0, 200), preview: '' }
   } finally {
     try { database.close() } catch { /* 已经关了 */ }
   }

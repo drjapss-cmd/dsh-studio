@@ -37,7 +37,7 @@ export function classifyWorktrees({ dirs, registered, minAgeDays = 7 } = {}) {
     }
     if (entry.registered) { kept.push(entry); continue }
     entry.removable = entry.ageDays >= minAge
-    entry.reason = entry.removable ? '孤儿' : `孤儿但不到 ${minAge} 天`
+    entry.reason = entry.removable ? 'Orphan' : `Orphan but younger than ${minAge} days`
     orphans.push(entry)
   }
   const sum = (rows, pick) => rows.reduce((total, row) => total + (pick(row) ? row.sizeBytes : 0), 0)
@@ -56,12 +56,12 @@ export function classifyWorktrees({ dirs, registered, minAgeDays = 7 } = {}) {
 export function worktreeGcLine(result, { apply = false, minAgeDays = 7 } = {}) {
   const summary = result?.summary ?? { total: 0, orphanBytes: 0, removableBytes: 0 }
   const orphans = (result?.orphans ?? []).length
-  if (summary.total === 0) return '没有 worktree 目录，无需清理'
-  if (orphans === 0) return `${summary.total} 个 worktree 目录都有登记，无需清理`
+  if (summary.total === 0) return 'No worktree directories; nothing to clean up'
+  if (orphans === 0) return `All ${summary.total} worktree directories are registered; nothing to clean up`
   const size = formatBytes(summary.orphanBytes)
-  const head = `孤儿 ${orphans} / 共 ${summary.total} 个（${size}）`
-  if (!apply) return `${head}：${formatBytes(summary.removableBytes)} 可清（超过 ${minAgeDays} 天），加 --apply 真删`
-  return `${head}：已清理 ${formatBytes(summary.removableBytes)}`
+  const head = `Orphans ${orphans} / total ${summary.total} (${size})`
+  if (!apply) return `${head}: ${formatBytes(summary.removableBytes)} can be removed (older than ${minAgeDays} days); add --apply to really delete`
+  return `${head}: cleaned ${formatBytes(summary.removableBytes)}`
 }
 
 export function formatBytes(bytes) {

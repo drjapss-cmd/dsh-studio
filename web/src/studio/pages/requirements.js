@@ -45,12 +45,12 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
       const projects = state.config.projects ?? []
       const statusOptions = REQ_STATUS_ORDER.map(id => ({ value: id, label: REQ_STATUS_LABEL[id] }))
       const projectOptions = [
-        { value: '', label: '不指定' },
+        { value: '', label: 'Unspecified' },
         ...projects.map(project => ({ value: project.id, label: project.name })),
       ]
       const docKindOptions = DOC_KIND_ORDER.map(id => ({ value: id, label: DOC_KIND_LABEL[id] }))
-      const pointPriorityOptions = [{ value: 'urgent', label: '紧急' }, { value: 'normal', label: '普通' }, { value: 'relaxed', label: '可缓' }]
-      const pointStatusOptions = [{ value: 'draft', label: '草稿' }, { value: 'ready', label: '就绪' }, { value: 'done', label: '已完成' }]
+      const pointPriorityOptions = [{ value: 'urgent', label: 'Urgent' }, { value: 'normal', label: 'Normal' }, { value: 'relaxed', label: 'Relaxed' }]
+      const pointStatusOptions = [{ value: 'draft', label: 'Draft' }, { value: 'ready', label: 'Ready' }, { value: 'done', label: 'Done' }]
       const [selected, setSelected] = React.useState(requirements.length > 0 ? requirements[0].id : null)
       /* 来源筛选与搜索：以前「来源」按钮只写 localStorage + dispatchEvent('resize')，
          全站没有 resize 监听，点了标签变、列表不变（死交互）。改成真 state。 */
@@ -161,7 +161,7 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
               dependsOn: reqDeps,
             },
           })
-          setDepNote('已保存：排序与依赖'); toast('排序与依赖已保存')
+          setDepNote('Saved: order and dependencies'); toast('Order and dependencies saved')
           if (onChanged !== undefined) onChanged()
         } catch (cause) { setDepNote(cause instanceof Error ? cause.message : String(cause)) }
       }
@@ -169,10 +169,10 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
       const signRequirement = async (action) => {
         if (current === null) return
         const note = String(reqSign ?? '').trim()
-        if (action === 'sign' && note === '') { setReqNote('签字要写一句结论：交付了什么、遗留什么'); return }
+        if (action === 'sign' && note === '') { setReqNote('Sign-off needs a one-line conclusion: what was delivered and what is left over'); return }
         try {
           await api('/requirement/signoff', { id: current.id, action, note, by: currentUser() })
-          setReqNote(action === 'sign' ? '已签字' : '已取消签字'); toast(action === 'sign' ? '需求已签字' : '已取消需求签字')
+          setReqNote(action === 'sign' ? 'Signed off' : 'Sign-off cancelled'); toast(action === 'sign' ? 'Requirement signed off' : 'Requirement sign-off cancelled')
           setReqSign('')
           if (onChanged !== undefined) onChanged()
         } catch (err) {
@@ -203,7 +203,7 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
           await loadMatrix(current.id)
           /* 左栏的计数与排序也读这份需求：不刷新就会出现「功能点已保存，但列表还是旧数字」。 */
           if (typeof onChanged === 'function') await onChanged()
-          setMatrixNote('功能点已保存')
+          setMatrixNote('Feature point saved')
           setPointForm(null)
         } catch (err) {
           setMatrixNote(err.message)
@@ -242,7 +242,7 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
 
       const savePoint = async () => {
         if (pointForm === null || current === null) return
-        if (String(pointForm.title ?? '').trim() === '') { setMatrixNote('功能点要有标题'); return }
+        if (String(pointForm.title ?? '').trim() === '') { setMatrixNote('A feature point needs a title'); return }
         const acceptance = String(pointForm.acceptanceText ?? '').split('\n').map(line => line.trim()).filter(line => line !== '')
         const previous = pointForm.acceptance
           ?? (current.points ?? []).find(item => item.id === pointForm.id)?.acceptance
@@ -276,10 +276,10 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
       const applyBulkAcceptance = async () => {
         if (current === null || bulkAcceptance === null) return
         const texts = String(bulkAcceptance.text ?? '').split('\n').map(line => line.trim()).filter(line => line !== '')
-        if (texts.length === 0) { setMatrixNote('批量验收条件至少要写一条'); return }
+        if (texts.length === 0) { setMatrixNote('Write at least one bulk acceptance criterion'); return }
         const ids = new Set(selectedPointIds)
-        if (ids.size === 0) { setMatrixNote('先勾选要改的功能点'); return }
-        if (!(await confirmDialog(`用这 ${texts.length} 条验收条件替换所选 ${ids.size} 个功能点的全部条件？已挂在这些条件下的用例会变成「未挂条件」。`, { title: '批量设置验收条件', danger: true, okText: '替换' }))) return
+        if (ids.size === 0) { setMatrixNote('Select the feature points to change first'); return }
+        if (!(await confirmDialog(`Replace all criteria of the ${ids.size} selected feature points with these ${texts.length} acceptance criteria? Test cases attached to those criteria will become "unlinked".`, { title: 'Bulk set acceptance criteria', danger: true, okText: 'Replace' }))) return
         const next = (current.points ?? []).map(point => {
           if (!ids.has(point.id)) return point
           /* 文本没变的条件原样保留（id / done / evidence）；文本变了只按位置复用 id，
@@ -294,7 +294,7 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
 
       const removePoint = async (pointId) => {
         if (current === null) return
-        if (!(await confirmDialog('删除这个功能点？挂在上面的卡会变成「未归功能点」。', { title: '删除功能点', danger: true, okText: '删除' }))) return
+        if (!(await confirmDialog('Delete this feature point? Cards attached to it will become "unassigned to a feature point".', { title: 'Delete feature point', danger: true, okText: 'Delete' }))) return
         await savePoints((current.points ?? []).filter(item => item.id !== pointId))
       }
 
@@ -337,7 +337,7 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
           /* 撞输出上限不再算失败（服务端保留已生成的部分）：把「可以继续」写在气泡里，
              比整轮报错、让人以为模型挂了强。 */
           const reply = String(out.reply ?? '')
-          const content = out.truncated === true ? `${reply}\n\n（回答被截断：输出达到上限，可以发「继续」或分几段贴资料）` : reply
+          const content = out.truncated === true ? `${reply}\n\n(The answer was truncated: output hit the limit. Send "continue" or paste the material in several parts.)` : reply
           setIntake(previous => previous === null ? previous : {
             ...previous,
             messages: [...messages, { role: 'assistant', content }],
@@ -365,7 +365,7 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
             setIntake(previous => previous === null ? previous : {
               ...previous,
               busy: false,
-              error: 'PRD 草稿被截断（输出达到上限）：内容已填进表单，但可能不完整；可以再点一次「整理成 PRD 草稿」续写，或切「直接填写」补齐。',
+              error: 'The PRD draft was truncated (output hit the limit): the content has been filled into the form but may be incomplete. Click "Turn into PRD draft" again to continue, or switch to "Fill in directly" to complete it.',
             })
             return
           }
@@ -379,7 +379,7 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
         const messages = intake.messages
         const bubbles = [
           h('div', { key: 'intro', className: 'rounded-xl bg-background-secondary-default px-3 py-2 text-body-2-regular text-text-primary' },
-            '先说一句你大概想解决什么？我会先查重，再按「已确认 / 待确认」追问；信息够了就停下来，提示你整理 PRD。'),
+            'In one sentence, what are you trying to solve? I will check for duplicates first, then follow up on "confirmed / to be confirmed" points; once there is enough information I will stop and suggest turning it into a PRD.'),
           ...messages.map((message, index) => h('div', {
             key: 'm' + index,
             className: message.role === 'assistant'
@@ -387,31 +387,31 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
               : 'self-end rounded-xl bg-accent-600 px-3 py-2 text-body-2-regular text-text-white',
           }, String(message.content ?? ''))),
         ]
-        if (intake.busy === true) bubbles.push(h('div', { key: 'busy', className: HINT }, '模型正在结合项目沉淀思考…'))
+        if (intake.busy === true) bubbles.push(h('div', { key: 'busy', className: HINT }, 'The model is thinking with the project knowledge base…'))
         return h('div', { 'data-intake-ui': '', className: C3 },
           h('div', { className: FIELD },
-            h('div', { className: LABEL }, '参考项目（会读这个项目已有的需求 / PRD / 卡）'),
+            h('div', { className: LABEL }, 'Reference project (existing requirements / PRDs / cards of this project will be read)'),
             h(Select, {
-              className: 'w-full', value: form.project, options: projectOptions, 'aria-label': '参考项目',
+              className: 'w-full', value: form.project, options: projectOptions, 'aria-label': 'Reference project',
               onChange: event => setForm({ ...form, project: event.target.value }),
             }),
           ),
           h('div', { className: C6, 'data-intake-messages': '' }, bubbles),
           Number(intake.compactedTurns ?? 0) > 0
-            ? h('div', { className: HINT, 'data-intake-compacted': '' }, `较早的 ${intake.compactedTurns} 轮对话已自动压缩成摘要（最近 12 轮保留原文，结论不会被丢）`)
+            ? h('div', { className: HINT, 'data-intake-compacted': '' }, `The earlier ${intake.compactedTurns} rounds of conversation were compacted into a summary automatically (the latest 12 rounds keep their original text; conclusions are not lost)`)
             : null,
           intake.error === null ? null : (() => {
             /* 权限拒绝不是「模型没回上来」：把服务端那句原话放出来，别让人以为是模型挂了。 */
-            const denied = /不在成员名单|需要成员权限|需要管理员权限|权限名单/.test(String(intake.error))
+            const denied = /不在成员名单|需要成员权限|需要管理员权限|权限名单|not on the member list|member permission|admin permission|permission list/i.test(String(intake.error))
             return h('div', { className: C2, 'data-intake-error': '' },
               denied
-                ? `权限不足：${intake.error}`
-                : `模型没回上来：${intake.error}（可以重试，或切「直接填写」）`)
+                ? `Insufficient permission: ${intake.error}`
+                : `The model did not respond: ${intake.error} (retry, or switch to "Fill in directly")`)
           })(),
           h('div', { className: C6 },
             h(TextAreaField, {
-              rows: 3, value: intake.input, 'aria-label': '回答当前问题',
-              placeholder: messages.length === 0 ? '例：管理后台登录失败要锁定账号，防止暴力破解' : '接着回答，想到多少写多少',
+              rows: 3, value: intake.input, 'aria-label': 'Answer the current question',
+              placeholder: messages.length === 0 ? 'e.g. Lock the account after failed admin console logins to prevent brute-force attacks' : 'Keep answering; write as much as you can think of',
               onChange: event => setIntake({ ...intake, input: event.target.value }),
               onKeyDown: event => {
                 if ((event.metaKey || event.ctrlKey) && (event.key === 'Enter' || event.key === 'NumpadEnter')) {
@@ -420,20 +420,20 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
               },
             }),
             h('div', { className: C4 },
-              h(Button, { variant: 'primary', size: 'sm', disabled: intake.busy || String(intake.input ?? '').trim() === '', onClick: () => void submitIntake() }, intake.busy ? '思考中…' : '发送'),
-              h(Button, { variant: 'secondary', size: 'sm', disabled: intake.busy || messages.length < 2, onClick: () => void draftIntake() }, '整理成 PRD 草稿'),
-              messages.length === 0 ? null : h(Button, { variant: 'ghost', size: 'sm', onClick: startIntake }, '重新开始'))),
+              h(Button, { variant: 'primary', size: 'sm', disabled: intake.busy || String(intake.input ?? '').trim() === '', onClick: () => void submitIntake() }, intake.busy ? 'Thinking…' : 'Send'),
+              h(Button, { variant: 'secondary', size: 'sm', disabled: intake.busy || messages.length < 2, onClick: () => void draftIntake() }, 'Turn into PRD draft'),
+              messages.length === 0 ? null : h(Button, { variant: 'ghost', size: 'sm', onClick: startIntake }, 'Start over'))),
         )
       }
       const save = async () => {
         if (form === null) return
-        if (String(form.title ?? '').trim() === '') { setError('需求标题不能为空'); return }
+        if (String(form.title ?? '').trim() === '') { setError('Requirement title cannot be empty'); return }
         setBusy(true)
         try {
           /* 先记下「这是新建 + 来自对话」：保存后再拿响应里的 created 判断，
              出现过字段不在回包里导致 PRD 草稿没建的情况。 */
           const isNew = form.id === undefined || form.id === null || form.id === ''
-          const fromChat = fromChatRef.current === true || form.fromChat === true || String(form.description ?? '').includes('本稿由「先聊清楚」')
+          const fromChat = fromChatRef.current === true || form.fromChat === true || String(form.description ?? '').includes('本稿由「先聊清楚」') || String(form.description ?? '').includes('Drafted from "Talk it through"')
           const payload = await api('/requirement/save', {
             intake: fromChat,
             requirement: {
@@ -454,16 +454,16 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
           if (isNew && fromChat) {
             try {
               await api('/requirement/doc', {
-                id: payload.requirement.id, action: 'add', by: '需求澄清',
+                id: payload.requirement.id, action: 'add', by: 'Requirement clarification',
                 doc: { kind: 'prd', title: `${form.title} PRD`, version: 'v1.0', content: form.description },
               })
-            } catch (cause) { docNote = '；PRD 草稿没建成：' + (cause instanceof Error ? cause.message : String(cause)) }
+            } catch (cause) { docNote = '; PRD draft was not created: ' + (cause instanceof Error ? cause.message : String(cause)) }
             /* PRD 草稿建成后**自动提交评审**（2026-12-02 用户：生成草稿后停在「还没提交评审」，
                还得自己找按钮点一次）。提交后需求落到「待评审」，评审人点通过就会自动拆卡。 */
             try {
-              await api('/requirement/review', { id: payload.requirement.id, decision: 'submit', note: 'PRD 草稿由「先聊清楚」生成，自动提交评审', by: currentUser(), operator: currentUser() })
-              docNote += '；已自动提交评审（待评审）'
-            } catch (cause) { docNote += '；自动提交评审失败：' + (cause instanceof Error ? cause.message : String(cause)) }
+              await api('/requirement/review', { id: payload.requirement.id, decision: 'submit', note: 'PRD draft generated by "Talk it through"; submitted for review automatically', by: currentUser(), operator: currentUser() })
+              docNote += '; submitted for review automatically (In Review)'
+            } catch (cause) { docNote += '; automatic review submission failed: ' + (cause instanceof Error ? cause.message : String(cause)) }
           }
           fromChatRef.current = false
           setForm(null)
@@ -471,7 +471,7 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
           /* 左栏列表来自父级 state：不刷新的话，新建后会在列表里「消失」到下一次 15 秒轮询，
              人容易以为没建成再建一条。 */
           if (typeof onChanged === 'function') await onChanged()
-          toast((payload.created === true ? '需求已创建' : '需求已保存') + docNote)
+          toast((payload.created === true ? 'Requirement created' : 'Requirement saved') + docNote)
         } catch (err) {
           setError(err.message)
         } finally {
@@ -484,14 +484,14 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
         try {
           await api('/requirement/save', { requirement: { ...current, links: current.links ?? {}, status } })
           if (typeof onChanged === 'function') await onChanged()
-          toast('需求状态已更新')
+          toast('Requirement status updated')
         } catch (err) {
           setError(err.message)
         }
       }
 
       const remove = async (id) => {
-        if (!(await confirmDialog('删除这条需求？它下面的卡会保留，只是不再挂需求。', { title: '删除需求', danger: true, okText: '删除' }))) return
+        if (!(await confirmDialog('Delete this requirement? Its cards are kept; they just no longer belong to a requirement.', { title: 'Delete requirement', danger: true, okText: 'Delete' }))) return
         try {
           await api('/requirement/delete', { id })
           setSelected(null)
@@ -502,7 +502,7 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
       }
 
       // ---- 评审：提交评审 → 通过 / 打回（打回必须写意见，需求退回草稿）
-      const REVIEW_LABEL = { pending: '待评审', approved: '评审通过', changes_requested: '评审打回' }
+      const REVIEW_LABEL = { pending: 'In Review', approved: 'Review approved', changes_requested: 'Review rejected' }
       const [reviewBusy, setReviewBusy] = React.useState(false)
       const [reviewNote, setReviewNote] = React.useState(null)
       const reviewRequirement = async (decision, note) => {
@@ -513,9 +513,9 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
           const json = await api('/requirement/review', { id: current.id, decision, note: note ?? '', by: currentUser(), operator: currentUser() })
           const created = Array.isArray(json.split?.created) ? json.split.created : []
           const splitText = created.length > 0
-            ? `；已自动建 ${created.length} 张卡（${created.slice(0, 4).map(item => item.code || item.id).join('、')}${created.length > 4 ? ' 等' : ''}）`
-            : (String(json.splitSkipped ?? '') === '' ? '' : `；没自动建卡：${json.splitSkipped}`)
-          setReviewNote(`已${decision === 'approve' ? '通过' : decision === 'reject' ? '打回' : '提交'}评审：${REVIEW_LABEL[json.review?.status] ?? ''}${splitText}`)
+            ? `; ${created.length} cards created automatically (${created.slice(0, 4).map(item => item.code || item.id).join(', ')}${created.length > 4 ? ', etc.' : ''})`
+            : (String(json.splitSkipped ?? '') === '' ? '' : `; no cards created automatically: ${json.splitSkipped}`)
+          setReviewNote(`Review ${decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'submitted'}: ${REVIEW_LABEL[json.review?.status] ?? ''}${splitText}`)
           if (typeof onChanged === 'function') await onChanged()
         } catch (err) {
           setReviewNote(err.message)
@@ -524,9 +524,9 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
         }
       }
       const rejectReview = async () => {
-        const note = await promptDialog('打回要给意见（会记在评审记录里）：', { title: '评审打回', danger: true, okText: '打回', placeholder: '写清楚哪里不满足，之后要据此改' })
+        const note = await promptDialog('Rejecting requires feedback (recorded in the review history):', { title: 'Reject review', danger: true, okText: 'Reject', placeholder: 'State clearly what is not satisfied; changes will be based on this' })
         if (note === null) return
-        if (String(note).trim() === '') { setReviewNote('打回必须写意见'); return }
+        if (String(note).trim() === '') { setReviewNote('Feedback is required to reject'); return }
         void reviewRequirement('reject', String(note).trim().slice(0, 600))
       }
 
@@ -542,8 +542,8 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
           const created = json.created ?? []
           const warnings = Array.isArray(json.warnings) ? json.warnings : []
           setSplitNote((created.length === 0
-            ? '没有可拆的功能点：要么都覆盖了，要么还没加功能点。'
-            : `已建 ${created.length} 张卡：${created.map(item => item.code || item.id).join('、')}`) + (warnings.length === 0 ? '' : ' · 注意：' + warnings.join('；')))
+            ? 'No feature points to split: they are either all covered or none have been added yet.'
+            : `Created ${created.length} cards: ${created.map(item => item.code || item.id).join(', ')}`) + (warnings.length === 0 ? '' : ' · Note: ' + warnings.join('; ')))
           if (typeof onChanged === 'function') onChanged()
         } catch (err) {
           setSplitNote(err.message)
@@ -588,8 +588,8 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
         // 「当前文档」= 最新的一篇 PRD（基线那份本身不在比较之列，否则永远没差异）
     const newest = [...docs].sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))
     const doc = newest.find(item => item.kind === 'prd') ?? newest[0] ?? null
-        if (baseline === null) { setBaseDiff(null); setError('这条需求还没有基线，先挑一份文档「设为基线」'); return }
-        if (doc === null) { setBaseDiff(null); setError('这条需求还没有文档可以对比'); return }
+        if (baseline === null) { setBaseDiff(null); setError('This requirement has no baseline yet; pick a document and click "Set as baseline" first'); return }
+        if (doc === null) { setBaseDiff(null); setError('This requirement has no document to compare yet'); return }
         const rows = diffLines(baseline.content ?? '', doc.content ?? '')
         setBaseDiff({ rows, summary: diffSummary(rows), version: baseline.version, docTitle: doc.title })
       } catch (cause) {
@@ -608,7 +608,7 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
     }
     const saveDoc = async () => {
         if (docForm === null) return
-        if (String(docForm.title ?? '').trim() === '') { setDocNote('文档要有标题'); return }
+        if (String(docForm.title ?? '').trim() === '') { setDocNote('A document needs a title'); return }
         setDocBusy(true)
         try {
           const json = await api('/requirement/doc', {
@@ -635,8 +635,8 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
         try {
           const json = await api('/requirement/folder', { id: current.id })
           const ready = Object.keys(json.folder?.kinds ?? {}).length
-          const tail = json.folder?.kindsError ? `｜子目录没建全：${json.folder.kindsError}` : (ready > 0 ? `｜01–07 子目录 ${ready} 个已就绪` : '')
-          setDriveNote(json.ok ? `云盘文件夹已就绪：${json.folder?.url ?? ''}${tail}` : `创建失败：${json.error || json.folder?.error || '未知原因'}`)
+          const tail = json.folder?.kindsError ? ` | Subfolders not fully created: ${json.folder.kindsError}` : (ready > 0 ? ` | ${ready} subfolders 01–07 ready` : '')
+          setDriveNote(json.ok ? `Drive folder is ready: ${json.folder?.url ?? ''}${tail}` : `Creation failed: ${json.error || json.folder?.error || 'unknown reason'}`)
         } catch (err) { setDriveNote(err.message) } finally { setDriveBusy(false) }
       }
       const syncReqArtifacts = async () => {
@@ -645,24 +645,24 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
           const json = await api('/requirement/sync', { id: current.id })
           const report = json.report ?? {}
           const bad = Number(report.failed ?? 0)
-          setDriveNote(`归档完成：共 ${report.total ?? 0} 件，成功 ${report.written ?? 0} 件${bad > 0 ? `，失败 ${bad} 件（${report.errors?.[0] ?? ''}）` : '。'}`)
+          setDriveNote(`Archive complete: ${report.total ?? 0} items, ${report.written ?? 0} succeeded${bad > 0 ? `, ${bad} failed (${report.errors?.[0] ?? ''})` : '.'}`)
         } catch (err) { setDriveNote(err.message) } finally { setDriveBusy(false) }
       }
       const baselineDoc = async (docId) => {        try {
-          await api('/requirement/doc', { id: current.id, action: 'baseline', docId, by: '人' })
+          await api('/requirement/doc', { id: current.id, action: 'baseline', docId, by: 'User' })
           if (typeof onChanged === 'function') await onChanged()
-          setDocNote('这一版已生效，之后新建的卡都会记下它。')
+          setDocNote('This version is now in effect; cards created from now on will record it.')
         } catch (err) {
           setDocNote(err.message)
         }
       }
       const rollbackBaseline = async () => {
         const version = current?.baseline?.version ?? ''
-        if (!(await confirmDialog('把 PRD 正文恢复到基线 ' + version + '？版本号会 +1，验收签字作废。', { title: '回滚到基线', okText: '回滚' }))) return
+        if (!(await confirmDialog('Restore the PRD body to baseline ' + version + '? The version number will be +1 and the acceptance sign-off is voided.', { title: 'Roll back to baseline', okText: 'Roll back' }))) return
         try {
-          await api('/requirement/doc', { id: current.id, action: 'rollback', by: '人' })
+          await api('/requirement/doc', { id: current.id, action: 'rollback', by: 'User' })
           setBaseDiff(null)
-          setDocNote('已回滚到基线 ' + version + '：版本号 +1，签字作废。')
+          setDocNote('Rolled back to baseline ' + version + ': version +1, sign-off voided.')
           if (typeof onChanged === 'function') onChanged()
         } catch (err) {
           setDocNote(err.message)
@@ -672,17 +672,17 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
         try {
           await api('/requirement/doc', { id: current.id, action: 'clear-baseline' })
           if (typeof onChanged === 'function') await onChanged()
-          setDocNote('基线已取消，需求回到「评审中」。')
+          setDocNote('Baseline cancelled; the requirement is back to "In Review".')
         } catch (err) {
           setDocNote(err.message)
         }
       }
       const removeDoc = async (docId) => {
-        if (!(await confirmDialog('删除这份文档？', { title: '删除文档', danger: true, okText: '删除' }))) return
+        if (!(await confirmDialog('Delete this document?', { title: 'Delete document', danger: true, okText: 'Delete' }))) return
         try {
           await api('/requirement/doc', { id: current.id, action: 'remove', docId })
           if (typeof onChanged === 'function') await onChanged()
-          setDocNote('文档已删除。')
+          setDocNote('Document deleted.')
         } catch (err) {
           setDocNote(err.message)
         }
@@ -699,9 +699,9 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
               title: String(current?.title ?? '').trim() === '' ? String(json.title ?? '') : current.title,
               content: pulled,
             }))
-            setDocNote(`已拉取 ${pulled.length} 字正文${json.title ? `，标题取自文档「${json.title}」` : ''}。`)
+            setDocNote(`Pulled ${pulled.length} characters of body text${json.title ? `; title taken from the document "${json.title}"` : ''}.`)
           } else {
-            setDocNote(json.error ?? '拉取失败')
+            setDocNote(json.error ?? 'Pull failed')
           }
         } catch (err) {
           setDocNote(err.message)
@@ -713,83 +713,83 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
       const closeForm = () => { setForm(null); setError(null) }
       /* 新建/编辑需求走侧滑块：页面本体只留列表与详情，不再把一长串表单铺在顶部。 */
       const formPanel = form === null ? null : h(SideDrawer, {
-        title: form.id === undefined ? '新建需求' : `编辑 ${current?.code ?? ''}`,
-        hint: intake !== null ? '回答 5 个问题，自动整理成 PRD 草稿；也可以随时切回「直接填写」。' : '先写标题与澄清三问；保存后可在需求详情里继续补功能点、文档与验收条件。',
+        title: form.id === undefined ? 'New Requirement' : `Edit ${current?.code ?? ''}`,
+        hint: intake !== null ? 'Answer 5 questions and they are turned into a PRD draft automatically; you can switch back to "Fill in directly" at any time.' : 'Fill in the title and the three clarifying questions first; after saving you can add feature points, documents and acceptance criteria in the requirement details.',
         onClose: closeForm,
         footer: [
-          h(Button, { key: 'cancel', variant: 'secondary', size: 'sm', onClick: closeForm }, '取消'),
+          h(Button, { key: 'cancel', variant: 'secondary', size: 'sm', onClick: closeForm }, 'Cancel'),
           /* 对话还没生成草稿时别给「保存需求」：标题/正文还空着，点了只会报错。 */
-          intake === null ? h(Button, { key: 'save', variant: 'primary', size: 'sm', disabled: busy, onClick: () => void save() }, busy ? '保存中…' : '保存需求') : null,
+          intake === null ? h(Button, { key: 'save', variant: 'primary', size: 'sm', disabled: busy, onClick: () => void save() }, busy ? 'Saving…' : 'Save Requirement') : null,
         ],
       },
         h('div', { className: C3, 'data-intake': intake === null ? '0' : '1', 'data-form-id': form.id ?? 'new', 'data-chat-draft': form.fromChat === true ? '1' : '0' },
           h('div', { className: C4, 'data-intake-switch': '' },
-            h(Button, { variant: intake === null ? 'secondary' : 'ghost', size: 'sm', onClick: startIntake }, '先聊清楚'),
-            h(Button, { variant: intake === null ? 'ghost' : 'secondary', size: 'sm', onClick: () => setIntake(null) }, '直接填写'),
-            h('span', { className: HINT }, intake === null ? '不知道怎么填？用 5 个问题把需求聊成文档' : '答完会生成一份可编辑的 PRD 草稿')),
+            h(Button, { variant: intake === null ? 'secondary' : 'ghost', size: 'sm', onClick: startIntake }, 'Talk it through'),
+            h(Button, { variant: intake === null ? 'ghost' : 'secondary', size: 'sm', onClick: () => setIntake(null) }, 'Fill in directly'),
+            h('span', { className: HINT }, intake === null ? 'Not sure what to write? Use 5 questions to turn the requirement into a document' : 'After answering, an editable PRD draft is generated')),
           renderIntake(),
           h('div', { className: FIELD },
-            h('div', { className: LABEL }, '需求标题'),
-            h(TextField, { 'aria-label': '需求标题', value: form.title, onChange: e => setForm({ ...form, title: e.target.value }) }),
+            h('div', { className: LABEL }, 'Requirement title'),
+            h(TextField, { 'aria-label': 'Requirement title', value: form.title, onChange: e => setForm({ ...form, title: e.target.value }) }),
           ),
           h('div', { className: FIELD },
-            h('div', { className: LABEL }, '有没有服务端？数据存在哪、刷新会不会丢'),
-            h(TextField, { placeholder: '例：有，node:sqlite；或「纯前端演示，刷新即还原」', value: form.discovery?.server ?? '', onChange: e => setForm({ ...form, discovery: { ...(form.discovery ?? {}), server: e.target.value } }) }),
+            h('div', { className: LABEL }, 'Is there a server side? Where is the data stored, and is it lost on refresh?'),
+            h(TextField, { placeholder: 'e.g. Yes, node:sqlite; or "front-end-only demo, resets on refresh"', value: form.discovery?.server ?? '', onChange: e => setForm({ ...form, discovery: { ...(form.discovery ?? {}), server: e.target.value } }) }),
           ),
           h('div', { className: FIELD },
-            h('div', { className: LABEL }, '鉴权谁做：前端隐藏按钮，还是服务端拒绝'),
-            h(TextField, { placeholder: '例：服务端校验角色，viewer 调写接口直接 403', value: form.discovery?.auth ?? '', onChange: e => setForm({ ...form, discovery: { ...(form.discovery ?? {}), auth: e.target.value } }) }),
+            h('div', { className: LABEL }, 'Who enforces authorization: hide buttons in the front end, or reject on the server?'),
+            h(TextField, { placeholder: 'e.g. The server checks the role; a viewer calling a write API gets 403', value: form.discovery?.auth ?? '', onChange: e => setForm({ ...form, discovery: { ...(form.discovery ?? {}), auth: e.target.value } }) }),
           ),
           h('div', { className: FIELD },
-            h('div', { className: LABEL }, '交付边界：只交付界面，还是点开就能用'),
-            h(TextField, { placeholder: '例：前后端都交付，含测试；或「只做 UI，接口后续接」', value: form.discovery?.boundary ?? '', onChange: e => setForm({ ...form, discovery: { ...(form.discovery ?? {}), boundary: e.target.value } }) }),
+            h('div', { className: LABEL }, 'Delivery scope: UI only, or working end to end?'),
+            h(TextField, { placeholder: 'e.g. Front end and back end both delivered, with tests; or "UI only, APIs connected later"', value: form.discovery?.boundary ?? '', onChange: e => setForm({ ...form, discovery: { ...(form.discovery ?? {}), boundary: e.target.value } }) }),
           ),
           h('div', { className: ROW },
             h('div', { className: FIELD, style: { flex: 1 } },
-              h('div', { className: LABEL }, '业务项目'),
+              h('div', { className: LABEL }, 'Business project'),
               h(Select, {
                 className: 'w-full', value: form.project, options: projectOptions,
-                'aria-label': '业务项目',
+                'aria-label': 'Business project',
                 onChange: e => setForm({ ...form, project: e.target.value }),
               }),
             ),
             h('div', { className: FIELD, style: { flex: 1 } },
-              h('div', { className: LABEL }, '状态'),
+              h('div', { className: LABEL }, 'Status'),
               h(Select, {
                 className: 'w-full', value: form.status, options: statusOptions,
-                'aria-label': '需求状态',
+                'aria-label': 'Requirement status',
                 onChange: e => setForm({ ...form, status: e.target.value }),
               }),
             ),
             h('div', { className: FIELD, style: { flex: 1 } },
-              h('div', { className: LABEL }, '业务负责人'),
-              h(TextField, { 'aria-label': '业务负责人', value: form.owner, onChange: e => setForm({ ...form, owner: e.target.value }) }),
+              h('div', { className: LABEL }, 'Business owner'),
+              h(TextField, { 'aria-label': 'Business owner', value: form.owner, onChange: e => setForm({ ...form, owner: e.target.value }) }),
             ),
             h('div', { className: FIELD, style: { flex: 1 } },
-              h('div', { className: LABEL }, '业务领域'),
-              h(TextField, { placeholder: '支付 / 风控 / 会员（决定派给哪位领域专家）', value: form.domain ?? '', onChange: e => setForm({ ...form, domain: e.target.value }) }),
+              h('div', { className: LABEL }, 'Business domain'),
+              h(TextField, { placeholder: 'Payments / Risk control / Membership (decides which domain Expert gets the dispatch)', value: form.domain ?? '', onChange: e => setForm({ ...form, domain: e.target.value }) }),
             ),
           ),
           h('div', { className: FIELD },
-            h('div', { className: LABEL }, 'PRD 链接'),
-            h(TextField, { placeholder: 'https://…（飞书云文档）', value: form.prd, onChange: e => setForm({ ...form, prd: e.target.value }) }),
+            h('div', { className: LABEL }, 'PRD link'),
+            h(TextField, { placeholder: 'https://… (Feishu cloud doc)', value: form.prd, onChange: e => setForm({ ...form, prd: e.target.value }) }),
           ),
           h('div', { className: ROW },
             h('div', { className: FIELD, style: { flex: 1 } },
-              h('div', { className: LABEL }, '原型链接'),
-              h(TextField, { 'aria-label': '原型链接', value: form.proto, onChange: e => setForm({ ...form, proto: e.target.value }) }),
+              h('div', { className: LABEL }, 'Prototype link'),
+              h(TextField, { 'aria-label': 'Prototype link', value: form.proto, onChange: e => setForm({ ...form, proto: e.target.value }) }),
             ),
             h('div', { className: FIELD, style: { flex: 1 } },
-              h('div', { className: LABEL }, '验收标准链接'),
-              h(TextField, { 'aria-label': '验收标准链接', value: form.acceptance, onChange: e => setForm({ ...form, acceptance: e.target.value }) }),
+              h('div', { className: LABEL }, 'Acceptance criteria link'),
+              h(TextField, { 'aria-label': 'Acceptance criteria link', value: form.acceptance, onChange: e => setForm({ ...form, acceptance: e.target.value }) }),
             ),
           ),
           h('div', { className: FIELD },
-            h('div', { className: LABEL }, '需求正文 / PRD 摘要'),
+            h('div', { className: LABEL }, 'Requirement body / PRD summary'),
             h(MdField, {
               rows: 10,
               style: { minHeight: 180 },
-              placeholder: '支持 Markdown：`# 背景`、`- 列表`、`**重点**`、`` `代码` ``、`| 表格 |`；保存后在「需求明细」里按 Markdown 渲染，不再截断。',
+              placeholder: 'Markdown supported: `# Background`, `- list`, `**emphasis**`, `` `code` ``, `| table |`; after saving it is rendered as Markdown under "Requirement Details" and is no longer truncated.',
               value: form.description,
               onChange: e => setForm({ ...form, description: e.target.value }),
             }),
@@ -797,7 +797,7 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
         ),
       )
 
-      const detail = current === null ? h(EmptyState, { title: '左边选一条需求，或先新建一条。' }) : (() => {
+      const detail = current === null ? h(EmptyState, { title: 'Select a requirement on the left, or create one first.' }) : (() => {
         const tasks = tasksOf(current.id)
         const done = tasks.filter(task => task.status === 'done').length
         const blocked = tasks.filter(task => task.blocked !== undefined && task.blocked !== null).length
@@ -826,21 +826,21 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
             h('div', { className: ACTIONS },
               h(Select, {
                 className: 'w-32', value: current.status, options: statusOptions,
-                'aria-label': '需求状态',
+                'aria-label': 'Requirement status',
                 onChange: e => void setStatus(e.target.value),
               }),
-              h(Button, { variant: 'secondary', size: 'sm', onClick: () => setForm({ ...current, ...links }) }, '编辑'),
-              h(Button, { variant: 'destructive', size: 'sm', onClick: () => void remove(current.id) }, '删除'),
+              h(Button, { variant: 'secondary', size: 'sm', onClick: () => setForm({ ...current, ...links }) }, 'Edit'),
+              h(Button, { variant: 'destructive', size: 'sm', onClick: () => void remove(current.id) }, 'Delete'),
             ),
           ),
           (() => {
             const tabs = [
-              { id: 'overview', label: '概览' },
-              { id: 'discuss', label: '沟通' + (Array.isArray(current.comments) && current.comments.length > 0 ? ' ' + current.comments.length : '') },
-              { id: 'accept', label: '任务与验收' },
-              { id: 'artifacts', label: '交付物' + (artifacts.length > 0 ? ' ' + artifacts.length : '') },
+              { id: 'overview', label: 'Overview' },
+              { id: 'discuss', label: 'Discussion' + (Array.isArray(current.comments) && current.comments.length > 0 ? ' ' + current.comments.length : '') },
+              { id: 'accept', label: 'Tasks & Acceptance' },
+              { id: 'artifacts', label: 'Deliverables' + (artifacts.length > 0 ? ' ' + artifacts.length : '') },
             ]
-            return h('div', { className: 'flex flex-wrap items-center gap-1 border-b border-separator-border pb-2', role: 'group', 'aria-label': '需求详情分区' },
+            return h('div', { className: 'flex flex-wrap items-center gap-1 border-b border-separator-border pb-2', role: 'group', 'aria-label': 'Requirement detail sections' },
               tabs.map(tab => h(Button, {
                 key: tab.id, 'aria-pressed': reqPane === tab.id ? 'true' : 'false', 'data-req-tab': tab.id,
                 variant: reqPane === tab.id ? 'secondary' : 'ghost', size: 'sm',
@@ -850,24 +850,24 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
           (() => {
             // 评审：草稿要先过评审才能拆卡；打回会退回草稿并留意见。
             const review = current.review ?? null
-            const stateLabel = review === null ? '还没提交评审' : (REVIEW_LABEL[review.status] ?? review.status)
+            const stateLabel = review === null ? 'Not submitted for review' : (REVIEW_LABEL[review.status] ?? review.status)
             const canSubmit = review === null || review.status === 'changes_requested'
             const canDecide = review !== null && review.status === 'pending'
             return h('div', { className: `${PANEL} mt-4`, 'data-req-panel': 'overview', 'data-review': review === null ? 'none' : review.status },
               h('div', { className: PANEL_HEAD },
-                h('span', null, '需求评审'),
+                h('span', null, 'Requirement Review'),
                 h(Chip, { color: review?.status === 'approved' ? 'lime' : 'gray', className: 'ms-2', 'data-on': review?.status === 'approved' ? '1' : '0' }, stateLabel),
                 review === null || review.at === 0 ? null : h('span', { className: HINT, style: { marginLeft: 'auto' } }, `${fmtTime(review.at)}${review.by === '' ? '' : ` · ${review.by}`}`),
               ),
               h('div', { className: PANEL_BODY },
                 review !== null && String(review.note ?? '') !== ''
-                  ? h('div', { className: HINT, style: { marginBottom: 8 } }, `评审意见：${review.note}`)
+                  ? h('div', { className: HINT, style: { marginBottom: 8 } }, `Review feedback: ${review.note}`)
                   : null,
                 h('div', { className: ROW, style: { flexWrap: 'wrap', gap: 8 } },
-                  canSubmit ? h(Button, { variant: 'primary', size: 'sm', disabled: reviewBusy, onClick: () => void reviewRequirement('submit') }, reviewBusy ? '提交中…' : '提交评审') : null,
-                  canDecide ? h(Button, { variant: 'primary', size: 'sm', disabled: reviewBusy, onClick: () => void reviewRequirement('approve') }, '评审通过') : null,
-                  canDecide ? h(Button, { variant: 'destructive', size: 'sm', disabled: reviewBusy, onClick: rejectReview }, '打回') : null,
-                  review?.status === 'approved' ? h('span', { className: HINT }, '评审已通过，可以拆卡和派活了。') : null,
+                  canSubmit ? h(Button, { variant: 'primary', size: 'sm', disabled: reviewBusy, onClick: () => void reviewRequirement('submit') }, reviewBusy ? 'Submitting…' : 'Submit for review') : null,
+                  canDecide ? h(Button, { variant: 'primary', size: 'sm', disabled: reviewBusy, onClick: () => void reviewRequirement('approve') }, 'Approve review') : null,
+                  canDecide ? h(Button, { variant: 'destructive', size: 'sm', disabled: reviewBusy, onClick: rejectReview }, 'Reject') : null,
+                  review?.status === 'approved' ? h('span', { className: HINT }, 'Review approved; you can now split cards and dispatch work.') : null,
                 ),
                 reviewNote === null ? null : h('div', { className: HINT, style: { marginTop: 8 } }, reviewNote),
               ),
@@ -883,36 +883,36 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
               try {
                 await api('/requirement/comment', { id: current.id, action: 'add', body, by: currentUser() })
                 setCommentDraft('')
-                toast('已发到需求沟通里')
+                toast('Posted to the requirement discussion')
                 if (typeof onChanged === 'function') onChanged()
               } catch (error) { toast(error.message ?? String(error), 'error') }
               finally { setCommentBusy(false) }
             }
             const removeComment = async comment => {
-              if (!(await confirmDialog('删掉这条需求沟通？删了之后只在历史里留痕。', { title: '删除沟通', danger: true, okText: '删除' }))) return
+              if (!(await confirmDialog('Delete this requirement comment? After deleting, it only remains in the history.', { title: 'Delete comment', danger: true, okText: 'Delete' }))) return
               setCommentBusy(true)
               try {
                 await api('/requirement/comment', { id: current.id, action: 'remove', commentId: comment.id, by: currentUser() })
-                toast('已删除')
+                toast('Deleted')
                 if (typeof onChanged === 'function') onChanged()
               } catch (error) { toast(error.message ?? String(error), 'error') }
               finally { setCommentBusy(false) }
             }
             return h('div', { className: `${PANEL} mt-4`, 'data-req-panel': 'discuss', 'data-requirement-comments': '' },
               h('div', { className: PANEL_HEAD },
-                h('span', null, '沟通'),
-                h('span', { className: HINT, style: { marginLeft: 'auto' } }, comments.length === 0 ? '还没有人在这里说过话' : `${comments.length} 条`),
+                h('span', null, 'Discussion'),
+                h('span', { className: HINT, style: { marginLeft: 'auto' } }, comments.length === 0 ? 'Nobody has said anything here yet' : `${comments.length} comments`),
               ),
               h('div', { className: PANEL_BODY },
                 comments.length === 0
-                  ? h('div', { className: HINT }, '产品说「这里还要考虑退货」、架构问「边界含不含加盟」，都写在这里：需求页能直接看到，不用翻卡片的评论。')
+                  ? h('div', { className: HINT }, 'Product saying "returns must be considered here" or Architect asking "does the scope include franchises" - write it all here: it shows up directly on the requirement page, with no need to dig through card comments.')
                   : h('div', { className: C3, 'data-requirement-comment-list': '' },
                     comments.map((comment, index) => h('div', { key: comment.id, className: 'flex min-w-0 flex-col gap-1 border-b border-separator-border pb-3 last:border-b-0 last:pb-0', 'data-requirement-comment': comment.id },
                       h('div', { className: C4 },
-                        h('span', { className: C1 }, comment.by || '人'),
+                        h('span', { className: C1 }, comment.by || 'User'),
                         h('span', { className: HINT }, fmtTime(comment.at)),
-                        (comment.edits ?? []).length > 0 ? h(Chip, { color: 'gray' }, `改过 ${comment.edits.length} 次`) : null,
-                        h(Button, { variant: 'ghost', size: 'sm', className: 'ms-auto', disabled: commentBusy, onClick: () => void removeComment(comment) }, '删除'),
+                        (comment.edits ?? []).length > 0 ? h(Chip, { color: 'gray' }, `Edited ${comment.edits.length} times`) : null,
+                        h(Button, { variant: 'ghost', size: 'sm', className: 'ms-auto', disabled: commentBusy, onClick: () => void removeComment(comment) }, 'Delete'),
                       ),
                       h('div', { className: 'md-content text-text-primary', 'data-requirement-comment-body': '' }, renderMarkdown(String(comment.body ?? ''))),
                     )),
@@ -920,7 +920,7 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
                 h('div', { className: 'mt-3 flex min-w-0 flex-col gap-2', 'data-requirement-comment-composer': '' },
                   h(TextAreaField, {
                     rows: 3,
-                    placeholder: '写在这里的都会出现在需求页（支持 Markdown，Ctrl/⌘+Enter 发送）',
+                    placeholder: 'Everything written here appears on the requirement page (Markdown supported, Ctrl/⌘+Enter to send)',
                     value: commentDraft,
                     onChange: event => setCommentDraft(event.target.value),
                     onKeyDown: event => {
@@ -931,49 +931,49 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
                     },
                   }),
                   h('div', { className: ROW, style: { justifyContent: 'flex-end' } },
-                    h(Button, { variant: 'primary', size: 'sm', disabled: commentBusy || commentDraft.trim() === '', onClick: () => void sendComment() }, commentBusy ? '发送中…' : '发送'),
+                    h(Button, { variant: 'primary', size: 'sm', disabled: commentBusy || commentDraft.trim() === '', onClick: () => void sendComment() }, commentBusy ? 'Sending…' : 'Send'),
                   ),
                 ),
               ),
             )
           })(),
-          (link('PRD', links.prd) || link('原型', links.proto) || link('验收标准', links.acceptance))
-            ? h('div', { className: ROW, 'data-req-panel': 'overview' }, link('PRD 文档', links.prd), link('原型', links.proto), link('验收标准', links.acceptance))
+          (link('PRD', links.prd) || link('Prototype', links.proto) || link('Acceptance criteria', links.acceptance))
+            ? h('div', { className: ROW, 'data-req-panel': 'overview' }, link('PRD document', links.prd), link('Prototype', links.proto), link('Acceptance criteria', links.acceptance))
             : h(EmptyState, {
             'data-req-panel': 'overview',
-            title: '还没有登记 PRD / 原型 / 验收标准链接',
-            hint: 'PRD 与原型由产品在澄清后输出，可在这里补，或点下面的按钮申请。',
-            action: h(Button, { variant: 'ghost', size: 'sm', className: 'ms-2', onClick: async () => { const note = await promptDialog('想请产品补什么？', { title: '申请产品补 PRD', defaultValue: '需要产品输出 PRD 与原型' }); if (note === null) return; try { await api('/requirement/request-prd', { id: current.id, by: currentUser(), note }); toast('已申请产品补 PRD'); onChanged() } catch (error) { toast(error.message ?? String(error), 'error') } } }, '让产品补 PRD'),
+            title: 'No PRD / prototype / acceptance criteria links registered yet',
+            hint: 'The PRD and prototype are produced by Product after clarification; add them here, or click the button below to request them.',
+            action: h(Button, { variant: 'ghost', size: 'sm', className: 'ms-2', onClick: async () => { const note = await promptDialog('What would you like Product to add?', { title: 'Ask Product for a PRD', defaultValue: 'Product needs to produce a PRD and prototype' }); if (note === null) return; try { await api('/requirement/request-prd', { id: current.id, by: currentUser(), note }); toast('Requested a PRD from Product'); onChanged() } catch (error) { toast(error.message ?? String(error), 'error') } } }, 'Ask Product for a PRD'),
           }),
           current.description
             ? h('div', { className: `${PANEL} mt-4`, 'data-req-panel': 'overview' },
               h('div', { className: PANEL_HEAD },
-                h('span', null, '需求明细'), current.source === 'business' ? h('span', { className: HINT, 'data-src': 'business' }, `业务提单 · ${current.requester?.name || '未署名'}${current.requester?.dept ? '（' + current.requester.dept + '）' : ''} · ${fmtTime(current.requester?.at || current.createdAt)}`) : null,
-                h('span', { className: HINT, style: { marginLeft: 'auto' } }, '支持 Markdown'),
+                h('span', null, 'Requirement Details'), current.source === 'business' ? h('span', { className: HINT, 'data-src': 'business' }, `Business request · ${current.requester?.name || 'Unsigned'}${current.requester?.dept ? ' (' + current.requester.dept + ')' : ''} · ${fmtTime(current.requester?.at || current.createdAt)}`) : null,
+                h('span', { className: HINT, style: { marginLeft: 'auto' } }, 'Markdown supported'),
               ),
               h('div', { className: PANEL_BODY },
                 h('div', { className: 'md-content text-text-primary', 'data-requirement-desc': '' }, renderMarkdown(current.description)),
               ),
             )
-            : h('div', { className: HINT }, '还没有写需求描述：产品背景、要解决的问题、验收口径都建议写在这里，点右侧「编辑」补上。'),
+            : h('div', { className: HINT }, 'No requirement description yet: write the product background, the problem to solve and the acceptance criteria here; click "Edit" on the right to add them.'),
 (() => {
             // 变更记录：字段级 diff，谁在什么时候把标题/正文/优先级/状态/负责人/项目/迭代改了。
             const history = (current.history ?? []).slice().reverse()
             if (history.length === 0 || (current.change ?? null) !== null) return null
-            const label = { title: '标题', description: '需求明细', priority: '优先级', status: '状态', owner: '负责人', project: '项目', iteration: '迭代' }
+            const label = { title: 'Title', description: 'Requirement details', priority: 'Priority', status: 'Status', owner: 'Owner', project: 'Project', iteration: 'Iteration' }
             return h('div', { className: `${PANEL} mt-4`, 'data-req-panel': 'overview' },
               h('div', { className: PANEL_HEAD },
-                h('span', null, '变更记录'),
-                h('span', { className: HINT, style: { marginLeft: 'auto' } }, `最近 ${history.length} 条`),
+                h('span', null, 'Change History'),
+                h('span', { className: HINT, style: { marginLeft: 'auto' } }, `Latest ${history.length}`),
               ),
               h('div', { className: PANEL_BODY },
                 h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 260, overflowY: 'auto' } },
                   history.map((item, index) => h('div', { key: `${item.at}-${index}`, style: { display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 12 } },
                     h('span', { className: HINT, style: { flex: '0 0 auto', fontVariantNumeric: 'tabular-nums' } }, fmtTime(item.at)),
-                    h('span', { style: { flex: '0 0 auto' } }, item.by === '' ? '人' : item.by),
+                    h('span', { style: { flex: '0 0 auto' } }, item.by === '' ? 'User' : item.by),
                     h(Chip, { color: 'gray', className: 'shrink-0' }, label[item.field] ?? item.field),
                     h('span', { className: HINT, style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-                      `${item.from === '' ? '（空）' : item.from} → ${item.to === '' ? '（空）' : item.to}`),
+                      `${item.from === '' ? '(empty)' : item.from} → ${item.to === '' ? '(empty)' : item.to}`),
                   )),
                 ),
               ),
@@ -989,25 +989,25 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
               return Number.isFinite(value) && value >= 0 ? value : null
             }
             const score = async () => {
-              const reach = await ask('影响面 Reach', '影响多少用户或多少笔交易？估算依据写进正文', pool.reach); if (reach === null) return
-              const impact = await ask('影响度 Impact', '3 显著 / 2 高 / 1 中 / 0.5 低', pool.impact); if (impact === null) return
-              const confidence = await ask('置信度 Confidence', '100 有数据 / 80 有访谈 / 50 只有猜测（百分数）', pool.confidence); if (confidence === null) return
-              const effort = await ask('成本 Effort', '人日（研发+测试+联调）', pool.effort); if (effort === null) return
-              try { await api('/requirement/pool', { id: current.id, pool: { reach, impact, confidence, effort } }); toast('需求池评分已更新'); await onChanged() }
+              const reach = await ask('Reach', 'How many users or transactions are affected? Put the estimation basis in the body', pool.reach); if (reach === null) return
+              const impact = await ask('Impact', '3 massive / 2 high / 1 medium / 0.5 low', pool.impact); if (impact === null) return
+              const confidence = await ask('Confidence', '100 backed by data / 80 backed by interviews / 50 only a guess (percent)', pool.confidence); if (confidence === null) return
+              const effort = await ask('Effort', 'Person-days (development + testing + integration)', pool.effort); if (effort === null) return
+              try { await api('/requirement/pool', { id: current.id, pool: { reach, impact, confidence, effort } }); toast('Backlog score updated'); await onChanged() }
               catch (cause) { toast(cause instanceof Error ? cause.message : String(cause), 'error') }
             }
             return h('div', { className: `${PANEL} mt-4`, 'data-req-panel': 'overview' },
               h('div', { className: PANEL_HEAD },
-                h('span', null, '需求池评分（RICE）'),
-                h('span', { className: HINT, style: { marginLeft: 'auto' } }, pool.score > 0 ? `得分 ${pool.score}` : '还没打分：不打分就没法和别的需求比优先级'),
-                h(Button, { variant: 'ghost', size: 'sm', style: { marginLeft: 8 }, onClick: () => void score() }, pool.score > 0 ? '重新打分' : '打分'),
+                h('span', null, 'Backlog Score (RICE)'),
+                h('span', { className: HINT, style: { marginLeft: 'auto' } }, pool.score > 0 ? `Score ${pool.score}` : 'Not scored yet: without a score it cannot be prioritized against other requirements'),
+                h(Button, { variant: 'ghost', size: 'sm', style: { marginLeft: 8 }, onClick: () => void score() }, pool.score > 0 ? 'Re-score' : 'Score'),
               ),
               pool.score > 0 ? h('div', { className: PANEL_BODY }, h('div', { className: ROW, style: { flexWrap: 'wrap', gap: 8 } },
-                h(Chip, { color: 'gray' }, `影响面 ${pool.reach}`),
-                h(Chip, { color: 'gray' }, `影响度 ${pool.impact}`),
-                h(Chip, { color: 'gray' }, `置信度 ${pool.confidence}%`),
-                h(Chip, { color: 'gray' }, `成本 ${pool.effort} 人日`),
-                h(Chip, { color: 'lime', 'data-on': '1' }, `得分 ${pool.score}`),
+                h(Chip, { color: 'gray' }, `Reach ${pool.reach}`),
+                h(Chip, { color: 'gray' }, `Impact ${pool.impact}`),
+                h(Chip, { color: 'gray' }, `Confidence ${pool.confidence}%`),
+                h(Chip, { color: 'gray' }, `Effort ${pool.effort} person-days`),
+                h(Chip, { color: 'lime', 'data-on': '1' }, `Score ${pool.score}`),
               )) : null,
             )
           })(),
@@ -1020,42 +1020,42 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
               catch (cause) { toast(cause instanceof Error ? cause.message : String(cause), 'error') }
             }
             const addQuestion = async () => {
-              const text = await promptDialog('还没确认清楚的问题是什么？', { title: '加一个待确认问题', placeholder: '例如：退款失败时是否允许人工补发？' })
+              const text = await promptDialog('What is the question that is not yet confirmed?', { title: 'Add an open question', placeholder: 'e.g. Is manual reissue allowed when a refund fails?' })
               if (text === null || text.trim() === '') return
-              await call({ action: 'add', text }, '已加入待确认清单')
+              await call({ action: 'add', text }, 'Added to the open questions list')
             }
             const answerQuestion = async item => {
-              const answer = await promptDialog(item.text, { title: '回答这个问题', defaultValue: item.answer ?? '', placeholder: '写清结论与依据' })
+              const answer = await promptDialog(item.text, { title: 'Answer this question', defaultValue: item.answer ?? '', placeholder: 'State the conclusion and its basis' })
               if (answer === null || answer.trim() === '') return
-              await call({ action: 'answer', questionId: item.id, answer }, '已回答')
+              await call({ action: 'answer', questionId: item.id, answer }, 'Answered')
             }
             const removeQuestion = async item => {
-              const ok = await confirmDialog('删掉这个问题？', { title: '删除待确认项', danger: true, okText: '删除' })
+              const ok = await confirmDialog('Delete this question?', { title: 'Delete open question', danger: true, okText: 'Delete' })
               if (ok !== true) return
-              await call({ action: 'delete', questionId: item.id }, '已删除')
+              await call({ action: 'delete', questionId: item.id }, 'Deleted')
             }
             return h('div', { className: `${PANEL} mt-4`, 'data-req-panel': 'overview', 'data-open': openCount > 0 ? '1' : '0' },
               h('div', { className: PANEL_HEAD },
-                h('span', null, '待确认清单'),
-                h('span', { className: HINT, style: { marginLeft: 'auto' } }, openCount > 0 ? `${openCount} 个没回答，回答完才能拆卡` : (questions.length === 0 ? '澄清阶段把不确定的先记在这里' : '全部已回答')),
-                h(Button, { variant: 'ghost', size: 'sm', style: { marginLeft: 8 }, onClick: () => void addQuestion() }, '＋ 加问题'),
+                h('span', null, 'Open Questions'),
+                h('span', { className: HINT, style: { marginLeft: 'auto' } }, openCount > 0 ? `${openCount} unanswered; cards can only be split after they are answered` : (questions.length === 0 ? 'During clarification, record anything uncertain here first' : 'All answered')),
+                h(Button, { variant: 'ghost', size: 'sm', style: { marginLeft: 8 }, onClick: () => void addQuestion() }, '+ Add question'),
               ),
               h('div', { className: PANEL_BODY },
                 questions.length === 0
-                  ? h(EmptyState, { title: '还没有待确认的问题。产品澄清时把「需要业务拍板」的点写在这里，避免猜业务规则。' })
+                  ? h(EmptyState, { title: 'No open questions yet. During clarification, record the points that "need a business decision" here, to avoid guessing business rules.' })
                   : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } }, questions.map(item => h('div', {
                     key: item.id,
                     className: 'flex min-w-0 items-start gap-3 rounded-lg border border-separator-border bg-background-primary-default px-3 py-2',
                     'data-status': item.status,
                   },
-                    h(Chip, { color: item.status === 'answered' ? 'lime' : 'yellow', 'data-on': item.status === 'answered' ? '1' : '0' }, item.status === 'answered' ? '已回答' : '待回答'),
+                    h(Chip, { color: item.status === 'answered' ? 'lime' : 'yellow', 'data-on': item.status === 'answered' ? '1' : '0' }, item.status === 'answered' ? 'Answered' : 'Unanswered'),
                     h('div', { style: { flex: '1 1 auto', minWidth: 0 } },
                       h('div', { style: { fontSize: 13 } }, item.text),
-                      item.answer === '' || item.answer === undefined ? null : h('div', { className: HINT, style: { marginTop: 4 } }, `答：${item.answer}`),
+                      item.answer === '' || item.answer === undefined ? null : h('div', { className: HINT, style: { marginTop: 4 } }, `Answer: ${item.answer}`),
                     ),
                     h('div', { style: { display: 'flex', gap: 8, flex: '0 0 auto' } },
-                      h(Button, { variant: 'ghost', size: 'sm', onClick: () => void answerQuestion(item) }, item.status === 'answered' ? '改答案' : '回答'),
-                      h(Button, { variant: 'destructive', size: 'sm', onClick: () => void removeQuestion(item) }, '删除'),
+                      h(Button, { variant: 'ghost', size: 'sm', onClick: () => void answerQuestion(item) }, item.status === 'answered' ? 'Edit answer' : 'Answer'),
+                      h(Button, { variant: 'destructive', size: 'sm', onClick: () => void removeQuestion(item) }, 'Delete'),
                     ),
                   ))),
               ),
@@ -1071,7 +1071,7 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
             const statusLabel = id => (state.statuses.find(entry => entry.id === id)?.label) ?? id
             return h('div', { className: `${PANEL} mt-4`, 'data-req-panel': 'overview', 'data-invalidated': change.invalidated ? '1' : '0' },
               h('div', { className: PANEL_HEAD },
-                h('span', null, change.invalidated ? '变更影响（签字已作废）' : '变更影响'),
+                h('span', null, change.invalidated ? 'Change Impact (sign-off voided)' : 'Change Impact'),
                 h('span', { className: HINT, style: { marginLeft: 'auto' } },
                   `${fmtTime(change.at)}${change.by === '' ? '' : ` · ${change.by}`}`),
               ),
@@ -1079,21 +1079,21 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
                 (function () {
                   const rows = (current.history ?? []).slice().reverse()
                   if (rows.length === 0) return null
-                  const label = { title: '标题', description: '需求明细', priority: '优先级', status: '状态', owner: '负责人', project: '项目', iteration: '迭代' }
+                  const label = { title: 'Title', description: 'Requirement details', priority: 'Priority', status: 'Status', owner: 'Owner', project: 'Project', iteration: 'Iteration' }
                   return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 220, overflowY: 'auto', marginBottom: 8, paddingBottom: 8, borderBottom: '1px dashed var(--border)' } },
-                    h('div', { className: HINT, style: { fontWeight: 600 } }, `变更记录 · 最近 ${rows.length} 条`),
+                    h('div', { className: HINT, style: { fontWeight: 600 } }, `Change history · latest ${rows.length}`),
                     rows.map((item, index) => h('div', { key: `${item.at}-${index}`, style: { display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 12 } },
                       h('span', { className: HINT }, fmtTime(item.at)),
-                      h('span', null, item.by === '' ? '人' : item.by),
+                      h('span', null, item.by === '' ? 'User' : item.by),
                       h(Chip, { color: 'gray' }, label[item.field] ?? item.field),
-                      h('span', { className: HINT }, `${item.from === '' ? '（空）' : item.from} → ${item.to === '' ? '（空）' : item.to}`),
+                      h('span', { className: HINT }, `${item.from === '' ? '(empty)' : item.from} → ${item.to === '' ? '(empty)' : item.to}`),
                     )),
                   )
                 })(),
                 h('div', { className: HINT },
-                  `改了：${(change.parts ?? []).join('、')}。${affected.length === 0
-                    ? '当时没有已产出的卡受影响，不用返工。'
-                    : `${affected.length} 张卡已经产出过东西${affectedCases.length === 0 ? '' : `、${affectedCases.length} 条用例要重跑`}，要按新版复核：`}`),
+                  `Changed: ${(change.parts ?? []).join(', ')}. ${affected.length === 0
+                    ? 'No cards with existing output were affected at the time, so no rework is needed.'
+                    : `${affected.length} cards already produced output${affectedCases.length === 0 ? '' : `, ${affectedCases.length} test cases must be re-run`}; review them against the new version:`}`),
                 affected.length === 0 ? null : h('div', { className: ROW, style: { flexWrap: 'wrap', gap: 8, marginTop: 8 } },
                   affected.map(item => h(Chip, {
                     key: item.id,
@@ -1107,7 +1107,7 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
                     },
                   }, `${item.code || item.id} ${statusLabel(item.status)}`)),
                 ),
-                change.invalidated ? h('div', { className: HINT, style: { marginTop: 8 } }, '验收签字已清空：这些卡是按旧版做的，复核完重新签一次。') : null,
+                change.invalidated ? h('div', { className: HINT, style: { marginTop: 8 } }, 'The acceptance sign-off was cleared: these cards were built against the old version; sign off again after reviewing.') : null,
               ),
             )
           })(),
@@ -1117,8 +1117,8 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
             if (deploys.length === 0) return null
             return h('div', { className: `${PANEL} mt-4`, 'data-req-panel': 'overview' },
               h('div', { className: PANEL_HEAD },
-                h('span', null, '上线足迹'),
-                h('span', { className: HINT, style: { marginLeft: 'auto' } }, '来自版本的部署记录，只留痕不触发'),
+                h('span', null, 'Deployment Footprint'),
+                h('span', { className: HINT, style: { marginLeft: 'auto' } }, 'From the release deployment records; recorded only, nothing is triggered'),
               ),
               h('div', { className: PANEL_BODY },
                 h('div', { className: ROW, style: { flexWrap: 'wrap', gap: 8 } },
@@ -1133,12 +1133,12 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
             )
           })(),
           h('div', { className: `${PANEL} mt-4`, 'data-req-panel': 'overview' },
-            h('div', { className: PANEL_HEAD }, h('span', null, '依赖与排序')),
+            h('div', { className: PANEL_HEAD }, h('span', null, 'Dependencies & Order')),
             h('div', { className: PANEL_BODY },
               h('div', { className: ROW },
-                h('span', { className: HINT }, '排序号'),
-                h(TextField, { 'aria-label': '排序号', style: { width: 90 }, value: reqOrder, onChange: e => setReqOrder(e.target.value) }),
-                h('span', { className: HINT }, '被依赖的需求没交付，这条需求的准出会被拦'),
+                h('span', { className: HINT }, 'Order number'),
+                h(TextField, { 'aria-label': 'Order number', style: { width: 90 }, value: reqOrder, onChange: e => setReqOrder(e.target.value) }),
+                h('span', { className: HINT }, 'If a required dependency is not delivered, this requirement is blocked at its exit gate'),
               ),
               h('div', { className: ROW, style: { flexWrap: 'wrap', gap: 12 } },
                 requirements.filter(item => item.id !== current.id).map(item => h(CheckField, {
@@ -1152,11 +1152,11 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
                     const next = event?.target?.checked === true
                     setReqDeps(done => next ? [...done, item.id] : done.filter(id => id !== item.id))
                   },
-                }, `${item.code || item.id} ${item.title}（${REQ_STATUS_LABEL[item.status] ?? item.status}）`)),
-                requirements.length <= 1 ? h('span', { className: HINT }, '只有这一条需求，暂时没有可依赖的对象。') : null,
+                }, `${item.code || item.id} ${item.title} (${REQ_STATUS_LABEL[item.status] ?? item.status})`)),
+                requirements.length <= 1 ? h('span', { className: HINT }, 'There is only this one requirement, so there is nothing to depend on yet.') : null,
               ),
               h('div', { className: ROW },
-                h(Button, { variant: 'primary', size: 'sm', onClick: () => void saveDeps() }, '保存排序与依赖'),
+                h(Button, { variant: 'primary', size: 'sm', onClick: () => void saveDeps() }, 'Save Order & Dependencies'),
                 depNote === null ? null : h('span', { className: HINT }, depNote),
               ),
             ),
@@ -1164,7 +1164,7 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
           (() => {
             // 需求级门禁：卡全完成 + 功能点全覆盖 + 无阻塞/未结缺陷/失败用例 + 人工签字
             const progress = current.progress ?? null
-            const gate = progress?.gate ?? { ready: false, blockers: ['还没有加载出准出状态，稍后自动刷新'], warnings: [] }
+            const gate = progress?.gate ?? { ready: false, blockers: ['The exit gate status has not loaded yet; it will refresh automatically'], warnings: [] }
             const stats = gate.stats ?? {}
             const signoff = current.signoff ?? null
             const pct = progress?.progress ?? (tasks.length === 0 ? 0 : Math.round((done / tasks.length) * 100))
@@ -1174,15 +1174,15 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
             const caseTotal = stats.cases ?? caseAgg.total
             return h('div', { className: `${PANEL} mt-4`, 'data-req-panel': 'accept' },
               h('div', { className: PANEL_HEAD },
-                h('span', null, '需求准出与验收签字'),
+                h('span', null, 'Requirement Exit Gate & Acceptance Sign-off'),
                 h(Chip, { color: gate.ready ? 'lime' : 'yellow', className: 'ms-auto', 'data-pt': gate.ready ? 'covered' : 'open' },
-                  gate.ready ? '可以交付' : `还差 ${gate.blockers.length} 项`),
+                  gate.ready ? 'Ready to deliver' : `${gate.blockers.length} remaining`),
               ),
               h('div', { className: PANEL_BODY },
                 h('div', { className: C5, 'data-check-progress': pct },
                   h(ProgressTrack, { percentage: pct, size: 'sm' }),
                   h('div', { className: HINT },
-                    `${pct}% · ${done}/${tasks.length} 张卡完成 · 功能点覆盖 ${covered}/${pointTotal} · 用例通过 ${casePass}/${caseTotal}`),
+                    `${pct}% · ${done}/${tasks.length} cards done · feature points covered ${covered}/${pointTotal} · test cases passed ${casePass}/${caseTotal}`),
                 ),
                 (() => {
                   /* blocker + warning 一多就是十几行：先露 5 条，其余折叠，避免首屏只剩一片字。 */
@@ -1200,16 +1200,16 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
                   return [
                     head.map(row),
                     rest.length === 0 ? null : h('details', { key: 'gate-rest', 'data-gate-more': String(rest.length) },
-                      h('summary', { className: 'cursor-pointer text-caption-1-medium text-text-secondary' }, `展开其余 ${rest.length} 条`),
+                      h('summary', { className: 'cursor-pointer text-caption-1-medium text-text-secondary' }, `Show remaining ${rest.length}`),
                       h('div', { className: 'mt-1 flex min-w-0 flex-col gap-1' }, rest.map(row))),
                   ]
                 })(),
-                gate.ready ? h('div', { className: HINT }, '门禁已通过：签完字这条需求就算交付。') : null,
+                gate.ready ? h('div', { className: HINT }, 'Gate passed: once signed off, this requirement counts as delivered.') : null,
                 signoff === null
                   ? h('div', { className: 'flex flex-wrap items-center gap-3 rounded-lg bg-background-secondary-default px-3 py-2' },
                     h(TextField, {
                       style: { flex: 1, minWidth: 220 },
-                      placeholder: '验收结论：交付了什么、遗留什么',
+                      placeholder: 'Acceptance conclusion: what was delivered and what is left over',
                       value: reqSign, onChange: e => setReqSign(e.target.value),
                     }),
                     h(Button, {
@@ -1217,78 +1217,78 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
                       size: 'sm',
                       /* 空结论点下去只会弹一句提示（服务端也会 400），人容易以为“点了没反应”。 */
                       disabled: String(reqSign ?? '').trim() === '',
-                      title: String(reqSign ?? '').trim() === '' ? '先写一句验收结论（交付了什么、遗留什么）' : '签完字这条需求就算交付',
+                      title: String(reqSign ?? '').trim() === '' ? 'Write a one-line acceptance conclusion first (what was delivered, what is left over)' : 'Once signed off, this requirement counts as delivered',
                       onClick: () => void signRequirement('sign'),
-                    }, '需求验收签字'),
+                    }, 'Sign Off Requirement'),
                     String(reqSign ?? '').trim() === ''
-                      ? h('span', { className: HINT, style: { flexBasis: '100%' } }, '先写一句验收结论（交付了什么、遗留什么），按钮才会亮。')
+                      ? h('span', { className: HINT, style: { flexBasis: '100%' } }, 'Write a one-line acceptance conclusion first (what was delivered, what is left over); the button is enabled afterwards.')
                       : null,
                   )
                   : h('div', { className: 'flex flex-wrap items-center gap-3 rounded-lg bg-background-secondary-default px-3 py-2' },
-                    h('div', { className: HINT, style: { flex: 1 } }, `${signoff.by} 于 ${fmtTime(signoff.at)} 签字：${signoff.note}`),
-                    h(Button, { variant: 'ghost', size: 'sm', onClick: () => void signRequirement('clear') }, '取消签字'),
+                    h('div', { className: HINT, style: { flex: 1 } }, `${signoff.by} signed off at ${fmtTime(signoff.at)}: ${signoff.note}`),
+                    h(Button, { variant: 'ghost', size: 'sm', onClick: () => void signRequirement('clear') }, 'Cancel sign-off'),
                   ),
                 reqNote === null ? null : h('div', { className: HINT }, reqNote),
               ),
             )
           })(),
           h('div', { 'data-req-panel': 'artifacts', className: C3 },
-          h('div', { className: SECTION }, '交付物归档（飞书云盘）',
+          h('div', { className: SECTION }, 'Deliverable Archive (Feishu Drive)',
             h('div', { className: ACTIONS },
-              folder.url ? h('a', { className: LINK, href: folder.url, target: '_blank', rel: 'noreferrer' }, '打开文件夹') : null,
-              h(Button, { variant: 'ghost', size: 'sm', disabled: driveBusy, onClick: () => void createFolder() }, folder.url ? '校验文件夹' : '创建文件夹'),
+              folder.url ? h('a', { className: LINK, href: folder.url, target: '_blank', rel: 'noreferrer' }, 'Open folder') : null,
+              h(Button, { variant: 'ghost', size: 'sm', disabled: driveBusy, onClick: () => void createFolder() }, folder.url ? 'Verify folder' : 'Create folder'),
               h(Button, {
                 variant: 'secondary', size: 'sm', disabled: driveBusy || artifacts.length === 0,
                 onClick: () => void syncReqArtifacts(),
-              }, driveBusy ? '归档中…' : `归档 ${artifacts.length} 件交付物`),
+              }, driveBusy ? 'Archiving…' : `Archive ${artifacts.length} deliverables`),
             )),
           h('div', { className: HINT }, folder.url
-            ? `文件夹：${folder.name || folder.token}　已归档 ${artifacts.filter(item => item.doc?.url).length}/${artifacts.length} 件交付物`
-            : (folder.error ? `上次创建失败：${folder.error}` : '还没有云盘文件夹；建好后，这条需求下每件交付物都会写成文件夹里的一份 Markdown 文档。')),
+            ? `Folder: ${folder.name || folder.token}  Archived ${artifacts.filter(item => item.doc?.url).length}/${artifacts.length} deliverables`
+            : (folder.error ? `Last creation failed: ${folder.error}` : 'No Drive folder yet; once created, every deliverable under this requirement is written into the folder as a Markdown document.')),
           driveNote ? h('div', { className: HINT }, driveNote) : null,
           /* 交付物清单：以前这个页签只有计数和「归档」按钮，看不到是哪几件、也点不开，
              只能回看板逐张卡翻。 */
-          h('div', { className: SECTION, 'data-req-artifacts': '' }, `交付物清单（${artifacts.length}）`,
+          h('div', { className: SECTION, 'data-req-artifacts': '' }, `Deliverables (${artifacts.length})`,
             artifacts.length === 0
-              ? h('div', { className: HINT }, '这条需求下还没有交付物：到卡的「交付物」页登记，回来这里就能统一归档。')
+              ? h('div', { className: HINT }, 'No deliverables under this requirement yet: register them on the "Deliverables" tab of a card, then come back here to archive them together.')
               : h('div', { className: 'flex min-w-0 flex-col' },
                 artifacts.map(item => h('div', { key: `${item.task.id}:${item.id}`, className: LISTROW, 'data-req-artifact': item.id },
                   h('div', { className: LISTROW_MAIN },
                     h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2' },
-                      h('b', { className: C1 }, item.title || '（未命名交付物）'),
-                      h(Chip, { color: 'soft' }, ARTIFACT_KIND_LABEL[item.kind] ?? item.kind ?? '其它'),
-                      h(Chip, { color: item.doc?.url ? 'lime' : 'gray' }, item.doc?.url ? '已归档' : (ARTIFACT_STATUS_LABEL[item.status] ?? item.status ?? '草稿')),
+                      h('b', { className: C1 }, item.title || '(untitled deliverable)'),
+                      h(Chip, { color: 'soft' }, ARTIFACT_KIND_LABEL[item.kind] ?? item.kind ?? 'Other'),
+                      h(Chip, { color: item.doc?.url ? 'lime' : 'gray' }, item.doc?.url ? 'Archived' : (ARTIFACT_STATUS_LABEL[item.status] ?? item.status ?? 'Draft')),
                     ),
                     h('div', { className: HINT }, `${item.task.code || item.task.id} · ${item.task.title}${item.ref ? ` · ${item.ref}` : ''}`),
                   ),
-                  h(Button, { variant: 'ghost', size: 'sm', onClick: () => onOpenTask(item.task.id) }, '打开卡'),
+                  h(Button, { variant: 'ghost', size: 'sm', onClick: () => onOpenTask(item.task.id) }, 'Open card'),
                 )))),
-          h('div', { className: SECTION }, '文档与基线',
-            h(Button, { variant: 'ghost', size: 'sm', onClick: () => void openDoc(null) }, '＋ 添加文档'),
+          h('div', { className: SECTION }, 'Documents & Baseline',
+            h(Button, { variant: 'ghost', size: 'sm', onClick: () => void openDoc(null) }, '+ Add document'),
           ),
           current.baseline
             ? h('div', { className: 'flex flex-wrap items-center justify-between gap-3 rounded-lg border border-separator-border bg-background-secondary-default px-3 py-2' },
               h('div', { className: C5 },
-                h('b', { className: C1 }, `当前基线 ${current.baseline.version}`),
-                h('span', null, `${current.baseline.title} · 生效于 ${fmtTime(current.baseline.at)} · ${current.baseline.by || '人'} · 正文 ${current.baseline.contentLength ?? 0} 字`),
+                h('b', { className: C1 }, `Current baseline ${current.baseline.version}`),
+                h('span', null, `${current.baseline.title} · effective ${fmtTime(current.baseline.at)} · ${current.baseline.by || 'User'} · body ${current.baseline.contentLength ?? 0} chars`),
               ),
-              h(Button, { variant: 'ghost', size: 'sm', title: '把当前文档和这份基线逐行比一遍（只读）', onClick: () => void compareBaseline() }, baseDiff === null ? '对比基线' : '收起对比'),
-              h(Button, { variant: 'ghost', size: 'sm', title: '把正文恢复到这一版基线；版本号 +1，签字作废', onClick: () => void rollbackBaseline() }, '回滚到基线'),
-              h(Button, { variant: 'ghost', size: 'sm', onClick: () => void clearBaseline() }, '取消基线'),
+              h(Button, { variant: 'ghost', size: 'sm', title: 'Compare the current document with this baseline line by line (read-only)', onClick: () => void compareBaseline() }, baseDiff === null ? 'Compare with baseline' : 'Collapse comparison'),
+              h(Button, { variant: 'ghost', size: 'sm', title: 'Restore the body to this baseline; version +1, sign-off voided', onClick: () => void rollbackBaseline() }, 'Roll back to baseline'),
+              h(Button, { variant: 'ghost', size: 'sm', onClick: () => void clearBaseline() }, 'Cancel baseline'),
             )
             : h('div', { className: 'flex flex-wrap items-center justify-between gap-3 rounded-lg border border-separator-border px-3 py-2', 'data-empty': '1' },
               h('div', { className: C5 },
-                h('b', { className: C1 }, '还没有基线'),
-                h('span', null, 'PRD 评审通过后点「设为基线」，之后建的卡都会记下用的是哪一版。'),
+                h('b', { className: C1 }, 'No baseline yet'),
+                h('span', null, 'After the PRD review passes, click "Set as baseline"; cards created afterwards will record which version they use.'),
               ),
             ),
           current.baseline !== null && baseDiff !== null
             ? h('div', { className: 'mt-3 flex min-w-0 flex-col overflow-hidden rounded-xl border border-separator-border' },
               h('div', { className: 'flex flex-wrap items-center gap-2 border-b border-separator-border bg-background-secondary-default px-3 py-2 text-body-2-medium' },
-                h('b', null, `基线 ${baseDiff.version} → 当前：${baseDiff.docTitle}`),
+                h('b', null, `Baseline ${baseDiff.version} → current: ${baseDiff.docTitle}`),
                 h('span', { className: HINT }, baseDiff.summary.added + baseDiff.summary.removed === 0
-                  ? '正文没有变化'
-                  : `+${baseDiff.summary.added} 行 / −${baseDiff.summary.removed} 行`),
+                  ? 'No change in the body'
+                  : `+${baseDiff.summary.added} lines / −${baseDiff.summary.removed} lines`),
               ),
               h('div', { className: 'max-h-80 overflow-auto p-2 font-mono text-caption-1-regular' },
                 baseDiff.rows.slice(0, 400).map((row, index) => h('div', {
@@ -1300,16 +1300,16 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
                       : 'whitespace-pre-wrap px-2 py-1 text-text-tertiary',
                   'data-kind': row.kind,
                 }, `${row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ' '} ${row.text}`)),
-                baseDiff.rows.length > 400 ? h('div', { className: HINT }, `（还有 ${baseDiff.rows.length - 400} 行未显示）`) : null,
+                baseDiff.rows.length > 400 ? h('div', { className: HINT }, `(${baseDiff.rows.length - 400} more lines not shown)`) : null,
               ),
             )
             : null,
           (current.docs ?? []).length === 0
-            ? h('div', { className: HINT, style: { marginTop: 8 } }, '还没有登记文档。可以先加 PRD 链接，把正文粘进来，评审通过后设为基线。')
+            ? h('div', { className: HINT, style: { marginTop: 8 } }, 'No documents registered yet. Add a PRD link first and paste the body in; after the review passes, set it as the baseline.')
             : h('div', null,
               h('div', { className: ROW, style: { marginTop: 8, gap: 8, alignItems: 'center' } },
-                h(Button, { variant: 'ghost', size: 'sm', onClick: () => void expandAllDocs() }, docAll === null ? '全部展开' : '全部收起'),
-                h('span', { className: HINT }, `共 ${(current.docs ?? []).length} 篇，展开后可直接读 Markdown 正文`)),
+                h(Button, { variant: 'ghost', size: 'sm', onClick: () => void expandAllDocs() }, docAll === null ? 'Expand all' : 'Collapse all'),
+                h('span', { className: HINT }, `${(current.docs ?? []).length} documents; expand to read the Markdown body directly`)),
               h('div', { className: 'mt-2 flex min-w-0 flex-col' }, (current.docs ?? []).map(doc => h('div', { key: doc.id, className: 'flex min-w-0 flex-col' }, h('div', { className: 'flex min-w-0 items-start justify-between gap-4 border-b border-separator-border py-2 last:border-b-0' },
               h(Chip, { color: 'soft', 'data-doc': doc.kind }, DOC_KIND_LABEL[doc.kind] ?? doc.kind),
               h('div', { className: LISTROW_MAIN },
@@ -1318,78 +1318,78 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
                   h('span', { className: CODE }, doc.version),
                   h(Chip, { color: 'gray', 'data-docstatus': doc.status }, DOC_STATUS_LABEL[doc.status] ?? doc.status),
                 ),
-                h('div', { className: HINT }, `正文 ${doc.contentLength ?? 0} 字 · ${doc.by || '—'} · ${doc.at > 0 ? fmtTime(doc.at) : '—'}`),
+                h('div', { className: HINT }, `Body ${doc.contentLength ?? 0} chars · ${doc.by || '—'} · ${doc.at > 0 ? fmtTime(doc.at) : '—'}`),
               ),
               h('div', { className: ACTIONS },
-                doc.status === 'baseline' ? null : h(Button, { variant: 'ghost', size: 'sm', onClick: () => void baselineDoc(doc.id) }, '设为基线'),
-                h(Button, { variant: 'ghost', size: 'sm', title: '直接读正文（Markdown 渲染）', onClick: () => void readDoc(doc.id) }, docReader !== null && docReader.id === doc.id ? '收起' : '阅读'),
-                h(Button, { variant: 'ghost', size: 'sm', onClick: () => void openDoc(doc.id) }, '编辑'),
-                h(Button, { variant: 'destructive', size: 'sm', onClick: () => void removeDoc(doc.id) }, '删除'),
+                doc.status === 'baseline' ? null : h(Button, { variant: 'ghost', size: 'sm', onClick: () => void baselineDoc(doc.id) }, 'Set as baseline'),
+                h(Button, { variant: 'ghost', size: 'sm', title: 'Read the body directly (rendered as Markdown)', onClick: () => void readDoc(doc.id) }, docReader !== null && docReader.id === doc.id ? 'Collapse' : 'Read'),
+                h(Button, { variant: 'ghost', size: 'sm', onClick: () => void openDoc(doc.id) }, 'Edit'),
+                h(Button, { variant: 'destructive', size: 'sm', onClick: () => void removeDoc(doc.id) }, 'Delete'),
               ),
             ),
             docReader !== null && docReader.id === doc.id
               ? h('div', { className: 'md-content mt-2 rounded-xl border border-separator-border bg-background-secondary-default p-3' }, docReader.busy
-                ? h('span', { className: HINT }, '读取中…')
-                : (docReader.content.trim() === '' ? h('span', { className: HINT }, '这条文档还没有正文。') : renderMarkdown(docReader.content)))
+                ? h('span', { className: HINT }, 'Reading…')
+                : (docReader.content.trim() === '' ? h('span', { className: HINT }, 'This document has no body yet.') : renderMarkdown(docReader.content)))
               : (docAll !== null && docAll[doc.id] !== undefined
                 ? h('div', { className: 'md-content mt-2 rounded-xl border border-separator-border bg-background-secondary-default p-3' }, docAll[doc.id].trim() === ''
-                  ? h('span', { className: HINT }, '这条文档还没有正文。')
+                  ? h('span', { className: HINT }, 'This document has no body yet.')
                   : renderMarkdown(docAll[doc.id]))
                 : null),
             )))),
           docNote === null ? null : h('div', { className: HINT, style: { marginTop: 8 } }, docNote),
           docForm === null ? null : h('div', { className: `${PANEL} mt-3` },
-            h('div', { className: PANEL_HEAD }, docForm.id === undefined ? '添加文档' : `编辑 ${docForm.title}`),
+            h('div', { className: PANEL_HEAD }, docForm.id === undefined ? 'Add Document' : `Edit ${docForm.title}`),
             h('div', { className: PANEL_BODY },
               h('div', { className: ROW, style: { gap: 12 } },
                 h('div', { className: FIELD, style: { flex: '0 0 150px' } },
-                  h('div', { className: LABEL }, '类型'),
+                  h('div', { className: LABEL }, 'Type'),
                   h(Select, {
                     className: 'w-full', value: docForm.kind, options: docKindOptions,
-                    'aria-label': '文档类型',
+                    'aria-label': 'Document type',
                     onChange: e => setDocForm({ ...docForm, kind: e.target.value }),
                   }),
                 ),
                 h('div', { className: FIELD, style: { flex: '1 1 220px' } },
-                  h('div', { className: LABEL }, '标题'),
-                  h(TextField, { value: docForm.title, placeholder: '例如 会员积分抵扣 PRD', onChange: e => setDocForm({ ...docForm, title: e.target.value }) }),
+                  h('div', { className: LABEL }, 'Title'),
+                  h(TextField, { value: docForm.title, placeholder: 'e.g. Member points redemption PRD', onChange: e => setDocForm({ ...docForm, title: e.target.value }) }),
                 ),
                 h('div', { className: FIELD, style: { flex: '0 0 110px' } },
-                  h('div', { className: LABEL }, '版本'),
+                  h('div', { className: LABEL }, 'Version'),
                   h(TextField, { value: docForm.version, placeholder: 'v1.0', onChange: e => setDocForm({ ...docForm, version: e.target.value }) }),
                 ),
               ),
               h('div', { className: ROW, style: { gap: 12 } },
                 h('div', { className: FIELD, style: { flex: '1 1 auto' } },
-                  h('div', { className: LABEL }, '飞书文档链接'),
-                  h(TextField, { value: docForm.url, placeholder: 'https://<租户>.feishu.cn/wiki/…', onChange: e => setDocForm({ ...docForm, url: e.target.value }) }),
+                  h('div', { className: LABEL }, 'Feishu document link'),
+                  h(TextField, { value: docForm.url, placeholder: 'https://<tenant>.feishu.cn/wiki/…', onChange: e => setDocForm({ ...docForm, url: e.target.value }) }),
                 ),
                 h('div', { className: FIELD, style: { flex: '0 0 auto', justifyContent: 'flex-end' } },
                   h('div', { className: LABEL }, ' '),
-                  h(Button, { variant: 'secondary', size: 'sm', disabled: docBusy, onClick: () => void pullDoc() }, docBusy ? '拉取中…' : '从链接拉正文'),
+                  h(Button, { variant: 'secondary', size: 'sm', disabled: docBusy, onClick: () => void pullDoc() }, docBusy ? 'Pulling…' : 'Pull body from link'),
                 ),
               ),
               h('div', { className: FIELD },
-                h('div', { className: LABEL }, '文档正文（拉不到就自己粘，研发和测试都读这一份）'),
+                h('div', { className: LABEL }, 'Document body (paste it yourself if it cannot be pulled; Dev and QA both read this copy)'),
                 h(MdField, { rows: 8, value: docForm.content, onChange: e => setDocForm({ ...docForm, content: e.target.value }) }),
               ),
               h('div', { className: ROW, style: { justifyContent: 'flex-end', gap: 8 } },
-                h(Button, { variant: 'secondary', size: 'sm', onClick: () => { setDocForm(null); setDocNote(null) } }, '取消'),
-                h(Button, { variant: 'primary', size: 'sm', disabled: docBusy, onClick: () => void saveDoc() }, '保存文档'),
+                h(Button, { variant: 'secondary', size: 'sm', onClick: () => { setDocForm(null); setDocNote(null) } }, 'Cancel'),
+                h(Button, { variant: 'primary', size: 'sm', disabled: docBusy, onClick: () => void saveDoc() }, 'Save Document'),
               ),
             ),
           ),
           ),
           h('div', { 'data-req-panel': 'accept', className: C3 },
           h('div', { className: SECTION },
-            h('div', { className: C1 }, '需求变更影响面'),
-            h('div', { className: 'max-w-2xl text-caption-1-regular text-text-tertiary' }, '需求一改，下面这些卡和用例就要重看。点一下现算，不改任何数据。'),
+            h('div', { className: C1 }, 'Requirement Change Impact'),
+            h('div', { className: 'max-w-2xl text-caption-1-regular text-text-tertiary' }, 'When a requirement changes, the cards and test cases below need another look. Click to calculate on demand; no data is changed.'),
           ),
           h('div', { className: ROW, style: { gap: 8, alignItems: 'center', marginBottom: 8 } },
-            h(Button, { variant: 'secondary', size: 'sm', disabled: impactBusy || currentForDeps === null, onClick: () => void loadImpact() }, impactBusy ? '计算中…' : '算一下影响面'),
+            h(Button, { variant: 'secondary', size: 'sm', disabled: impactBusy || currentForDeps === null, onClick: () => void loadImpact() }, impactBusy ? 'Calculating…' : 'Calculate impact'),
             impact === null || impact.summary === undefined || impact.summary === null
-              ? h('span', { className: HINT }, '还没算过')
-              : h('span', { className: HINT }, `卡 ${impact.summary.cards ?? 0} · 用例 ${impact.summary.cases ?? 0}（能自动跑 ${impact.summary.runnable ?? 0}）· 失败 ${impact.summary.failing ?? 0}${(impact.summary.staleCases ?? 0) > 0 ? ` · 需复跑 ${impact.summary.staleCases}` : ''}`),
+              ? h('span', { className: HINT }, 'Not calculated yet')
+              : h('span', { className: HINT }, `Cards ${impact.summary.cards ?? 0} · test cases ${impact.summary.cases ?? 0} (${impact.summary.runnable ?? 0} can run automatically) · failing ${impact.summary.failing ?? 0}${(impact.summary.staleCases ?? 0) > 0 ? ` · ${impact.summary.staleCases} to re-run` : ''}`),
           ),
           impact === null || impact.summary === undefined || impact.summary === null || (impact.cards ?? []).length === 0
             ? null
@@ -1398,83 +1398,83 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
                 h('span', { className: 'min-w-0 truncate text-body-2-medium text-text-primary' }, (item.code === '' ? '' : item.code + ' ') + item.title),
                 h('span', { className: HINT }, item.status),
               )),
-              impact.cards.length > 12 ? h('div', { className: HINT }, `还有 ${impact.cards.length - 12} 张`) : null,
+              impact.cards.length > 12 ? h('div', { className: HINT }, `${impact.cards.length - 12} more`) : null,
             ),
           h('div', { className: SECTION },
-            h('div', { className: C1 }, '功能点与可追溯矩阵'),
-            h('div', { className: 'max-w-2xl text-caption-1-regular text-text-tertiary' }, '功能点是需求的骨架：一条功能点对若干张卡、若干条用例。卡和用例上都挂 pointId，这里就能看出哪条没人做、哪条没被验证。'),
+            h('div', { className: C1 }, 'Feature Points & Traceability Matrix'),
+            h('div', { className: 'max-w-2xl text-caption-1-regular text-text-tertiary' }, 'Feature points are the skeleton of a requirement: one feature point maps to several cards and several test cases. Cards and test cases both carry a pointId, so here you can see which ones nobody is working on and which are unverified.'),
           ),
           matrixState.status === 'loading'
-            ? h('div', { className: HINT, style: { padding: '8px 0' }, 'data-matrix-loading': '' }, '正在读功能点与矩阵…')
+            ? h('div', { className: HINT, style: { padding: '8px 0' }, 'data-matrix-loading': '' }, 'Reading feature points and matrix…')
             : matrixState.status === 'error'
               ? h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-border-error-default bg-background-secondary-default px-3 py-2', 'data-matrix-error': '' },
-                h('span', { className: C2 }, `读不到功能点：${matrixState.error}`),
-                h(Button, { variant: 'secondary', size: 'sm', onClick: () => void loadMatrix(current.id) }, '重试'),
-                h('span', { className: HINT }, '这不是「没有功能点」—— 先别急着加新的'))
+                h('span', { className: C2 }, `Unable to read feature points: ${matrixState.error}`),
+                h(Button, { variant: 'secondary', size: 'sm', onClick: () => void loadMatrix(current.id) }, 'Retry'),
+                h('span', { className: HINT }, 'This does not mean "no feature points" - do not rush to add new ones'))
               : matrix === null || matrix === undefined || matrix.summary === undefined || matrix.summary === null
-                ? h('div', { className: HINT, style: { padding: '8px 0' }, 'data-matrix-empty': '' }, '还没有功能点。点「＋ 加功能点」把需求拆成可交付、可验证的条目。')
+                ? h('div', { className: HINT, style: { padding: '8px 0' }, 'data-matrix-empty': '' }, 'No feature points yet. Click "+ Add feature point" to break the requirement into deliverable, verifiable items.')
                 : h('div', { className: 'mt-2 flex min-w-0 flex-col gap-2' },
               h('div', { className: 'text-caption-1-regular text-text-secondary' },
-                `功能点 ${matrix.summary.points} · 已覆盖 ${matrix.summary.coveredPoints}${matrix.summary.pointsWithoutCases > 0 ? `（${matrix.summary.pointsWithoutCases} 条还没有用例，覆盖率 ${matrix.summary.coverageRate}%）` : ''} · 卡 ${matrix.summary.cards}（未归点 ${matrix.summary.looseCards}）· 用例 ${matrix.summary.cases}（通过 ${matrix.summary.pass}${matrix.summary.fail > 0 ? `，失败 ${matrix.summary.fail}` : ''}${matrix.summary.staleCases > 0 ? `，需复跑 ${matrix.summary.staleCases}` : ''}）· 通过率 ${matrix.summary.passRate}%`,
+                `Feature points ${matrix.summary.points} · covered ${matrix.summary.coveredPoints}${matrix.summary.pointsWithoutCases > 0 ? ` (${matrix.summary.pointsWithoutCases} have no test cases yet, coverage ${matrix.summary.coverageRate}%)` : ''} · cards ${matrix.summary.cards} (${matrix.summary.looseCards} unassigned) · test cases ${matrix.summary.cases} (${matrix.summary.pass} passed${matrix.summary.fail > 0 ? `, ${matrix.summary.fail} failed` : ''}${matrix.summary.staleCases > 0 ? `, ${matrix.summary.staleCases} to re-run` : ''}) · pass rate ${matrix.summary.passRate}%`,
               ),
               /* 口径写明白：不然读者会自己推断成"一卡一点，覆盖率有天花板"（issue #9 第 5 条的真事） */
               h('div', { className: HINT, style: { marginBottom: 8 } },
-                '覆盖率按功能点算：一个功能点可以对应多张卡、多条用例。用例自带的 pointId 优先——同一张卡上的用例可以分别覆盖不同功能点（没填就沿用卡上的功能点）。'),
+                'Coverage is counted per feature point: one feature point can map to several cards and test cases. The pointId on a test case takes precedence - test cases on the same card can cover different feature points (if empty, the feature point on the card is used).'),
               /* 官方 Table：需求矩阵本来就是一张表（编号 / 功能点 / 覆盖 / 卡与用例 / 操作），
                  原来是一串 div 拼的功能点行。RAC 的 collection 组件不能被自定义组件包住，
                  所以直接用 table.tsx 的再导出。 */
               /* 勾选 + 批量覆盖验收条件 */
               h('div', { className: 'mb-2 flex min-w-0 flex-wrap items-center gap-2', 'data-point-bulk': '' },
-                h('span', { className: HINT }, `已选 ${selectedPointIds.size} 个功能点`),
-                h(Button, { variant: 'secondary', size: 'sm', disabled: selectedPointIds.size === 0, onClick: () => setBulkAcceptance({ text: '' }) }, '批量设验收条件'),
-                selectedPointIds.size === 0 ? null : h(Button, { variant: 'ghost', size: 'xs', onClick: () => setSelectedPointIds(new Set()) }, '清除选择')),
+                h('span', { className: HINT }, `${selectedPointIds.size} feature points selected`),
+                h(Button, { variant: 'secondary', size: 'sm', disabled: selectedPointIds.size === 0, onClick: () => setBulkAcceptance({ text: '' }) }, 'Bulk set acceptance criteria'),
+                selectedPointIds.size === 0 ? null : h(Button, { variant: 'ghost', size: 'xs', onClick: () => setSelectedPointIds(new Set()) }, 'Clear selection')),
               bulkAcceptance === null ? null : h('div', { className: `${PANEL} mb-2`, 'data-point-bulk-form': '' },
-                h('div', { className: PANEL_HEAD }, `批量设置验收条件（已选 ${selectedPointIds.size} 个）`),
+                h('div', { className: PANEL_HEAD }, `Bulk set acceptance criteria (${selectedPointIds.size} selected)`),
                 h('div', { className: PANEL_BODY },
-                  h('div', { className: HINT }, '一行一条，会替换所选功能点的全部验收条件；已挂在这些条件下的用例会变成「未挂条件」。'),
-                  h(TextAreaField, { rows: 4, value: bulkAcceptance.text, 'aria-label': '批量验收条件', onChange: event => setBulkAcceptance({ text: event.target.value }) }),
+                  h('div', { className: HINT }, 'One per line; this replaces all acceptance criteria of the selected feature points, and test cases attached to those criteria will become "unlinked".'),
+                  h(TextAreaField, { rows: 4, value: bulkAcceptance.text, 'aria-label': 'Bulk acceptance criteria', onChange: event => setBulkAcceptance({ text: event.target.value }) }),
                   h('div', { className: ROW, style: { justifyContent: 'flex-end', gap: 8 } },
-                    h(Button, { variant: 'secondary', size: 'sm', onClick: () => setBulkAcceptance(null) }, '取消'),
-                    h(Button, { variant: 'primary', size: 'sm', onClick: () => void applyBulkAcceptance() }, '替换验收条件'),
+                    h(Button, { variant: 'secondary', size: 'sm', onClick: () => setBulkAcceptance(null) }, 'Cancel'),
+                    h(Button, { variant: 'primary', size: 'sm', onClick: () => void applyBulkAcceptance() }, 'Replace acceptance criteria'),
                   ),
                 ),
               ),
           pointForm === null ? null : h('div', { className: `${PANEL} mb-2`, ref: pointFormRef, 'data-point-form': '' },
-            h('div', { className: PANEL_HEAD }, pointForm.id === undefined ? '新增功能点' : `编辑功能点 ${pointForm.id}`),
+            h('div', { className: PANEL_HEAD }, pointForm.id === undefined ? 'New Feature Point' : `Edit Feature Point ${pointForm.id}`),
             h('div', { className: PANEL_BODY },
               h('div', { className: FIELD },
-                h('div', { className: LABEL }, '功能点标题'),
-                h(TextField, { value: pointForm.title, placeholder: '例如 结算页展示可用积分', onChange: event => setPointForm({ ...pointForm, title: event.target.value }) }),
+                h('div', { className: LABEL }, 'Feature point title'),
+                h(TextField, { value: pointForm.title, placeholder: 'e.g. Checkout page shows available points', onChange: event => setPointForm({ ...pointForm, title: event.target.value }) }),
               ),
               h('div', { className: FIELD },
-                h('div', { className: LABEL }, '说明'),
+                h('div', { className: LABEL }, 'Description'),
                 h(MdField, { rows: 3, value: pointForm.description ?? '', onChange: event => setPointForm({ ...pointForm, description: event.target.value }) }),
               ),
               h('div', { className: FIELD },
-                h('div', { className: LABEL }, '验收条件（一行一条，做成什么样算完成）'),
+                h('div', { className: LABEL }, 'Acceptance criteria (one per line: what counts as done)'),
                 h(TextAreaField, { rows: 4, value: pointForm.acceptanceText ?? '', onChange: event => setPointForm({ ...pointForm, acceptanceText: event.target.value }) }),
               ),
               h('div', { className: ROW, style: { gap: 12 } },
                 h('div', { className: FIELD, style: { flex: '0 0 150px' } },
-                  h('div', { className: LABEL }, '优先级'),
+                  h('div', { className: LABEL }, 'Priority'),
                   h(Select, {
                     className: 'w-full', value: pointForm.priority, options: pointPriorityOptions,
-                    'aria-label': '功能点优先级',
+                    'aria-label': 'Feature point priority',
                     onChange: event => setPointForm({ ...pointForm, priority: event.target.value }),
                   }),
                 ),
                 h('div', { className: FIELD, style: { flex: '0 0 150px' } },
-                  h('div', { className: LABEL }, '状态'),
+                  h('div', { className: LABEL }, 'Status'),
                   h(Select, {
                     className: 'w-full', value: pointForm.status, options: pointStatusOptions,
-                    'aria-label': '功能点状态',
+                    'aria-label': 'Feature point status',
                     onChange: event => setPointForm({ ...pointForm, status: event.target.value }),
                   }),
                 ),
               ),
               h('div', { className: ROW, style: { justifyContent: 'flex-end', gap: 8 } },
-                h(Button, { variant: 'secondary', size: 'sm', onClick: () => setPointForm(null) }, '取消'),
-                h(Button, { variant: 'primary', size: 'sm', onClick: () => void savePoint() }, '保存功能点'),
+                h(Button, { variant: 'secondary', size: 'sm', onClick: () => setPointForm(null) }, 'Cancel'),
+                h(Button, { variant: 'primary', size: 'sm', onClick: () => void savePoint() }, 'Save Feature Point'),
               ),
             ),
           ),
@@ -1497,25 +1497,25 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
                 return h(React.Fragment, null,
                   h('div', { className: 'mb-2 flex min-w-0 flex-wrap items-center gap-2', 'data-matrix-filter': '' },
                     h('div', { className: 'w-64 max-w-full' },
-                      h(TextField, { value: matrixQuery, placeholder: '按编号 / 功能点 / 验收条件筛…', 'aria-label': '筛功能点', onChange: event => setMatrixQuery(event.target.value) })),
+                      h(TextField, { value: matrixQuery, placeholder: 'Filter by ID / feature point / acceptance criteria…', 'aria-label': 'Filter feature points', onChange: event => setMatrixQuery(event.target.value) })),
                     /* 不要再套 <label>：CheckField（BoardUI Checkbox）自己会渲染 label，
                        嵌套 label 会让一次点击触发两次 toggle（勾上又弹回）。 */
                     h('div', { className: 'flex items-center gap-1 text-caption-1-regular text-text-secondary' },
-                      h(CheckField, { checked: matrixOnlyOpen, onChange: event => setMatrixOnlyOpen(event.target.checked) }, '只看未覆盖')),
-                    h('span', { className: HINT, 'data-matrix-count': points.length }, `显示 ${points.length} / ${raw.length}`),
+                      h(CheckField, { checked: matrixOnlyOpen, onChange: event => setMatrixOnlyOpen(event.target.checked) }, 'Uncovered only')),
+                    h('span', { className: HINT, 'data-matrix-count': points.length }, `Showing ${points.length} / ${raw.length}`),
                     matrixQuery !== '' || matrixOnlyOpen === true
-                      ? h(Button, { variant: 'ghost', size: 'xs', onClick: () => { setMatrixQuery(''); setMatrixOnlyOpen(false) } }, '清除筛选')
+                      ? h(Button, { variant: 'ghost', size: 'xs', onClick: () => { setMatrixQuery(''); setMatrixOnlyOpen(false) } }, 'Clear filter')
                       : null),
                   points.length === 0
-                    ? h(EmptyState, { title: '没有匹配的功能点' })
-                    : h(Table, { size: 'sm', 'aria-label': '需求追溯矩阵' },
+                    ? h(EmptyState, { title: 'No matching feature points' })
+                    : h(Table, { size: 'sm', 'aria-label': 'Requirement traceability matrix' },
                 h(TableHeader, null,
                   /* 表头不放 Checkbox：RAC 的 Table 会把表头里的勾选框当成 selection 列、要求 slot="selection"。
                      放一个纯文本按钮做全选/清空，行内勾选照旧。 */
                   h(TableColumn, { id: 'pick' },
                     h(Button, {
                       variant: 'ghost', size: 'xs',
-                      'aria-label': points.length > 0 && points.every(point => selectedPointIds.has(point.id)) ? '清空功能点选择' : '全选功能点',
+                      'aria-label': points.length > 0 && points.every(point => selectedPointIds.has(point.id)) ? 'Clear feature point selection' : 'Select all feature points',
                       onClick: () => {
                         const all = points.length > 0 && points.every(point => selectedPointIds.has(point.id))
                         setSelectedPointIds(previous => {
@@ -1527,12 +1527,12 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
                           return nextSet
                         })
                       },
-                    }, points.length > 0 && points.every(point => selectedPointIds.has(point.id)) ? '清空' : '全选')),
-                  h(TableColumn, { id: 'code', isRowHeader: true }, '编号'),
-                  h(TableColumn, { id: 'point' }, '功能点'),
-                  h(TableColumn, { id: 'covered' }, '覆盖'),
-                  h(TableColumn, { id: 'progress' }, '卡与用例'),
-                  h(TableColumn, { id: 'actions' }, '操作'),
+                    }, points.length > 0 && points.every(point => selectedPointIds.has(point.id)) ? 'Clear' : 'Select all')),
+                  h(TableColumn, { id: 'code', isRowHeader: true }, 'ID'),
+                  h(TableColumn, { id: 'point' }, 'Feature point'),
+                  h(TableColumn, { id: 'covered' }, 'Coverage'),
+                  h(TableColumn, { id: 'progress' }, 'Cards & test cases'),
+                  h(TableColumn, { id: 'actions' }, 'Actions'),
                 ),
                 h(TableBody, null,
                       points.map(point => h(TableRow, { key: point.id, id: point.id },
@@ -1541,7 +1541,7 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
                       h('span', { 'data-point-pick': point.id },
                         h(CheckField, {
                           checked: selectedPointIds.has(point.id),
-                          'aria-label': `选择功能点 ${point.id}`,
+                          'aria-label': `Select feature point ${point.id}`,
                           onChange: event => {
                             const checked = event.target.checked === true
                             setSelectedPointIds(previous => {
@@ -1576,19 +1576,19 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
                               else next.add(point.id)
                               return next
                             }),
-                          }, open ? '收起' : '全文'),
+                          }, open ? 'Collapse' : 'Full text'),
                         )
                       })(),
                     ),
                     h(TableCell, null,
-                      h(Chip, { color: point.covered ? 'lime' : 'gray', 'data-pt': point.covered ? 'covered' : 'open' }, point.covered ? '已覆盖' : '未覆盖'),
+                      h(Chip, { color: point.covered ? 'lime' : 'gray', 'data-pt': point.covered ? 'covered' : 'open' }, point.covered ? 'Covered' : 'Uncovered'),
                     ),
                     h(TableCell, null,
                       h('div', { className: 'text-caption-1-regular text-text-tertiary' },
-                        `卡 ${point.cards.length}${point.cards.length === 0 ? '（还没人做）' : '：' + point.cards.map(card => card.code || card.id).join('、')}`,
-                        ` · 用例 ${point.cases.total}（通过 ${point.cases.pass}${point.cases.fail > 0 ? `，失败 ${point.cases.fail}` : ''}${point.cases.pending > 0 ? `，没跑 ${point.cases.pending}` : ''}）`,
-                        point.acceptance.length === 0 ? '' : ` · 验收条件 ${point.acceptance.filter(item => item.covered).length}/${point.acceptance.length}`,
-                        (point.cases.stale ?? 0) > 0 ? ` · 需复跑 ${point.cases.stale}` : '',
+                        `Cards ${point.cards.length}${point.cards.length === 0 ? ' (nobody on it yet)' : ': ' + point.cards.map(card => card.code || card.id).join(', ')}`,
+                        ` · test cases ${point.cases.total} (${point.cases.pass} passed${point.cases.fail > 0 ? `, ${point.cases.fail} failed` : ''}${point.cases.pending > 0 ? `, ${point.cases.pending} not run` : ''})`,
+                        point.acceptance.length === 0 ? '' : ` · acceptance criteria ${point.acceptance.filter(item => item.covered).length}/${point.acceptance.length}`,
+                        (point.cases.stale ?? 0) > 0 ? ` · ${point.cases.stale} to re-run` : '',
                       ),
                     ),
                     h(TableCell, null,
@@ -1601,8 +1601,8 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
                             if (editing) setPointForm(null)
                             else openPointForm({ ...point, acceptanceText: (point.acceptance ?? []).map(item => item.text).join('\n') })
                           },
-                        }, pointForm !== null && pointForm.id === point.id ? '编辑中' : '编辑'),
-                        h(Button, { variant: 'destructive', size: 'sm', onClick: () => void removePoint(point.id) }, '删除'),
+                        }, pointForm !== null && pointForm.id === point.id ? 'Editing' : 'Edit'),
+                        h(Button, { variant: 'destructive', size: 'sm', onClick: () => void removePoint(point.id) }, 'Delete'),
                       ),
                     ),
                   )),
@@ -1611,16 +1611,16 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
             )
               })(),
               (matrix.loose ?? []).length === 0 ? null : h('div', { className: 'mt-3 flex min-w-0 flex-col gap-2 rounded-xl border border-dashed border-separator-border p-3' },
-                h('div', { className: HINT, style: { marginBottom: 8 } }, `还有 ${matrix.loose.length} 张卡没归到功能点，选一个挂上去，矩阵才算完整：`),
+                h('div', { className: HINT, style: { marginBottom: 8 } }, `${matrix.loose.length} more cards are not assigned to a feature point; pick one to attach them to, so the matrix is complete:`),
                 matrix.loose.map(card => h('div', { key: card.id, className: 'flex min-w-0 items-center gap-2' },
                   h('span', { className: CODE }, card.code || card.id),
                   h('span', { className: 'min-w-0 flex-1 truncate text-body-2-regular text-text-primary' }, card.title),
                   h(Select, {
                     className: 'w-56',
                     value: '',
-                    'aria-label': '把卡挂到功能点',
+                    'aria-label': 'Attach card to a feature point',
                     options: [
-                      { value: '', label: '挂到…' },
+                      { value: '', label: 'Attach to…' },
                       ...(matrix.points ?? []).map(point => ({ value: point.id, label: `${point.id} ${point.title}` })),
                     ],
                     onChange: event => { if (event.target.value !== '') void assignLoose(card.id, event.target.value) },
@@ -1629,24 +1629,24 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
               ),
             ),
           h('div', { className: ROW, style: { gap: 8, marginTop: 12, alignItems: 'center' } },
-            h(Button, { variant: 'secondary', size: 'sm', onClick: () => setPointForm(blankPoint()) }, '＋ 加功能点'),
-            h(Button, { variant: 'primary', size: 'sm', disabled: splitBusy, onClick: () => void splitPoints() }, splitBusy ? '拆卡中…' : '按未覆盖的功能点拆卡'),
-            h(Button, { variant: 'ghost', size: 'sm', onClick: () => { if (current !== null) void loadMatrix(current.id) } }, '刷新矩阵'),
+            h(Button, { variant: 'secondary', size: 'sm', onClick: () => setPointForm(blankPoint()) }, '+ Add feature point'),
+            h(Button, { variant: 'primary', size: 'sm', disabled: splitBusy, onClick: () => void splitPoints() }, splitBusy ? 'Splitting…' : 'Split cards from uncovered feature points'),
+            h(Button, { variant: 'ghost', size: 'sm', onClick: () => { if (current !== null) void loadMatrix(current.id) } }, 'Refresh matrix'),
             splitNote === null ? null : h('span', { className: HINT }, splitNote),
             matrixNote === null ? null : h('span', { className: HINT }, matrixNote),
           ),
           h('div', { className: 'grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7' },
-            h('div', { className: STATBOX }, h('b', { className: STATVALUE }, `${done}/${tasks.length}`), h('span', { className: LABEL }, '卡已完成')),
-            h('div', { className: STATBOX }, h('b', { className: blocked > 0 ? `${STATVALUE} text-text-error-primary` : STATVALUE }, String(blocked)), h('span', { className: LABEL }, '阻塞')),
-            h('div', { className: STATBOX }, h('b', { className: bugs > 0 ? `${STATVALUE} text-text-error-primary` : STATVALUE }, String(bugs)), h('span', { className: LABEL }, '未结缺陷')),
-            h('div', { className: STATBOX }, h('b', { className: STATVALUE }, `${check.done}/${check.total}`), h('span', { className: LABEL }, '验收清单')),
-            h('div', { className: STATBOX }, h('b', { className: STATVALUE }, `${caseAgg.pass}/${caseAgg.total}`), h('span', { className: LABEL }, '用例通过')),
-            h('div', { className: STATBOX }, h('b', { className: STATVALUE }, String(artifacts.length)), h('span', { className: LABEL }, '交付物')),
+            h('div', { className: STATBOX }, h('b', { className: STATVALUE }, `${done}/${tasks.length}`), h('span', { className: LABEL }, 'Cards done')),
+            h('div', { className: STATBOX }, h('b', { className: blocked > 0 ? `${STATVALUE} text-text-error-primary` : STATVALUE }, String(blocked)), h('span', { className: LABEL }, 'Blocked')),
+            h('div', { className: STATBOX }, h('b', { className: bugs > 0 ? `${STATVALUE} text-text-error-primary` : STATVALUE }, String(bugs)), h('span', { className: LABEL }, 'Open bugs')),
+            h('div', { className: STATBOX }, h('b', { className: STATVALUE }, `${check.done}/${check.total}`), h('span', { className: LABEL }, 'Acceptance checklist')),
+            h('div', { className: STATBOX }, h('b', { className: STATVALUE }, `${caseAgg.pass}/${caseAgg.total}`), h('span', { className: LABEL }, 'Cases passed')),
+            h('div', { className: STATBOX }, h('b', { className: STATVALUE }, String(artifacts.length)), h('span', { className: LABEL }, 'Deliverables')),
             h('div', { className: STATBOX }, h('b', { className: STATVALUE }, String(mrs.length)), h('span', { className: LABEL }, 'MR')),
           ),
-          h('div', { className: SECTION }, `这张需求下的 ${tasks.length} 张卡`),
+          h('div', { className: SECTION }, `${tasks.length} cards under this requirement`),
           tasks.length === 0
-            ? h(EmptyState, { title: '还没有挂上来的卡。建卡时选择这条需求，编号会自动分配。' })
+            ? h(EmptyState, { title: 'No cards attached yet. Choose this requirement when creating a card; the number is assigned automatically.' })
             : h('div', { className: 'flex min-w-0 flex-col' }, tasks.map(task => h('div', {
                 key: task.id,
                 className: `${LISTROW} cursor-pointer hover:bg-background-primary-hover`,
@@ -1660,16 +1660,16 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
                   h('div', { className: HINT }, `${statusLabel(task.status)}${(() => {
                     const name = task.expert === '' ? '' : ((state.config.experts ?? []).find(entry => entry.id === task.expert)?.name ?? task.expert)
                     return name === '' ? '' : ` · ${name}`
-                  })()}${task.dueAt > 0 ? ` · 截止 ${fmtDate(task.dueAt)}` : ''}`),
+                  })()}${task.dueAt > 0 ? ` · due ${fmtDate(task.dueAt)}` : ''}`),
                 ),
                 h('div', { className: ACTIONS },
-                  task.blocked !== undefined && task.blocked !== null ? h(Chip, { color: 'rose' }, '阻塞') : null,
+                  task.blocked !== undefined && task.blocked !== null ? h(Chip, { color: 'rose' }, 'Blocked') : null,
                   task.type === 'bug' ? h(Chip, { color: 'rose', 'data-sev': task.severity ?? 'p2' }, 'BUG') : null,
                 ),
               ))),
           mrs.length > 0 ? h('div', null,
-            h('div', { className: SECTION }, '关联 MR'),
-            mrs.map(task => h('div', { key: task.id, className: HINT }, `${task.code || task.id} · !${task.gitlabMR.iid} ${task.gitlabMR.title ?? ''}（${task.gitlabMR.state || 'open'}）`)),
+            h('div', { className: SECTION }, 'Linked MRs'),
+            mrs.map(task => h('div', { key: task.id, className: HINT }, `${task.code || task.id} · !${task.gitlabMR.iid} ${task.gitlabMR.title ?? ''} (${task.gitlabMR.state || 'open'})`)),
           ) : null,
           ),
         )
@@ -1682,38 +1682,38 @@ return h('div', { className: PAGE, 'data-requirements-page': '' },
            以前它和「列表」「明细」一起塞进 grid-cols-[20rem_1fr]（两列三个子元素），
            结果明细被挤到第一列的 20rem 里，正文预览只有 252px 宽。 */
         h('div', { className: 'flex flex-wrap items-center gap-2 pb-2' },
-          h('span', { className: HINT }, '新需求从这里开始：'),
+          h('span', { className: HINT }, 'Start a new requirement here:'),
           h(Button, {
             variant: 'primary', size: 'sm',
             onClick: () => openNew(),
-          }, '新建需求'),
+          }, 'New Requirement'),
         ),
         h('div', { className: 'grid grid-cols-1 items-start gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]' },
           h('div', { className: C6, 'data-requirement-list': '' },
             /* 左栏只有 20rem：三件挤一行会折成三行，所以分两行——
                第一行「计数 + 来源筛选」，第二行搜索独占宽度。内联的 190×28 去掉了。 */
             h('div', { className: 'flex items-center justify-between gap-2 text-caption-1-regular text-text-tertiary' },
-              h('span', { className: 'shrink-0 tabular-nums' }, `需求 ${visibleRequirements.length}${visibleRequirements.length === requirements.length ? '' : ` / ${requirements.length}`}`),
+              h('span', { className: 'shrink-0 tabular-nums' }, `Requirements ${visibleRequirements.length}${visibleRequirements.length === requirements.length ? '' : ` / ${requirements.length}`}`),
               h(Button, {
                 variant: 'ghost', size: 'sm',
-                title: '按来源筛选：全部 / 业务提单 / 内部',
+                title: 'Filter by source: All / Business request / Internal',
                 onClick: () => {
                   const next = reqSource === 'all' ? 'business' : reqSource === 'business' ? 'internal' : 'all'
                   setReqSource(next)
                   try { window.localStorage.setItem('dsh-studio:reqsrc', next) } catch { /* 隐私模式写不了 localStorage，不影响本次筛选 */ }
                 },
-              }, reqSource === 'all' ? '来源：全部' : reqSource === 'business' ? '来源：业务提单' : '来源：内部'),
+              }, reqSource === 'all' ? 'Source: All' : reqSource === 'business' ? 'Source: Business request' : 'Source: Internal'),
             ),
             h(TextField, {
-              placeholder: '搜编号 / 标题 / 负责人',
+              placeholder: 'Search ID / title / owner',
               value: reqQuery,
               onChange: event => setReqQuery(event.target.value),
             }),
             visibleRequirements.length === 0
               ? h(EmptyState, {
                 title: requirements.length === 0
-                  ? '还没有需求。先建一条——后面所有的卡、用例、缺陷、MR 都会挂在它下面。'
-                  : '没有符合筛选的需求：清掉搜索词，或把来源切回「全部」。',
+                  ? 'No requirements yet. Create one first - all later cards, test cases, bugs and MRs hang under it.'
+                  : 'No requirements match the filter: clear the search term, or switch the source back to "All".',
               })
               : visibleRequirements.map(req => {
                   const tasks = tasksOf(req.id)
@@ -1731,20 +1731,20 @@ return h('div', { className: PAGE, 'data-requirements-page': '' },
                   },
                     h('div', { className: C1 }, req.title),
                     h('div', { className: C4 },
-                      h(Chip, { color: 'gray', className: 'font-mono' }, req.code || '未编号'),
-                      req.source === 'business' ? h(Chip, { color: 'blue', 'data-src': 'business', title: [req.requester?.name, req.requester?.dept].filter(Boolean).join(' · ') || '业务提单' }, '业务提单') : null,
+                      h(Chip, { color: 'gray', className: 'font-mono' }, req.code || 'Unnumbered'),
+                      req.source === 'business' ? h(Chip, { color: 'blue', 'data-src': 'business', title: [req.requester?.name, req.requester?.dept].filter(Boolean).join(' · ') || 'Business request' }, 'Business request') : null,
                       h(Chip, { color: 'soft', 'data-req': req.status }, REQ_STATUS_LABEL[req.status] ?? req.status),
                       /* 状态说「已交付」、门禁却说「还差 N 项」时，把矛盾直接写出来 ——
                          以前两个信号并排、谁也不解释谁，进度条还画成 100%。 */
                       req.status === 'delivered' && gate !== null && gate.ready !== true
-                        ? h(Chip, { color: 'rose', 'data-req-gate-conflict': '' }, '已交付但门禁未过')
+                        ? h(Chip, { color: 'rose', 'data-req-gate-conflict': '' }, 'Delivered but gate not passed')
                         : null,
-                      h('span', { className: HINT }, `${reqDone}/${tasks.length} 卡`),
+                      h('span', { className: HINT }, `${reqDone}/${tasks.length} cards`),
                       gate === null ? null : h('span', { className: HINT, style: { color: gate.ready ? 'var(--color-notification-success-foreground)' : 'var(--color-chart-8-active)' } },
-                        gate.ready ? '准出通过' : `还差 ${gate.blockers.length} 项`),
+                        gate.ready ? 'Exit gate passed' : `${gate.blockers.length} remaining`),
                       req.progress?.coverage !== undefined && req.progress.coverage.total > 0
-                        ? h('span', { className: HINT, 'data-coverage': `${req.progress.coverage.executable}/${req.progress.coverage.total}`, title: '可执行用例数 / 总用例数；低于 60% 会拦住签字' },
-                          `可执行 ${req.progress.coverage.executable}/${req.progress.coverage.total}`)
+                        ? h('span', { className: HINT, 'data-coverage': `${req.progress.coverage.executable}/${req.progress.coverage.total}`, title: 'Executable test cases / total test cases; below 60% blocks sign-off' },
+                          `Executable ${req.progress.coverage.executable}/${req.progress.coverage.total}`)
                         : null,
                     ),
                     h(ProgressTrack, { percentage: gate !== null && gate.ready !== true ? Math.min(pct, 99) : pct, size: 'sm', className: 'mt-1' }),

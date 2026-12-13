@@ -22,7 +22,7 @@ export function taskRework(task) {
   }
   // 返工只认「列往回退」——和效能页那个「一次通过率」KPI 用同一条定义（index.js 的 taskTimeline.backward），
   // 两处数字必须能对上。AI 失败与缺陷重开单独给出来，但不进返工率。
-  if (backwards > 0) reasons.push(`被打回 ${backwards} 次`)
+  if (backwards > 0) reasons.push(`sent back ${backwards} time(s)`)
   return {
     rework: backwards > 0,
     backwards,
@@ -122,7 +122,7 @@ export function buildQuality(state, runs, options = {}) {
     },
     cost: {
       wired: false,
-      note: '成本按真实 token 用量算：读 studio-* 会话日志，按卡 / 按专家汇总；价目表没配时只给 token，花费显示未知。',
+      note: 'Cost is computed from real token usage: reads studio-* session logs and aggregates per card / per expert; without a price list only tokens are shown and the cost is shown as unknown.',
     },
     /* 让面板说清「这些数字算的是哪些卡」：选了项目却没生效，一眼能看出来。 */
     scope: { project, cards: tasks.length },
@@ -138,7 +138,7 @@ export function isSelfReview(author, reviewer) {
 }
 
 /** 评审结论文案：评论标题、面板提示统一取这一份，别一处写「通过」一处写「已通过」。 */
-export const CODING_REVIEW_VERDICT = { approved: '通过', changes_requested: '要求修改', pending: '待定' }
+export const CODING_REVIEW_VERDICT = { approved: 'Approved', changes_requested: 'Changes requested', pending: 'Pending' }
 
 /** 评审结论怎么定：显式给了合法状态就按它，否则一律 pending。
  *
@@ -169,8 +169,8 @@ export function reviewGate(config, task, nextStatus) {
     ready: false,
     blockers: [
       status === 'changes_requested'
-        ? '代码评审要求修改：改完再推进到待测试'
-        : '代码评审还没通过：进「待测试」之前要评审人用 studio_task_coding action=review 给结论（或用 override 说明原因）',
+        ? 'Code review requested changes: fix them before moving to In Test'
+        : 'Code review has not passed: before moving to "In Test" the reviewer must give a verdict with studio_task_coding action=review (or give a reason via override)',
     ],
   }
 }

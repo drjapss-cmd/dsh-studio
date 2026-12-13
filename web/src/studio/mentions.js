@@ -35,7 +35,7 @@ const roleOf = item => {
   // 角色位候选是 `r:<role id>`：id 来自 config.roles（默认四岗 + 运营，可自定义），
   // 不能再按四个字面量白名单认——否则运营/自定义岗位的候选头像会退成「团」的灰色。
   if (key.startsWith('r:')) return key.slice(2)
-  if (item.group === '专家团') return 'team'
+  if (item.group === 'Team' || item.group === '专家团') return 'team'
   const icon = String(item.icon ?? '')
   if (icon === 'expertProduct') return 'product'
   if (icon === 'expertArchitect') return 'architect'
@@ -53,7 +53,7 @@ export function createMentionPicker({ h, React, TextField, SearchField }) {
     const [tab, setTab] = React.useState('expert')
     /* 页签决定看哪一类：专家页签含「角色位」（按角色派单的兜底），专家团页签只看团。 */
     /* 只要专家（和团）。「角色位」是给 AI 按角色派单的兜底，人挑的时候用不上，反而把名单撑长。 */
-    const inTab = item => (item.group === '专家团' ? tab === 'team' : item.group === '专家' && tab === 'expert')
+    const inTab = item => (item.group === 'Team' || item.group === '专家团' ? tab === 'team' : (item.group === 'Expert' || item.group === '专家') && tab === 'expert')
     const hits = filterRoster(roster, query).filter(inTab)
     const move = delta => {
       if (hits.length === 0) return
@@ -75,7 +75,7 @@ export function createMentionPicker({ h, React, TextField, SearchField }) {
         h(SegmentedControl, {
           value: tab,
           onChange: next => { setTab(next); onActive(0) },
-          options: [{ value: 'expert', label: '专家' }, { value: 'team', label: '专家团' }],
+          options: [{ value: 'expert', label: 'Expert' }, { value: 'team', label: 'Team' }],
           'data-mention-tab': 'expert',
         }),
       ),
@@ -84,7 +84,7 @@ export function createMentionPicker({ h, React, TextField, SearchField }) {
         uiIcon(h, 'search') ?? null,
         h(SearchField ?? TextField, {
           autoFocus: true, value: query,
-          placeholder: '搜名字、领域或关键词',
+          placeholder: 'Search by name, domain or keyword',
           onChange: event => onQuery(event.target.value),
           onFocus: () => onQuery(query),
           'data-mention-search': '',
@@ -93,7 +93,7 @@ export function createMentionPicker({ h, React, TextField, SearchField }) {
       ),
       h('div', { className: 'max-h-[260px] overflow-y-auto py-1', 'data-mention-list': '' },
         hits.length === 0
-          ? h('div', { className: EMPTY, 'data-mention-empty': '' }, tab === 'team' ? '没有匹配的专家团' : '没有匹配的专家')
+          ? h('div', { className: EMPTY, 'data-mention-empty': '' }, tab === 'team' ? 'No matching teams' : 'No matching experts')
           : hits.map((item, index) => {
             const first = index === 0 || hits[index - 1].group !== item.group
             return [

@@ -20,7 +20,7 @@ import { dirname, join } from 'node:path'
 import { worktreeRoot } from './domain.js'
 
 /** 没有项目仓库可用时，派单会话的兜底工作区名（别再叫「需求&任务工作空间」——那是看板标题）。 */
-export const STUDIO_WORKSPACE_TITLE = 'Studio 工作区'
+export const STUDIO_WORKSPACE_TITLE = 'Studio workspace'
 
 /**
  * worktree 建在哪：显式配了 worktreeRoot 就听配置；否则建在仓库内 `.agents/worktrees`；

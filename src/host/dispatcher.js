@@ -44,23 +44,23 @@ export function configureDispatcher(services) {
 
 /** What each role is expected to do with the card it is handed. */
 export const ROLE_BRIEF = {
-  product: '澄清需求：补齐目标、范围、验收标准，写进 requirement 字段；能开工就把卡推进到「待方案」。',
-  architect: '产出技术方案：改哪些模块、数据流、接口、风险与替代方案；结论写进评论并附关键文件路径；定稿后推进到「待开发」。',
-  dev: '按方案实现代码：先读相关源码，改动小步可验证；需要时开分支提 MR 并把链接写进 gitlabMR；自测通过后推进到「待测试」。',
-  qa: '按需求与方案设计用例并验证：正常路径、边界、异常；记录实际执行的命令与结果；通过推进到「待验收」，不通过退回「待开发」并写明原因。',
-  ops: '把交付变成用得起来的东西：操作手册、知识库条目、变更与回滚预案；与产品一起收口需求，结论写进交付物（kind=doc）。',
+  product: 'Clarify the requirement: fill in goals, scope, and acceptance criteria and write them into the requirement fields; once work can start, advance the card to "Design".',
+  architect: 'Produce the technical design: which modules change, data flow, interfaces, risks, and alternatives; write the conclusion into a comment with the key file paths; once finalized, advance to "Ready for Dev".',
+  dev: 'Implement the code per the design: read the relevant source first and make small, verifiable changes; when needed open a branch and an MR and put the link in gitlabMR; after self-tests pass, advance to "In Test".',
+  qa: 'Design test cases from the requirement and design, then verify: normal path, boundaries, failures; record the commands actually run and their results; on pass advance to "Awaiting Acceptance", on failure send back to "Ready for Dev" and state the reason.',
+  ops: 'Turn the deliverable into something usable: runbooks, knowledge-base entries, and change and rollback plans; close out the requirement together with the product manager and put the conclusion in a deliverable (kind=doc).',
 }
 
 /** 「跑完但卡片没换列」时追加的派单指令（tick 的催派分支用）。
  *  为什么写得这么硬：agent 正常结束、只回一句结论就把卡留在原列，
  *  是 2026-11-25 用户看到「卡停着不动」的直接原因。 */
 export function nudgeInstruction(column, plan = {}) {
-  const label = String(column?.label ?? '当前列')
+  const label = String(column?.label ?? 'Current column')
   const attempt = Math.max(1, Math.trunc(Number(plan.attempts ?? 0)) + 1)
   return [
-    `这张卡上一轮已经结束，但仍停在「${label}」列没有推进（第 ${attempt} 次接手）。`,
-    '请接着把这一列该做的活做完，结束时必须调用 studio_task_update 把卡片推进到下一列；',
-    '如果确实推进不了（缺信息 / 要人拍板 / 被门禁挡住），调用 studio_task_block 写明原因——不要只解释一下就结束。',
+    `The previous round of this card has ended, but it is still in the "${label}" column without moving forward (takeover #${attempt}).`,
+    'Please finish the work that belongs to this column; when you finish, you must call studio_task_update to advance the card to the next column;',
+    'if you truly cannot advance it (missing information / needs a human decision / blocked by a gate), call studio_task_block and state the reason; do not just explain and stop.',
   ].join('')
 }
 
@@ -100,7 +100,7 @@ export function resolveOwner(config, owner, domain) {
     const leadId = team.members.includes(team.lead) ? team.lead : team.members[0]
     const expert = (config.experts ?? []).find(entry => entry.id === leadId)
     if (expert === undefined) return undefined
-    return { kind: 'team', team, expert, label: `专家团 · ${team.name}` }
+    return { kind: 'team', team, expert, label: `Team · ${team.name}` }
   }
   const expert = (config.experts ?? []).find(entry => entry.id === owner.id)
   if (expert === undefined) return undefined
@@ -115,11 +115,11 @@ export function resolveOwner(config, owner, domain) {
 export function resolveMentionTarget(config, rawTarget, kind = '') {
   const raw = String(rawTarget ?? '').trim().replace(/^[@＠]/u, '').trim()
   const wantKind = String(kind ?? '').trim().toLowerCase()
-  if (raw === '') return { error: '没说派给谁：target 传专家名 / 专家 id / 专家团名 / 专家团 id' }
+  if (raw === '') return { error: 'Nobody was named to dispatch to: pass target as an expert name / expert id / team name / team id' }
   if (wantKind === 'role') {
     const roles = Array.isArray(config?.roles) && config.roles.length > 0 ? config.roles : ROLE_IDS
-    if (!roles.includes(raw)) return { error: `角色「${raw}」不在 config.roles 里（可选：${roles.join(' / ')}）` }
-    return { mention: { kind: 'role', id: raw }, label: `角色位 ${raw}` }
+    if (!roles.includes(raw)) return { error: `Role "${raw}" is not in config.roles (available: ${roles.join(' / ')})` }
+    return { mention: { kind: 'role', id: raw }, label: `Role slot ${raw}` }
   }
   const candidates = [
     ...(config?.experts ?? []).filter(entry => entry.enabled !== false).map(entry => ({ kind: 'expert', id: entry.id, name: entry.name })),
@@ -128,10 +128,10 @@ export function resolveMentionTarget(config, rawTarget, kind = '') {
   const pool = wantKind === '' ? candidates : candidates.filter(entry => entry.kind === wantKind)
   const hit = pool.find(entry => entry.id === raw || entry.name === raw)
   if (hit === undefined) {
-    const names = pool.slice(0, 12).map(entry => `${entry.name}（${entry.kind === 'team' ? '团' : '专家'} ${entry.id}）`).join(' / ')
-    return { error: `没有名字或 id 为「${raw}」的${wantKind === 'team' ? '专家团' : wantKind === 'expert' ? '专家' : '专家/专家团'}${names === '' ? '' : `；现有：${names}`}` }
+    const names = pool.slice(0, 12).map(entry => `${entry.name} (${entry.kind === 'team' ? 'team' : 'expert'} ${entry.id})`).join(' / ')
+    return { error: `No ${wantKind === 'team' ? 'team' : wantKind === 'expert' ? 'expert' : 'expert/team'} has the name or id "${raw}"${names === '' ? '' : `; available: ${names}`}` }
   }
-  return { mention: { kind: hit.kind, id: hit.id }, label: hit.kind === 'team' ? `专家团 · ${hit.name}` : hit.name }
+  return { mention: { kind: hit.kind, id: hit.id }, label: hit.kind === 'team' ? `Team · ${hit.name}` : hit.name }
 }
 
 /**
@@ -141,26 +141,26 @@ export function resolveMentionTarget(config, rawTarget, kind = '') {
  */
 export function resolveChatSpeaker(config, target, member) {
   const wanted = String(member ?? '').trim()
-  if (target === undefined || target === null) return { error: '没说找谁：传 expert（专家 id 或专家团 id）' }
+  if (target === undefined || target === null) return { error: 'Nobody was named to contact: pass expert (an expert id or team id)' }
   if (target.error !== undefined) return { error: target.error }
   const experts = config?.experts ?? []
   const team = target.team
   if (team === undefined) {
-    if (wanted !== '') return { error: `「${target.expert?.name ?? ''}」是专家不是专家团：member 只用于专家团` }
+    if (wanted !== '') return { error: `"${target.expert?.name ?? ''}" is an expert, not a team: member is only for teams` }
     return { expert: target.expert, team: undefined }
   }
   const members = Array.isArray(team.members) ? team.members : []
   if (wanted === '') {
     const leadId = members.includes(team.lead) ? team.lead : (members[0] ?? '')
     const lead = experts.find(entry => entry.id === leadId)
-    return lead === undefined ? { error: `专家团「${team.name}」里没有可用成员` } : { expert: lead, team }
+    return lead === undefined ? { error: `Team "${team.name}" has no usable members` } : { expert: lead, team }
   }
   if (!members.includes(wanted)) {
     const names = members.map(id => experts.find(entry => entry.id === id)?.name ?? id).join(' / ')
-    return { error: `「${wanted}」不在专家团「${team.name}」的成员里（成员：${names || '无'}）` }
+    return { error: `"${wanted}" is not among the members of team "${team.name}" (members: ${names || 'none'})` }
   }
   const picked = experts.find(entry => entry.id === wanted)
-  return picked === undefined ? { error: `专家「${wanted}」不在名册里（团里挂着但已被删）` } : { expert: picked, team }
+  return picked === undefined ? { error: `Expert "${wanted}" is not in the roster (listed in the team but already deleted)` } : { expert: picked, team }
 }
 
 /**
@@ -173,22 +173,22 @@ export function resolveChatSpeaker(config, target, member) {
  */
 export function resolveDispatchTarget(config, rawId) {
   const id = String(rawId ?? '').trim()
-  if (id === '') return { error: '没说派给谁：传 expert（专家 id 或专家团 id）' }
+  if (id === '') return { error: 'Nobody was named to dispatch to: pass expert (an expert id or team id)' }
   const expert = (config?.experts ?? []).find(entry => entry.id === id)
   if (expert !== undefined) {
-    if (expert.enabled === false) return { error: `专家「${expert.name}」已停用：先到「设置 → 专家」启用，或换一位` }
+    if (expert.enabled === false) return { error: `Expert "${expert.name}" is disabled: enable it under "Settings → Experts" first, or pick someone else` }
     return { owner: { kind: 'expert', id: expert.id }, expert, team: undefined }
   }
   const team = (config?.teams ?? []).find(entry => entry.id === id)
   if (team !== undefined) {
-    if (team.enabled === false) return { error: `专家团「${team.name}」已停用：先到「设置 → 专家团」启用` }
+    if (team.enabled === false) return { error: `Team "${team.name}" is disabled: enable it under "Settings → Teams" first` }
     const members = Array.isArray(team.members) ? team.members : []
-    if (members.length === 0) return { error: `专家团「${team.name}」没有成员：先到「设置 → 专家团」给它加人（团长 = 第一个成员）` }
+    if (members.length === 0) return { error: `Team "${team.name}" has no members: add some under "Settings → Teams" first (team lead = first member)` }
     return { owner: { kind: 'team', id: team.id }, expert: undefined, team }
   }
   const hint = (config?.experts ?? []).filter(entry => entry.enabled !== false).slice(0, 8).map(entry => entry.id).join(' / ')
   return {
-    error: `没有 id 为「${id}」的专家或专家团${hint === '' ? '' : `（现有专家：${hint}）`}：核对「设置 → 专家 / 专家团」里的 id，不是名字`,
+    error: `No expert or team has the id "${id}"${hint === '' ? '' : ` (existing experts: ${hint})`}: check the id (not the name) under "Settings → Experts / Teams"`,
   }
 }
 
@@ -346,7 +346,7 @@ export function parseMentions(body, config) {
     const key = `${candidate.kind}:${candidate.id}`
     if (seen.has(key)) continue
     seen.add(key)
-    hits.push({ ...candidate, label: candidate.kind === 'team' ? `专家团 · ${candidate.name}` : candidate.name })
+    hits.push({ ...candidate, label: candidate.kind === 'team' ? `Team · ${candidate.name}` : candidate.name })
   }
   /* 名字写不全时给一次机会：真机上专家叫「支付产品经理」，人写「@产品经理」就静默没派。
      规则：只剩一个候选人的名字**包含**这个 @token 才算命中；命中多个视为歧义，宁可不派也不派错。 */
@@ -363,7 +363,7 @@ export function parseMentions(body, config) {
     used.push([at, end])
     if (seen.has(key)) continue
     seen.add(key)
-    hits.push({ ...matched[0], label: matched[0].kind === 'team' ? `专家团 · ${matched[0].name}` : matched[0].name })
+    hits.push({ ...matched[0], label: matched[0].kind === 'team' ? `Team · ${matched[0].name}` : matched[0].name })
   }
   return hits
 }
@@ -462,9 +462,9 @@ export function runSummary(options = {}) {
       current.ms += run.ms
       map.set(key, current)
     }
-    bump(byExpert, run.expertId || run.expert || run.expertName || '未记录')
-    bump(byModel, run.model || '跟随默认')
-    bump(byPrompt, run.promptVersion || '未记录')
+    bump(byExpert, run.expertId || run.expert || run.expertName || 'not recorded')
+    bump(byModel, run.model || 'default')
+    bump(byPrompt, run.promptVersion || 'not recorded')
     const day = new Date(run.at).toISOString().slice(0, 10)
     const currentDay = byDay.get(day) ?? { day, runs: 0 }
     currentDay.runs += 1
@@ -483,7 +483,7 @@ export function runSummary(options = {}) {
     byModel: sort(byModel),
     byPromptVersion: sort(byPrompt),
     days: [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1)).slice(-14),
-    note: 'token 用量读自 studio-* 会话日志（每次模型调用都记一次）；钱要显示得先在「成本与预算」里配价目表，没配的模型会单独列出来。',
+    note: 'Token usage is read from the studio-* session logs (one entry per model call); to show money you must first set a price list under "Costs and Budget"; models without a price are listed separately.',
   }
 }
 
@@ -502,7 +502,7 @@ export function agentRetryPlan(config, failures) {
 }
 
 /** 记一次 AI 失败：计数、退避时间、历史、通知；超过上限就挂阻塞。 */
-export async function noteAgentFailure(store, taskId, error, by = '系统', opts = {}) {
+export async function noteAgentFailure(store, taskId, error, by = 'System', opts = {}) {
   const state = store.snapshot()
   const task = state.tasks.find(entry => entry.id === taskId)
   if (task === undefined) return undefined
@@ -510,7 +510,7 @@ export async function noteAgentFailure(store, taskId, error, by = '系统', opts
   const permanent = permanentAgentError(error?.message ?? error)
   const plan = agentRetryPlan(state.config, next); if (permanent !== '') plan.exhausted = true
   const now = Date.now()
-  const message = String(error?.message ?? error ?? '未知错误').slice(0, 200)
+  const message = String(error?.message ?? error ?? 'unknown error').slice(0, 200)
   await store.mutate(draft => {
     const found = draft.tasks.find(entry => entry.id === taskId)
     if (found === undefined) return
@@ -521,16 +521,16 @@ export async function noteAgentFailure(store, taskId, error, by = '系统', opts
       by,
       status: found.status,
       note: plan.exhausted
-        ? `AI 第 ${next} 次失败${permanent === '' ? '' : `（永久性错误：${permanent}，不再自动重试）`}，已挂阻塞等人处理：${message}`
-        : `AI 第 ${next} 次失败，${Math.max(1, Math.round(plan.delayMs / 1000))} 秒后自动重试：${message}`,
+        ? `AI failure #${next}${permanent === '' ? '' : ` (permanent error: ${permanent}; no more automatic retries)`}; blocked and waiting for a human: ${message}`
+        : `AI failure #${next}; retrying automatically in ${Math.max(1, Math.round(plan.delayMs / 1000))} s: ${message}`,
     }]
-    if (plan.exhausted) found.blocked = { reason: `AI 连续 ${next} 次失败：${message}`, at: now, by }
+    if (plan.exhausted) found.blocked = { reason: `AI failed ${next} times in a row: ${message}`, at: now, by }
     found.updatedAt = now
   })
   if (opts.notify !== false) {
     const text = plan.exhausted
-      ? `【AI 失败·已升级】${task.title}\n第 ${next} 次失败：${message}\n已挂起等人处理，修好后点「重新派单」`
-      : `【AI 失败·将重试】${task.title}\n第 ${next} 次失败：${message}\n${Math.max(1, Math.round(plan.delayMs / 1000))} 秒后自动重试（上限 ${plan.max} 次）`
+      ? `[AI failure · escalated] ${task.title}\nFailure #${next}: ${message}\nSuspended and waiting for a human; after fixing, click "Re-dispatch"`
+      : `[AI failure · will retry] ${task.title}\nFailure #${next}: ${message}\nAutomatic retry in ${Math.max(1, Math.round(plan.delayMs / 1000))} s (limit ${plan.max})`
     host.feishuBroadcast(store.snapshot().config, text).catch(cause => {
       host.INTEGRATION.lastPushError = String(cause?.message ?? cause).slice(0, 300)
     })
@@ -540,7 +540,7 @@ export async function noteAgentFailure(store, taskId, error, by = '系统', opts
 }
 
 /** 重新派单：清掉失败计数、退避时间和系统挂的阻塞。 */
-export async function clearAgentFailure(store, taskId, by = '人') {
+export async function clearAgentFailure(store, taskId, by = 'User') {
   const now = Date.now()
   let changed = false
   await store.mutate(draft => {
@@ -549,8 +549,8 @@ export async function clearAgentFailure(store, taskId, by = '人') {
     const wasBlocked = found.blocked !== null && found.blocked !== undefined
     found.agentFailures = 0
     found.retryAt = 0
-    if (wasBlocked && String(found.blocked?.by ?? '') === '系统') found.blocked = null
-    found.history = [...(found.history ?? []), { at: now, by, status: found.status, note: '手动清掉 AI 失败计数，重新派单' }]
+    if (wasBlocked && ['System', '系统'].includes(String(found.blocked?.by ?? ''))) found.blocked = null
+    found.history = [...(found.history ?? []), { at: now, by, status: found.status, note: 'Manually cleared the AI failure count; re-dispatching' }]
     found.updatedAt = now
     changed = true
   })
@@ -681,10 +681,10 @@ export class Dispatcher {
             at: Date.now(),
             by: 'dispatcher',
             status: target.status,
-            note: `abandoned：上次进程结束时这张卡还在跑（第 ${retry.attempts} 次尝试）`,
+            note: `abandoned: this card was still running when the previous process ended (attempt #${retry.attempts})`,
           }]
         }).catch(() => {})
-        this.note(`清掉上次进程留下的派单印记，允许重新派单 ${task.id}（第 ${retry.attempts} 次尝试）`)
+        this.note(`Cleared the dispatch mark left by the previous process; allowing re-dispatch of ${task.id} (attempt #${retry.attempts})`)
         continue
       }
       /* 上一轮正常结束、没换列：重启后接着派一次。
@@ -693,8 +693,8 @@ export class Dispatcher {
         /* 不清 at：它同时是「上一轮什么时候结束」和催派冷却的起点。
            reconcile 把它改成现在，等于重启后又白等一个冷却周期。 */
         await markDispatch(this.store, task.id, { ...dispatch, resume: true }).catch(() => {})
-        await this.appendHistory(task.id, '重启：上一轮结束后卡片没有推进，重新派一次（人不用从头再点）')
-        this.note(`重启续跑 ${task.id}：上一轮结束但没有推进`)
+        await this.appendHistory(task.id, 'Restart: the card did not advance after the previous round ended; dispatching once more (no need for a human to click again from scratch)')
+        this.note(`Restart resume ${task.id}: the previous round ended without advancing`)
       }
     }
   }
@@ -723,7 +723,7 @@ export class Dispatcher {
       const idleAgent = this.ctx.agents?.get?.(sessionId)
       if (idleAgent !== undefined && idleAgent !== null) void compactTight(dispatcherDeps(this), idleAgent, info).catch(() => {})
       void this.captureMeasurement(sessionId, info).catch(() => {})
-      this.note(`${sessionId} went idle${advanced ? '（已换列）' : '（没有换列）'}`)
+      this.note(`${sessionId} went idle${advanced ? ' (moved to another column)' : ' (did not move columns)'}`)
       return
     }
   }
@@ -759,7 +759,7 @@ export class Dispatcher {
   }
 
   /** Stop whatever an expert is doing on this card (still keeps its output). */
-  abortTask(taskId, expertId, by = '人') {
+  abortTask(taskId, expertId, by = 'User') {
     let stopped = 0
     for (const [slot, info] of [...this.running]) {
       if (info.taskId !== taskId) continue
@@ -768,7 +768,7 @@ export class Dispatcher {
       markDispatch(this.store, info.taskId, { ...info, state: 'stopped', at: Date.now(), by: String(by).slice(0, 20) }).catch(() => {})
       /* 停止也要留痕：以前只写 state，没人知道是谁什么时候停的，界面上只能说「被停止过」。
          现在记 by，卡上能直接写「11-11 13:46 由 人/agent 停止」。 */
-      this.appendHistory(info.taskId, `停止：${info.expert} 的会话被中止（${String(by).slice(0, 20)}）`).catch(() => {})
+      this.appendHistory(info.taskId, `Stopped: the session of ${info.expert} was aborted (${String(by).slice(0, 20)})`).catch(() => {})
       try { this.ctx.agents.get(info.sessionId)?.abort?.() } catch { /* best effort */ }
       this.note(`${info.sessionId} aborted`)
       stopped += 1
@@ -780,7 +780,7 @@ export class Dispatcher {
    * 停掉一个无卡会话（`/agents/stop {sessionId}` 的分支）。
    * 它会 abort 驱动器并清掉运行态；会话本身留在 DSH 侧栏（transcript 不删）。
    */
-  abortSession(sessionId, by = '人') {
+  abortSession(sessionId, by = 'User') {
     const id = String(sessionId ?? '').trim()
     if (id === '') return false
     const info = this.chats.get(id)
@@ -814,14 +814,14 @@ export class Dispatcher {
         const found = draft.tasks.find(item => item.id === task.id)
         if (found === undefined) return
         found.escalatedAt = now
-        found.history = [...(found.history ?? []), { at: now, status: found.status, by: '系统', note: `SLA 超时 ${overdueHours} 小时，已升级提醒` }]
+        found.history = [...(found.history ?? []), { at: now, status: found.status, by: 'System', note: `SLA exceeded by ${overdueHours} hour(s); escalation reminder sent` }]
       })
       await host.feishuBroadcast(
         this.store.snapshot().config,
-        `【SLA 超时】${task.code || task.id} ${task.title}\n严重度 ${String(sla.severity).toUpperCase()}，超时约 ${overdueHours} 小时`,
+        `[SLA exceeded] ${task.code || task.id} ${task.title}\nSeverity ${String(sla.severity).toUpperCase()}, overdue by about ${overdueHours} hour(s)`,
         'sla',
       ).catch(() => undefined)
-      this.note(`SLA 超时升级 ${task.code || task.id}`)
+      this.note(`SLA exceeded; escalated ${task.code || task.id}`)
     }
   }
 
@@ -868,8 +868,8 @@ export class Dispatcher {
     const alive = new Set(state.tasks.map(task => task.id))
     for (const [slot, info] of [...this.running.entries()]) {
       if (!alive.has(info.taskId)) {
-        this.note(`drop ghost slot ${slot} (${info.taskId} 已删除)`)
-        this.abortTask(info.taskId, info.expert, '系统')
+        this.note(`drop ghost slot ${slot} (${info.taskId} deleted)`)
+        this.abortTask(info.taskId, info.expert, 'System')
       }
     }
     // 并发只有在「每张卡一个 worktree」时才安全：隔离是 none 时多张卡会在同一目录互相覆盖。
@@ -934,8 +934,8 @@ export class Dispatcher {
             resume: true,
             at: Date.now(),
           })
-          await this.appendHistory(task.id, `派单印记已收回：会话 ${String(dispatch.sessionId ?? '')} 约 ${minutes} 分钟前就没有在跑了，下一轮会重新派单`)
-          this.note(`reclaim stale dispatch ${task.id}（${minutes} 分钟）`)
+          await this.appendHistory(task.id, `Dispatch mark reclaimed: session ${String(dispatch.sessionId ?? '')} stopped running about ${minutes} minute(s) ago; it will be dispatched again next round`)
+          this.note(`reclaim stale dispatch ${task.id} (${minutes} min)`)
           continue
         }
         if (phase === 'done') {
@@ -965,7 +965,7 @@ export class Dispatcher {
   /** 派一次并把成败记进卡：tick 的首轮与「催派」共用这一段。 */
   async dispatchCard(task, column, key, extra = {}) {
     if (extra.nudge === true) {
-      await this.appendHistory(task.id, `AI 上一轮结束了但卡片没换列，冷却时间到，再派一次（第 ${Number(task.dispatch?.attempts ?? 0) + 1} 次）`)
+      await this.appendHistory(task.id, `The AI's previous round ended but the card did not change columns; the cooldown is over, dispatching again (attempt #${Number(task.dispatch?.attempts ?? 0) + 1})`)
     }
     await this.launch(task, column, key, extra).then(async () => {
       // 派单成功：把失败计数清掉，避免历史失败影响下一次判断。
@@ -989,22 +989,22 @@ export class Dispatcher {
   /** 催派次数用完：把卡挂成阻塞，等人补一句更具体的指令再「马上处理」。
    *  不挂阻塞的话，下次 tick 还会在同一张卡上循环判「已用尽」，看不出来需要人介入。 */
   async parkHandoff(task, column, plan) {
-    const reason = `AI 连续 ${plan.attempts} 轮跑完都没有推进这张卡（还停在「${column.label}」），先停下等人：看看卡上缺什么，补一条更具体的指令后点「马上处理」`
+    const reason = `The AI ran ${plan.attempts} rounds in a row to completion without advancing this card (still in "${column.label}"); stopping to wait for a human: check what the card is missing, add a more specific instruction, then click "Handle now"`
     let parked = false
     await this.store.mutate(draft => {
       const found = draft.tasks.find(entry => entry.id === task.id)
       if (found === undefined) return
       if (found.blocked !== null && found.blocked !== undefined) return
-      found.blocked = { by: '系统', at: Date.now(), reason }
+      found.blocked = { by: 'System', at: Date.now(), reason }
       found.blockedReason = reason
-      found.history = [...(found.history ?? []), { at: Date.now(), by: '系统', status: found.status, note: reason }]
+      found.history = [...(found.history ?? []), { at: Date.now(), by: 'System', status: found.status, note: reason }]
       parked = true
     }).catch(() => {})
     if (parked !== true) return
-    this.note(`催派用完，挂阻塞 ${task.id}`)
-    emitEvent('agent/failed', { taskId: task.id, attempts: plan.attempts, exhausted: true, error: reason, by: '系统' })
+    this.note(`Nudges exhausted; blocking ${task.id}`)
+    emitEvent('agent/failed', { taskId: task.id, attempts: plan.attempts, exhausted: true, error: reason, by: 'System' })
     if (typeof host.feishuBroadcast === 'function') {
-      host.feishuBroadcast(this.store.snapshot().config, `【AI 没推进】${task.code || task.id} ${task.title}\n${reason}`)
+      host.feishuBroadcast(this.store.snapshot().config, `[AI did not advance] ${task.code || task.id} ${task.title}\n${reason}`)
         .catch(() => undefined)
     }
   }
@@ -1017,7 +1017,7 @@ export class Dispatcher {
   async launchNow(id, expertId, instruction) {
     const state = this.store.snapshot()
     const task = state.tasks.find(entry => entry.id === id)
-    if (task === undefined) throw new Error(`卡 ${id} 不存在：看板里没有这张卡（可能已被删除），核对卡 id`)
+    if (task === undefined) throw new Error(`Card ${id} does not exist: the board has no such card (it may have been deleted); check the card id`)
     const column = STATUSES.find(entry => entry.id === task.status) ?? STATUSES[0]
     const key = `${task.id}:${task.status}:manual:${Date.now()}`
     if (typeof expertId === 'string' && expertId.trim().length > 0) {
@@ -1059,10 +1059,10 @@ export class Dispatcher {
     if (speaker.error !== undefined) throw new Error(speaker.error)
     const team = speaker.team
     const who = speaker.expert
-    if (who === undefined) throw new Error(`「${String(expert ?? '')}」解析不到具体的人：专家团里没有可用成员`)
+    if (who === undefined) throw new Error(`"${String(expert ?? '')}" cannot be resolved to a specific person: the team has no usable members`)
     const said = String(topic ?? '').trim().slice(0, 500)
     const note = String(instruction ?? '').trim().slice(0, 2000)
-    if (said === '' && note === '') throw new Error('先说一句想聊什么（topic）：没有话题的会话只会空转')
+    if (said === '' && note === '') throw new Error('Say what you want to talk about first (topic): a session without a topic would just spin')
     const sessionId = `studio-chat-${who.id}-${randomBytes(4).toString('hex')}`
     const dir = await this.chatDir(workdir, cfg)
     let workspace
@@ -1071,8 +1071,8 @@ export class Dispatcher {
     } catch (error) {
       this.note(`workspace: ${error?.message ?? error}`)
     }
-    this.note(`会话目录：${dir}`)
-    const title = `[${who.name}] 会话：${said.slice(0, 60) || '未命名话题'}`
+    this.note(`Session directory: ${dir}`)
+    const title = `[${who.name}] Session: ${said.slice(0, 60) || 'Untitled topic'}`
     let agent
     try {
       agent = await this.mountAgentSession({ sessionId, expert: who, cfg, dir, workspace, title, task: undefined })
@@ -1102,7 +1102,7 @@ export class Dispatcher {
       workdir: dir,
       topic: said,
       // 会话在哪接着聊：DSH 侧栏里按这个名字找（已挂进工作区，不会落在「未分组」）。
-      hint: `会话已建好：在 DSH 侧栏打开「${title}」继续聊；它不会往任何卡写评论。`,
+      hint: `The session is ready: open "${title}" in the DSH sidebar to continue the chat; it will not write comments on any card.`,
     }
   }
 
@@ -1110,7 +1110,7 @@ export class Dispatcher {
   async chatDir(workdir, cfg) {
     const wanted = String(workdir ?? '').trim().replace(/^~(?=$|[/\\])/, homedir())
     if (wanted !== '') {
-      if (!(await directoryExists(wanted))) throw new Error(`工作目录不存在：${wanted}（先建好目录，或留空用工作区目录）`)
+      if (!(await directoryExists(wanted))) throw new Error(`Working directory does not exist: ${wanted} (create it first, or leave it empty to use the workspace directory)`)
       return wanted
     }
     const base = (cfg?.workspaceDir ?? '').trim() || join(homedir(), 'dsh-workspace')
@@ -1126,7 +1126,7 @@ export class Dispatcher {
     agent.inject({
       id: `studio:${sessionId}:${stamp}:frame`,
       role: 'user',
-      content: [{ type: 'text', text: '【需求&任务工作空间 · 会话】这是一次对话，不是派单：不要开工、不要改代码、不要建卡或写看板评论，除非人明确要求。' }],
+      content: [{ type: 'text', text: '[Requirements & Tasks Workspace · Session] This is a conversation, not a dispatch: do not start work, do not change code, do not create cards or write board comments unless the human explicitly asks.' }],
       source: { kind: 'user' },
     })
     agent.followup({
@@ -1155,7 +1155,7 @@ export class Dispatcher {
       await this.store.mutate(state => {
         const found = state.tasks.find(item => item.id === taskId)
         if (found === undefined) return
-        found.history = [...(found.history ?? []), { at: Date.now(), status: found.status, by: '系统', note: text }]
+        found.history = [...(found.history ?? []), { at: Date.now(), status: found.status, by: 'System', note: text }]
       })
     } catch { /* 历史写不进去不影响派单决策 */ }
   }
@@ -1178,7 +1178,7 @@ export class Dispatcher {
       ? resolveOwner(config, extra.owner)
       : ownerFor(config, task, column, this.loadByExpert(), this.store.snapshot())
     if (resolved === undefined) {
-      throw new Error(`「${column.label}」这一列还没人负责：在卡上选一个专家，或到「设置 → 列的负责人」里指定`)
+      throw new Error(`The "${column.label}" column has no owner yet: pick an expert on the card, or assign one under "Settings → Column Owners"`)
     }
     const expert = resolved.expert
     const sessionId = sessionIdFor(task, expert.id)   // 换代后是 -g<N> 后缀（issue #243）
@@ -1188,14 +1188,14 @@ export class Dispatcher {
     const otherRun = [...this.running.entries()]
       .find(([key, run]) => key !== slot && String(run?.taskId ?? '') === String(task.id ?? ''))
     if (otherRun !== undefined) {
-      throw new Error(`这张卡已经有一轮在跑（${otherRun[1].sessionId} · ${otherRun[1].expert}）：等它结束再派，或先在卡上点「停止」`)
+      throw new Error(`This card already has a round running (${otherRun[1].sessionId} · ${otherRun[1].expert}): wait for it to finish before dispatching, or click "Stop" on the card first`)
     }
     /* 并发槽位：tick 在循环里判过一次，但「马上处理」/@ 派活这类手动入口以前绕过它 ——
        isolation=none 时两张卡能在同一目录同时改代码，正是 parallel-guard 要防的。
        同一个槽位再派（同一张卡同一位专家）是替换，不占新名额。 */
     const limit = effectiveConcurrency(cfg).limit
     if (this.running.has(slot) === false && this.running.size >= limit) {
-      throw new Error(`并发已满（当前上限 ${limit} 个会话）：等正在跑的会话结束再派；或把「设置 → 自动派单 → 代码隔离」改成 worktree 后再调大并发；也可以先在跑的卡上点「停止」`)
+      throw new Error(`Concurrency is full (current limit ${limit} sessions): wait for running sessions to finish; or set "Settings → Auto-dispatch → Code isolation" to worktree and raise the concurrency; you can also click "Stop" on a running card first`)
     }
     /* 这是这一列的第几次尝试（催派 / 崩溃续跑的计数，上限见 config.agents.retry.max）：
        - 人手动派的（马上处理 / @ 派活）：重新计数，别让人被 AI 的失败次数挡住；
@@ -1273,7 +1273,7 @@ export class Dispatcher {
     if (isModelDrift(current, agentOptions) === false) return handle
     const note = driftNote(current, agentOptions)
     this.note(note)
-    try { await handle.dispose?.() } catch (error) { this.note(`dispose 失败：${error?.message ?? error}`) }
+    try { await handle.dispose?.() } catch (error) { this.note(`dispose failed: ${error?.message ?? error}`) }
     /* 旧会话目录是按「创建时的 cwd」分 slug 存的，卡的派单目录后来会变
        （兜底目录 → 项目仓库 / 需求分组）。以前直接用当前 dir 算路径，
        rename 扑空 → create 又撞「已存在」→ 回退 resume，重建等于没做。 */
@@ -1292,23 +1292,23 @@ export class Dispatcher {
         archived = true
       } catch (error) {
         archiveError = String(error?.message ?? error)
-        this.note(`归档旧会话失败（${from}）：${archiveError}`)
+        this.note(`Failed to archive the old session (${from}): ${archiveError}`)
       }
     } else {
-      archiveError = '找不到旧会话目录'
-      this.note(`归档旧会话失败：${archiveError}（${sessionId}）`)
+      archiveError = 'old session directory not found'
+      this.note(`Failed to archive the old session: ${archiveError} (${sessionId})`)
     }
     const rebuilt = await openSession()
     const after = readModel(rebuilt)
     if (isModelDrift(after, agentOptions)) {
       const still = `${after?.provider ?? '?'}/${after?.model ?? '?'}`
-      const detail = `重建后仍是 ${still}：宿主可能把型号固定在别处`
+      const detail = `it is still ${still} after rebuilding: the host may pin the model elsewhere`
       this.note(detail)
-      await this.commentDrift(task, `${note} 但旧会话${archived ? `已归档（${archivedTo}）` : `归档失败（${archiveError}）`}，${detail}；这一轮不再开跑（继续跑只会拿旧型号撞 503）。先重启 dsh，或手工删掉旧会话目录再派。`)
-      throw new Error(`会话模型仍是 ${still}，配置要的是 ${agentOptions?.provider ?? ''}/${agentOptions?.model ?? ''}：旧会话${archived ? '已归档' : `归档失败（${archiveError}）`}，重建后型号没变`)
+      await this.commentDrift(task, `${note} However the old session ${archived ? `was archived (${archivedTo})` : `failed to archive (${archiveError})`}, and ${detail}; this round will not run (continuing would only hit 503 with the old model). Restart dsh first, or delete the old session directory by hand and dispatch again.`)
+      throw new Error(`The session model is still ${still}, but the configuration asks for ${agentOptions?.provider ?? ''}/${agentOptions?.model ?? ''}: the old session ${archived ? 'was archived' : `failed to archive (${archiveError})`}, and the model did not change after rebuilding`)
     }
-    await this.commentDrift(task, `${note}${from === '' ? '（没找到旧会话目录）' : `（旧会话 ${from}，${archived ? `已归档到 ${archivedTo}` : '未归档'}）`}，已按配置重建。`)
-    this.note(`已按配置重建会话（${agentOptions?.provider ?? ''}/${agentOptions?.model ?? ''}）`)
+    await this.commentDrift(task, `${note}${from === '' ? ' (old session directory not found)' : ` (old session ${from}, ${archived ? `archived to ${archivedTo}` : 'not archived'})`}; rebuilt per the configuration.`)
+    this.note(`Session rebuilt per the configuration (${agentOptions?.provider ?? ''}/${agentOptions?.model ?? ''})`)
     return rebuilt
   }
 
@@ -1362,7 +1362,7 @@ export class Dispatcher {
   /** 漂移写进卡上：否则只有翻会话日志才知道「配置是 Flash、实际跑 Pro」。 */
   async commentDrift(task, note) {
     if (typeof host.commentTask !== 'function' || task === undefined) return
-    try { await host.commentTask(this.store, task.id, note, '系统', 'agent') } catch { /* 留言失败不影响派单 */ }
+    try { await host.commentTask(this.store, task.id, note, 'System', 'agent') } catch { /* 留言失败不影响派单 */ }
   }
 
   /**
@@ -1421,7 +1421,7 @@ export class Dispatcher {
     let dir = plan.dir !== '' ? plan.dir : base
     let title = plan.title
     if (plan.kind === 'repo' && !(await directoryExists(dir))) {
-      this.note(`项目代码目录不存在，退回工作区目录：${dir}`)
+      this.note(`Project code directory does not exist; falling back to the workspace directory: ${dir}`)
       dir = base
       title = STUDIO_WORKSPACE_TITLE
     }
@@ -1434,7 +1434,7 @@ export class Dispatcher {
     } catch (error) {
       this.note(`workspace: ${error?.message ?? error}`)
     }
-    this.note(`会话目录（${title}）：${dir}`)
+    this.note(`Session directory (${title}): ${dir}`)
     /* 会话本体（模型/预设/漂移守卫/工作区/沙箱/改名）与无卡会话共用，见 mountAgentSession。 */
     return await this.mountAgentSession({
       sessionId,
@@ -1502,17 +1502,17 @@ export class Dispatcher {
        于是无人值守会话每碰一次边界就被重问一次（agent 会停下来等、甚至整轮挂死）。 */
     const wanted = String(expert?.sandbox ?? '').trim() || String(cfg.sandbox ?? '').trim()
     let sandbox = effectiveSandbox({ expertSandbox: expert?.sandbox, globalSandbox: cfg.sandbox, escalation: cfg.escalation })
-    if (!SANDBOX_MODES.includes(wanted) && wanted !== '') this.note(`sandbox "${wanted}" 不认识，按 workspace-write 执行`)
+    if (!SANDBOX_MODES.includes(wanted) && wanted !== '') this.note(`sandbox "${wanted}" is not recognized; running with workspace-write`)
     const escalationMode = sanitizeEscalation(cfg.escalation)
     if (escalationMode === 'allow' && sandbox === 'danger-full-access' && wanted !== 'danger-full-access') {
-      this.note('提权审批 = 自动批准：会话直接以 danger-full-access 运行（不再逐次审批）')
+      this.note('Elevation approval = auto-approve: the session runs directly with danger-full-access (no per-request approval)')
     }
     // worktree 隔离时，提交要写主仓的 .git（在 worktree 之外），workspace-write 会直接拒绝并弹审批；
     // 无人值守的会话就卡死等审批（2026-11-16 实测：approval/asked 后再无动作）。
     // 所以 worktree 模式一律提权到 danger-full-access，并在卡上留一句解释。
     if (escalateForWorktree === true && sandbox !== 'danger-full-access') {
       sandbox = 'danger-full-access'
-      this.note('worktree 隔离需要写主仓 .git 才能提交，沙箱提到 danger-full-access')
+      this.note('Worktree isolation needs to write the main repo .git to commit; raising the sandbox to danger-full-access')
     }
     try {
       ctx.permissionPresets.set(agent.session, sandbox)
@@ -1530,7 +1530,7 @@ export class Dispatcher {
       }
     }
     const sessionTitle = task === undefined
-      ? (String(title ?? '') !== '' ? String(title) : `[${expert.name}] 会话`)
+      ? (String(title ?? '') !== '' ? String(title) : `[${expert.name}] Session`)
       : `[${expert.name}] ${task.title}`
     try {
       await ctx.sessionController.rename({ sessionId, title: sessionTitle.slice(0, 120) })
@@ -1562,9 +1562,9 @@ export class Dispatcher {
       found.blocked = null
       found.blockedReason = ''
       found.updatedAt = Date.now()
-      found.history = [...(found.history ?? []), { at: found.updatedAt, by: '系统', status: found.status, note }].slice(-100)
+      found.history = [...(found.history ?? []), { at: found.updatedAt, by: 'System', status: found.status, note }].slice(-100)
     })
-    this.note(`自动解除阻塞：${task.id}（${note}）`)
+    this.note(`Automatically unblocked: ${task.id} (${note})`)
     return true
   }
 
@@ -1580,9 +1580,9 @@ export class Dispatcher {
       if (!(entity.sessionIds ?? []).some(id => String(id) === String(sessionId))) continue
       try {
         await entity.detachSession(sessionId)
-        this.note(`会话 ${sessionId} 从工作区 ${entity.title ?? entity.id} 摘除（同一会话只能挂一个工作区）`)
+        this.note(`Session ${sessionId} detached from workspace ${entity.title ?? entity.id} (a session can belong to only one workspace)`)
       } catch (error) {
-        this.note(`从旧工作区摘除会话失败：${error?.message ?? error}`)
+        this.note(`Failed to detach the session from the old workspace: ${error?.message ?? error}`)
       }
     }
   }
@@ -1606,7 +1606,7 @@ export class Dispatcher {
         return true
       } catch (error) { last = error }
     }
-    this.note(`会话没能挂进工作区（侧栏会显示「未分组」）：${last?.message ?? last}`)
+    this.note(`The session could not be attached to a workspace (the sidebar will show it as "Ungrouped"): ${last?.message ?? last}`)
     return false
   }
 
@@ -1629,7 +1629,7 @@ export class Dispatcher {
         workspaces.push({ id: entity.id, path: entity.path, sessionIds: entity.sessionIds })
       }
     } catch (error) {
-      this.note(`读工作区列表失败：${error?.message ?? error}`)
+      this.note(`Failed to read the workspace list: ${error?.message ?? error}`)
       return 0
     }
     let sessions = []
@@ -1639,7 +1639,7 @@ export class Dispatcher {
         .filter(header => header !== undefined && String(header.id ?? '').startsWith('studio-'))
         .map(header => ({ id: String(header.id), cwd: String(header.cwd ?? '') }))
     } catch (error) {
-      this.note(`读会话头失败：${error?.message ?? error}`)
+      this.note(`Failed to read the session header: ${error?.message ?? error}`)
       return 0
     }
     const plan = workspaceAttachPlan({ sessions, workspaces })
@@ -1652,10 +1652,10 @@ export class Dispatcher {
         await entity.attachSession(item.sessionId)
         attached += 1
       } catch (error) {
-        this.note(`补挂 ${item.sessionId} 失败：${error?.message ?? error}`)
+        this.note(`Failed to attach ${item.sessionId}: ${error?.message ?? error}`)
       }
     }
-    if (attached > 0) this.note(`把 ${attached} 个老派单会话补挂进工作区（它们原来在「未分组」里）`)
+    if (attached > 0) this.note(`Attached ${attached} old dispatch session(s) to workspaces (they were previously under "Ungrouped")`)
     return attached
   }
 
@@ -1728,7 +1728,7 @@ export class Dispatcher {
     agent.inject({
       id: `studio:${sessionId}:${stamp}:frame`,
       role: 'user',
-      content: [{ type: 'text', text: '【需求&任务工作空间派单】下面是看板发来的工作指令。完成后必须调用 studio_task_comment 记录结论，并调用 studio_task_update 把卡片推进到下一列。' }],
+      content: [{ type: 'text', text: '[Requirements & Tasks Workspace · Dispatch] Below is the work instruction sent from the board. When finished you must call studio_task_comment to record the conclusion, and call studio_task_update to advance the card to the next column.' }],
       source: { kind: 'user' },
     })
     agent.followup({
@@ -1752,23 +1752,23 @@ export function buildChatPrompt({ expert, team, topic, instruction, config }) {
     : (team.members ?? [])
       .map(id => (config?.experts ?? []).find(entry => entry.id === id))
       .filter(Boolean)
-      .map(entry => `- @${entry.name}：${entry.description || ROLE_BRIEF[entry.role] || '按分工协作'}`)
+      .map(entry => `- @${entry.name}: ${entry.description || ROLE_BRIEF[entry.role] || 'collaborate according to the division of work'}`)
       .join('\n')
   return [
-    `你是「${expert.name}」，需求&任务工作空间里的一名专家。现在是在和人对话，不是在接工单。`,
-    expert.description ? `\n你的定位：${expert.description}` : '',
-    expert.domain ? `\n业务领域：${expert.domain}（判断与取舍以这个领域的规范和风险偏好为准）` : '',
-    (expert.skills ?? []).length > 0 ? `\n你可以使用的技能：${(expert.skills ?? []).join('、')}（需要时用 skill 工具加载）` : '',
-    team !== undefined ? `\n你在「${team.name}」专家团里，这次由你先接话（你是团长）。本团成员：\n${members}\n需要成员接手时，在回复里写「@名字 + 要他做什么」，人会决定要不要转给他。` : '',
+    `You are "${expert.name}", an expert in the Requirements & Tasks Workspace. You are now talking with a human, not picking up a work order.`,
+    expert.description ? `\nYour role: ${expert.description}` : '',
+    expert.domain ? `\nBusiness domain: ${expert.domain} (base your judgments and trade-offs on this domain's norms and risk appetite)` : '',
+    (expert.skills ?? []).length > 0 ? `\nSkills you can use: ${(expert.skills ?? []).join(', ')} (load them with the skill tool when needed)` : '',
+    team !== undefined ? `\nYou are in the team "${team.name}" and you answer first this time (you are the team lead). Team members:\n${members}\nWhen a member should take over, write "@name + what you want them to do" in your reply, and the human decides whether to pass it on.` : '',
     '',
-    '这次会话的规矩：',
-    '1) 这是讨论，不是开工：不要改代码、不要建卡、不要往看板写评论，除非人明确让你做。',
-    '2) 先给取舍与风险，再给建议；不确定就说不确定，并写清要谁来定（谁拍板、什么时候要）。',
-    '3) 需要事实（现有实现、历史卡、文档）就自己读，不凭印象下结论。',
-    '4) 聊到能落地时，给人一段可直接复制的需求/卡描述：标题 + 背景一句话 + 验收要点（可判定），由人决定建不建。',
+    'Ground rules for this session:',
+    '1) This is a discussion, not the start of work: do not change code, do not create cards, and do not write comments on the board unless the human explicitly asks you to.',
+    '2) Give trade-offs and risks first, then recommendations; if you are unsure, say so and state who should decide (who signs off, and by when).',
+    '3) When you need facts (existing implementation, past cards, documents), read them yourself; do not conclude from impressions.',
+    '4) When the discussion is ready to land, give the human a block they can copy directly as a requirement/card description: title + one-sentence background + acceptance points (verifiable); the human decides whether to create it.',
     '',
-    `话题：${topic}`,
-    String(instruction ?? '') !== '' ? `\n补充说明：${instruction}` : '',
+    `Topic: ${topic}`,
+    String(instruction ?? '') !== '' ? `\nAdditional notes: ${instruction}` : '',
   ].join('\n')
 }
 
@@ -1780,12 +1780,12 @@ export function buildExpertPrompt(task, expert, column, config, team, instructio
     : (team.members ?? [])
       .map(id => (config.experts ?? []).find(entry => entry.id === id))
       .filter(Boolean)
-      .map(entry => `- @${entry.name}：${entry.description || ROLE_BRIEF[entry.id] || '按分工协作'}`)
+      .map(entry => `- @${entry.name}: ${entry.description || ROLE_BRIEF[entry.id] || 'collaborate according to the division of work'}`)
       .join('\n')
   return [
-    `你是「${expert.name}」，需求&任务工作空间里的一名专家。现在接手工作看板上的一张卡。`,
-    expert.description ? `\n你的定位：${expert.description}` : '',
-    expert.domain ? `\n业务领域：${expert.domain}（判断与取舍以这个领域的规范和风险偏好为准）` : '',
+    `You are "${expert.name}", an expert in the Requirements & Tasks Workspace. You are now taking over a card on the work board.`,
+    expert.description ? `\nYour role: ${expert.description}` : '',
+    expert.domain ? `\nBusiness domain: ${expert.domain} (base your judgments and trade-offs on this domain's norms and risk appetite)` : '',
     (expert.skills ?? []).length > 0 ? (() => {
       /* 技能注入按「这个项目用得上吗」过滤：
          - 停用的技能不注入（它也没落成 SKILL.md，注入只会让 agent 去加载一个不存在的东西）；
@@ -1802,21 +1802,21 @@ export function buildExpertPrompt(task, expert, column, config, team, instructio
           continue
         }
         if (known.enabled === false) {
-          skipped.push(`${name}（已停用）`)
+          skipped.push(`${name} (disabled)`)
           continue
         }
         const scope = Array.isArray(known.projects) ? known.projects : []
         if (scope.length > 0 && !scope.includes(projectId)) {
-          skipped.push(`${name}（只用于 ${scope.join(' / ')}）`)
+          skipped.push(`${name} (only for ${scope.join(' / ')})`)
           continue
         }
-        usable.push(`${name}（${known.description}）`)
+        usable.push(`${name} (${known.description})`)
       }
-      if (usable.length === 0) return skipped.length === 0 ? '' : `\n这个项目用不上的技能：${skipped.join('、')}`
-      const tail = skipped.length === 0 ? '' : `\n这个项目用不上的技能：${skipped.join('、')}`
-      return `\n你可以使用的技能：${usable.join('、')}。需要时调用 skill 工具加载对应技能，再按其说明操作。${tail}`
+      if (usable.length === 0) return skipped.length === 0 ? '' : `\nSkills not applicable to this project: ${skipped.join(', ')}`
+      const tail = skipped.length === 0 ? '' : `\nSkills not applicable to this project: ${skipped.join(', ')}`
+      return `\nSkills you can use: ${usable.join(', ')}. When needed, call the skill tool to load the relevant skill, then follow its instructions.${tail}`
     })() : '',
-    team !== undefined ? `\n你在「${team.name}」专家团里协作，本团成员：\n${members}` : '',
+    team !== undefined ? `\nYou are collaborating in the team "${team.name}". Team members:\n${members}` : '',
     /* 图里「选中交互稿与 PRD 交给研发」那根箭头：定案的那一稿要真的进派单提示词，
        否则研发只能照自己的理解做，设计评审就白评了。 */
     (() => {
@@ -1826,21 +1826,21 @@ export function buildExpertPrompt(task, expert, column, config, team, instructio
       const picked = drafts.find(item => item.id === design.chosenId)
       if (picked !== undefined) {
         const others = drafts.length - 1
-        return `\n设计定案（按这一稿实现，别按自己的理解改版）：${picked.name}${picked.link === '' ? '' : ` ${picked.link}`}${picked.note === '' ? '' : `（${picked.note}）`}${others > 0 ? `；另有 ${others} 稿未采用` : ''}`
+        return `\nFinal design (implement according to this draft; do not redesign it by your own interpretation): ${picked.name}${picked.link === '' ? '' : ` ${picked.link}`}${picked.note === '' ? '' : ` (${picked.note})`}${others > 0 ? `; ${others} other draft(s) not adopted` : ''}`
       }
-      if (design.link !== '') return `\n设计稿：${design.link}（还没定案，实现前先确认是哪一稿）`
-      if (drafts.length > 0) return `\n设计有 ${drafts.length} 稿但还没定案：先确认用哪一稿，再动手`
+      if (design.link !== '') return `\nDesign draft: ${design.link} (not finalized yet; confirm which draft it is before implementing)`
+      if (drafts.length > 0) return `\nThe design has ${drafts.length} draft(s) but none is finalized: confirm which draft to use before starting`
       return ''
     })(),
     teamMemoryBlock(teamMemory),
     '',
-    `任务号：${task.id}${task.code ? `（${task.code}）` : ''}`,
-    `标题：${task.title}`,
+    `Card ID: ${task.id}${task.code ? ` (${task.code})` : ''}`,
+    `Title: ${task.title}`,
     (() => {
       if (requirement === undefined) return ''
       const links = requirement.links ?? {}
-      const extra = [links.prd ? `PRD ${links.prd}` : '', links.proto ? `原型 ${links.proto}` : '', links.acceptance ? `验收标准 ${links.acceptance}` : ''].filter(Boolean).join('；')
-      return `所属需求：${requirement.code || requirement.id}｜${requirement.title}${extra ? `（${extra}）` : ''}`
+      const extra = [links.prd ? `PRD ${links.prd}` : '', links.proto ? `Prototype ${links.proto}` : '', links.acceptance ? `Acceptance criteria ${links.acceptance}` : ''].filter(Boolean).join('; ')
+      return `Requirement: ${requirement.code || requirement.id} | ${requirement.title}${extra ? ` (${extra})` : ''}`
     })(),
     /* 功能点的验收条件必须进提示词：以前任何角色都看不到「要验什么」，只能自己从标题猜。
        测试尤其需要逐条对：验收条件才是「测全面」的锚点，不是用例数量。 */
@@ -1854,23 +1854,23 @@ export function buildExpertPrompt(task, expert, column, config, team, instructio
           .filter(item => String(item.text ?? '').trim() !== '')
           .slice(0, 4)
         const head = `- ${point.id} ${point.title}`
-        if (acceptance.length === 0) return `${head}（还没写验收条件）`
+        if (acceptance.length === 0) return `${head} (no acceptance criteria written yet)`
         return `${head}\n${acceptance.map(item => `  · ${item.id} ${String(item.text).slice(0, 120)}`).join('\n')}`
       })
-      const more = points.length > shown.length ? `\n（还有 ${points.length - shown.length} 个功能点没列出来，用 studio_requirement_get 看全）` : ''
-      return `\n需求的功能点与验收条件（工作与验收都按这里逐条对，别自己另起一套口径）：\n${lines.join('\n')}${more}`
+      const more = points.length > shown.length ? `\n(${points.length - shown.length} more feature point(s) not listed; use studio_requirement_get to see them all)` : ''
+      return `\nFeature points and acceptance criteria of the requirement (work and acceptance both check against these item by item; do not invent your own standard):\n${lines.join('\n')}${more}`
     })(),
-    `当前列：${column.label}`,
-    `优先级：${task.priority}`,
-    task.project ? `所属项目：${(config.projects ?? []).find(entry => entry.id === task.project)?.name ?? task.project}${task.iteration ? ` · 迭代 ${(config.projects ?? []).find(entry => entry.id === task.project)?.iterations?.find(iter => iter.id === task.iteration)?.name ?? task.iteration}` : ''}` : '',
-    task.dueAt > 0 ? `期望完成：${new Date(task.dueAt).toISOString().slice(0, 10)}` : '',
+    `Current column: ${column.label}`,
+    `Priority: ${task.priority}`,
+    task.project ? `Project: ${(config.projects ?? []).find(entry => entry.id === task.project)?.name ?? task.project}${task.iteration ? ` · Iteration ${(config.projects ?? []).find(entry => entry.id === task.project)?.iterations?.find(iter => iter.id === task.iteration)?.name ?? task.iteration}` : ''}` : '',
+    task.dueAt > 0 ? `Due: ${new Date(task.dueAt).toISOString().slice(0, 10)}` : '',
     (() => {
       const service = host.serviceOf(config, task)
       if (service === undefined) return ''
       const hasWorktree = task.worktree !== null && task.worktree !== undefined
-      if (hasWorktree) return `服务：${service.name}（worktree 见下，别在服务主目录里改）`
+      if (hasWorktree) return `Service: ${service.name} (see the worktree below; do not edit in the service's main directory)`
       const base = String(service.baseBranch ?? '').trim() || 'main'
-      return `服务：${service.name}${service.repoPath ? `（本机代码目录 ${service.repoPath}，基线分支 ${base}）` : '（这个服务还没配本机代码目录）'}`
+      return `Service: ${service.name}${service.repoPath ? ` (local code directory ${service.repoPath}, base branch ${base})` : ' (this service has no local code directory configured yet)'}`
     })(),
     (() => {
       const service = host.serviceOf(config, task)
@@ -1880,23 +1880,23 @@ export function buildExpertPrompt(task, expert, column, config, team, instructio
         .map(id => (project.services ?? []).find(one => one.id === id)?.name)
         .filter(name => name !== undefined)
       if (names.length === 0) return ''
-      return `本服务依赖：${names.join('、')}（这些服务的改动先落地；如果本卡要改它们依赖的接口，先在评论里写清兼容方案，别直接改协议）`
+      return `This service depends on: ${names.join(', ')} (changes to those services land first; if this card must change an interface they depend on, state the compatibility plan in a comment first and do not change the protocol directly)`
     })(),
     (() => {
       const conflict = host.serviceConflicts(state ?? { config, tasks: [task] }, task)
       if (conflict === undefined) return ''
-      return `同服务并行：这个服务上还有 ${conflict.count} 张卡在改（${conflict.tasks.map(item => item.code).join('、')}）。只改本卡范围，动公共文件前先看别人的分支，必要时在评论里打招呼，别把别人的改动顶掉。`
+      return `Parallel work on the same service: ${conflict.count} other card(s) on this service are being changed (${conflict.tasks.map(item => item.code).join(', ')}). Change only the scope of this card; before touching shared files, look at the other branches and, if needed, say so in a comment so you do not overwrite others' changes.`
     })(),
-    task.owner ? `业务负责人：${task.owner}` : '',
-    task.expert ? `卡上登记的专家：${task.expert}（仅登记信息；本次派单对象是本列负责人解析出的那位，见开头）` : '',
+    task.owner ? `Business owner: ${task.owner}` : '',
+    task.expert ? `Expert registered on the card: ${task.expert} (informational only; the dispatch target this time is the person resolved as the owner of this column, see the beginning)` : '',
     (task.checklist ?? []).length > 0
-      ? `\n这张卡的验收清单（做完一项就勾一项，没做完别勾）：\n${(task.checklist ?? []).map(item => `${item.done ? '☑' : '☐'} ${item.id} ${item.text}${item.note ? `（${item.note}）` : ''}`).join('\n')}`
+      ? `\nChecklist for this card (tick each item as you finish it; do not tick unfinished items):\n${(task.checklist ?? []).map(item => `${item.done ? '☑' : '☐'} ${item.id} ${item.text}${item.note ? ` (${item.note})` : ''}`).join('\n')}`
       : '',
     (task.artifacts ?? []).length > 0
-      ? `\n已登记的交付物：\n${(task.artifacts ?? []).map(item => `- [${item.kind}] ${item.title}${item.ref ? ` → ${item.ref}` : ''}（${item.status}）`).join('\n')}`
+      ? `\nRegistered deliverables:\n${(task.artifacts ?? []).map(item => `- [${item.kind}] ${item.title}${item.ref ? ` → ${item.ref}` : ''} (${item.status})`).join('\n')}`
       : '',
     (task.cases ?? []).length > 0
-      ? `\n已登记的测试用例：\n${(task.cases ?? []).map(item => `- ${item.result === 'pass' ? '✅' : item.result === 'fail' ? '❌' : item.result === 'skip' ? '⏭️' : '⬜'} ${item.id} ${item.title}${item.expected ? `（期望：${item.expected}）` : ''}${item.note ? ` — ${item.note}` : ''}`).join('\n')}`
+      ? `\nRegistered test cases:\n${(task.cases ?? []).map(item => `- ${item.result === 'pass' ? '✅' : item.result === 'fail' ? '❌' : item.result === 'skip' ? '⏭️' : '⬜'} ${item.id} ${item.title}${item.expected ? ` (expected: ${item.expected})` : ''}${item.note ? ` — ${item.note}` : ''}`).join('\n')}`
       : '',
     /* 卡上有「跑不了」的用例时，不看列：谁接手谁负责补断言。
        以前只有测试列的提示词提这件事，于是别的列推进卡片时把 41 条空壳一路带到了待验收。 */
@@ -1905,17 +1905,17 @@ export function buildExpertPrompt(task, expert, column, config, team, instructio
          提示词反复让专家去补一条已经能跑的用例。 */
       const bare = (task.cases ?? []).filter(item => item.http == null && item.shell == null && item.db == null && item.browser == null)
       if (bare.length === 0) return ''
-      const names = bare.slice(0, 5).map(item => item.title).join('、')
-      return `\n这张卡上有 ${bare.length} 条用例没有可执行断言（跑不了，也不计入覆盖率）：${names}${bare.length > 5 ? ' 等' : ''}。
-它们不能靠「标成通过」过关。你手上有对应的验证条件时，用 studio_task_add_cases 把断言补上（接口给 method + path + expectStatus，shell 给 command + expectExit，数据库给 db，浏览器给 browser；可带 tier=unit / integration / e2e），工具会当场试跑一条并把结果回给你；确实补不了就在评论里说明为什么，别留空壳。`
+      const names = bare.slice(0, 5).map(item => item.title).join(', ')
+      return `\n${bare.length} test case(s) on this card have no executable assertion (they cannot run and do not count toward coverage): ${names}${bare.length > 5 ? ', …' : ''}.
+They cannot pass by being "marked as passed". When you have the matching verification conditions, use studio_task_add_cases to add the assertions (API: method + path + expectStatus; shell: command + expectExit; database: db; browser: browser; you may set tier=unit / integration / e2e); the tool trial-runs one case on the spot and returns the result to you; if you truly cannot add them, say why in a comment; do not leave empty shells.`
     })(),
-    (task.gitlabMR?.iid ?? 0) > 0 ? `\n关联 MR：!${task.gitlabMR.iid} ${task.gitlabMR.title}（${task.gitlabMR.state}）${task.gitlabMR.url ? ` ${task.gitlabMR.url}` : ''}` : '',
+    (task.gitlabMR?.iid ?? 0) > 0 ? `\nLinked MR: !${task.gitlabMR.iid} ${task.gitlabMR.title} (${task.gitlabMR.state})${task.gitlabMR.url ? ` ${task.gitlabMR.url}` : ''}` : '',
     task.coding !== null && task.coding !== undefined && codingSummary(task.coding) !== ''
-      ? `\n这一棒的 AI Coding 执行记录：${codingSummary(task.coding)}${task.coding.branch ? `（分支 ${task.coding.branch}）` : ''}${task.coding.review.status === 'changes_requested' && task.coding.review.note ? `\n评审意见：${task.coding.review.note}` : ''}`
+      ? `\nAI Coding run record for this step: ${codingSummary(task.coding)}${task.coding.branch ? ` (branch ${task.coding.branch})` : ''}${task.coding.review.status === 'changes_requested' && task.coding.review.note ? `\nReview comments: ${task.coding.review.note}` : ''}`
       : '',
-    task.reqBaseline ? `\n这张卡是按需求基线 ${task.reqBaseline.version}（${task.reqBaseline.title}）开的，改动要对着这一版。` : '',
+    task.reqBaseline ? `\nThis card was opened against requirement baseline ${task.reqBaseline.version} (${task.reqBaseline.title}); your changes must target this version.` : '',
     task.worktree !== null && task.worktree !== undefined
-      ? `\n你的工作目录是这张卡专属的 git worktree：${task.worktree.path}${task.worktree.serviceName ? `（服务：${task.worktree.serviceName}）` : ''}\n分支 ${task.worktree.branch}（基线 ${task.worktree.base}），仓库 ${task.worktree.repo}。只在这个目录里改代码，提交到这条分支，不要动别人的 worktree 或主分支。`
+      ? `\nYour working directory is this card's dedicated git worktree: ${task.worktree.path}${task.worktree.serviceName ? ` (service: ${task.worktree.serviceName})` : ''}\nBranch ${task.worktree.branch} (base ${task.worktree.base}), repository ${task.worktree.repo}. Change code only in this directory and commit to this branch; do not touch anyone else's worktree or the main branch.`
       : '',
     /* 四棒共用的协作约定：先读上游交接、逐条回应未决、给下一棒三句话、要谁配合就 @谁。
        放在需求口径之后、角色手册之前：先知道「和谁协作」，再看「自己这一棒做什么」。 */
@@ -1926,73 +1926,73 @@ export function buildExpertPrompt(task, expert, column, config, team, instructio
     /* 澄清 / 方案阶段先查历史：重复造轮子是这个阶段最贵的浪费，而且事后没人看得出查没查过。
        命中要贴回卡上，没命中也要留一句——否则「跳过」和「查了没找到」长得一模一样（REQ-2026-001 / p3）。 */
     column.id === 'clarify' || column.id === 'design'
-      ? `\n这是澄清/方案阶段：**先查历史，再动笔**。
-用会话里可用的知识库检索工具（本机注册名 weknora_search / weknora_ask）拿这次需求的核心业务词查一遍——查「上次同类问题怎么定的」，不要拿需求标题去搜。
-- 命中：在评论里写清查了什么、命中的是哪条需求（REQ 编号 / 文档名 / 段落）、你打算沿用还是推翻、为什么；
-- 没命中：也要写一句「已检索，无命中」，不要沉默跳过；
-- 检索工具报错：贴报错原文，别把「查询失败」写成「没命中」；
-- 会话里没有检索工具：写明「本会话没有知识库检索工具」，不要编造查过。
-这条评论属于本阶段交付物的一部分：没有它，澄清/方案不算做完。`
+      ? `\nThis is the clarification/design stage: **check the history first, then start writing**.
+Use the knowledge-base retrieval tools available in the session (registered locally as weknora_search / weknora_ask) to search the core business terms of this requirement: look up "how the last similar problem was decided"; do not search by the requirement title.
+- Hit: in a comment, state what you searched, which requirement was hit (REQ code / document name / section), whether you will reuse or overturn it, and why;
+- No hit: still write one sentence, "Searched, no hit"; do not skip silently;
+- Retrieval tool error: paste the original error text; do not report "query failed" as "no hit";
+- No retrieval tool in the session: state "This session has no knowledge-base retrieval tool"; do not claim to have searched.
+This comment is part of this stage's deliverables: without it, clarification/design is not done.`
       : '',
-    task.requirement ? `\n需求描述：\n${task.requirement}` : '',
+    task.requirement ? `\nRequirement description:\n${task.requirement}` : '',
     column.id === 'test'
       ? (() => {
           const summary = testPlanSummary(task.cases ?? [], task.testPlan)
           const gaps = summary.gaps
           return [
-            '\n这是测试环节：目标是**把这张卡验全面**，不是把用例点绿。按三条线走，能验的一条都不能漏。',
+            '\nThis is the testing stage: the goal is to **verify this card thoroughly**, not to turn test cases green. Work along the three lines; do not skip any line that can be verified.',
             '',
-            '第一步先对齐验收口径：上面列出的需求功能点与验收条件、这张卡的验收清单、研发执行记录里的改动文件。把「改了什么 → 哪条验收条件 → 用哪条测试线验」列成一张小表写进评论，再动手写用例。',
+            'Step one is to align the acceptance baseline: the requirement feature points and acceptance criteria listed above, this card\'s checklist, and the changed files in the developer\'s run record. List "what changed → which acceptance criterion → which test line verifies it" as a small table in a comment, then start writing test cases.',
             '',
-            '三条线各自的落法（都用 studio_task_add_cases 登记，可显式给 tier；不给就按断言推断）：',
-            '· 单元测试（tier=unit）：针对这次改动的新增/修改函数与分支，先跑仓库里已有的单测，再补边界值、异常分支、空输入。落成 shell 用例 {title, command, tier:"unit", expectExit:0, expectContains?, cwd}（需要管理员先开 allowShell），cwd 指到这张卡的 worktree；命令按仓库实际情况写（node --test tests/x.test.mjs / npm test / pnpm vitest run / pytest -q / go test ./... 等）。先跑通一条再批量登记。',
-            '· 集成测试（tier=integration）：接口、数据库、服务间契约。多步接口用例用 steps：[{method,url,expectStatus,expectContains,extract}]（例如登录拿 token → 调业务接口 → 用返回的 id 查详情）；断言带业务码，别只断言状态码。数据库断言用 {db:{file, sql, expectColumn, expectValue}}（需要先开 allowDb）。',
-            '· 端到端测试（tier=e2e）：真开浏览器，从用户入口走主流程与关键异常路径：{browser:{url, expectText, expectSelector, steps:[{click},{fill,text},{waitFor}]}}（需要先开 allowBrowser）。没有前端改动的卡，在测试计划里写明这一层不适用并给出理由。',
+            'How to implement each of the three lines (register all with studio_task_add_cases; you may set tier explicitly, otherwise it is inferred from the assertions):',
+            '· Unit tests (tier=unit): for the functions and branches added/modified in this change, first run the repository\'s existing unit tests, then add boundary values, error branches, and empty input. Write them as shell cases {title, command, tier:"unit", expectExit:0, expectContains?, cwd} (an admin must enable allowShell first), with cwd pointing to this card\'s worktree; write the command to match the repository (node --test tests/x.test.mjs / npm test / pnpm vitest run / pytest -q / go test ./... etc.). Get one passing before registering in bulk.',
+            '· Integration tests (tier=integration): APIs, database, and contracts between services. For multi-step API cases use steps: [{method,url,expectStatus,expectContains,extract}] (for example log in to get a token → call the business API → fetch details with the returned id); assert on the business code, not only the status code. For database assertions use {db:{file, sql, expectColumn, expectValue}} (allowDb must be enabled first).',
+            '· End-to-end tests (tier=e2e): open a real browser and walk the main flow and key failure paths from the user entry point: {browser:{url, expectText, expectSelector, steps:[{click},{fill,text},{waitFor}]}} (allowBrowser must be enabled first). For cards with no frontend change, state in the test plan that this line does not apply and give the reason.',
             '',
-            '硬性要求：',
-            '1. 每条用例必须能跑：studio_task_add_cases 会当场试跑第一条，跑不通就改断言/地址再调；只有标题没有断言的「用例」不许写（那是待办，不是用例）。卡上已有同名空壳时，工具会**原地升级**成可执行（不会新增重复），补齐断言重新调用即可。真跑不了的（要人工操作、连设备、看第三方系统）用 studio_task_case 登记成描述型用例，自己执行后回填 result 并写清证据。',
-            '2. 用 studio_test_run 让平台真的跑（发请求、比对状态码与响应体、写回结果、留执行记录）。**用例一旦判 fail，平台会自动开缺陷卡（挂同一需求、父任务指向本卡），不要手工再建、也不要重复建**。',
-            '3. 三层收口：三条线要么有可执行用例并跑出结论，要么用 studio_task_test_plan 写明「不适用 + 理由」（例如本次只改后端接口、没有前端改动 → e2e 不适用）。准出按这个判定，缺一层会被拦。',
-            '4. 登记测试报告（studio_task_artifact，kind=report）：每条线的用例数 / 通过 / 失败 / 未跑，失败项的实际结果与复现路径，遗留风险。',
-            '5. 全通过 → 推进到「待验收」；有用例失败 → @ 开发同学退回「开发中」。',
+            'Hard requirements:',
+            '1. Every case must be runnable: studio_task_add_cases trial-runs the first one on the spot; if it cannot run, fix the assertion/address and call again; do not write "cases" that have only a title and no assertion (that is a to-do, not a case). When the card already has an empty shell with the same name, the tool **upgrades it in place** to an executable case (no duplicate is added); just add the assertions and call again. For cases that truly cannot run (manual operation, connecting a device, checking a third-party system), register them with studio_task_case as descriptive cases, run them yourself, then fill in the result and state the evidence.',
+            '2. Use studio_test_run to have the platform really run them (send requests, compare status codes and response bodies, write back results, keep run records). **As soon as a case is judged fail, the platform automatically opens a bug card (linked to the same requirement, with this card as the parent task); do not create one by hand and do not create duplicates**.',
+            '3. Three-line exit: each of the three lines must either have executable cases with results, or have "not applicable + reason" stated via studio_task_test_plan (for example this change only touches backend APIs and has no frontend change → e2e does not apply). The exit gate is judged on this; a missing line is blocked.',
+            '4. Register a test report (studio_task_artifact, kind=report): per line the number of cases / passed / failed / not run, the actual results and reproduction paths of failures, and remaining risks.',
+            '5. All passed → advance to "Awaiting Acceptance"; any case failed → @ the developer and send it back to "In Development".',
             '',
-            `这张卡当前的测试进度：${planLine(summary)}。`,
+            `Current test progress of this card: ${planLine(summary)}.`,
             gaps.length === 0
-              ? '三条线都已有可执行用例。'
-              : `缺口：${gaps.map(gap => `${gap.label}（${gap.why}）`).join('、')}——补能跑的用例，或用 studio_task_test_plan 写明不适用 + 理由。`,
-            task.bugSource == null ? '' : `\n这张卡来自缺陷 ${task.bugSource.code || task.bugSource.taskId}（用例「${task.bugSource.caseTitle}」）。修复已进入待测试，平台把来源用例重置成了待执行：请复跑这一条，确认通过后把本卡推进到「待验收」，并通过就把缺陷关闭。`,
+              ? 'All three lines already have executable cases.'
+              : `Gaps: ${gaps.map(gap => `${gap.label} (${gap.why})`).join(', ')} — add runnable cases, or state not applicable + reason via studio_task_test_plan.`,
+            task.bugSource == null ? '' : `\nThis card comes from bug ${task.bugSource.code || task.bugSource.taskId} (case "${task.bugSource.caseTitle}"). The fix has entered "In Test", and the platform reset the source case to pending: re-run this one case, and once it passes advance this card to "Awaiting Acceptance" and close the bug.`,
           ].join('\n')
         })()
       : '',
     task.type === 'bug'
-      ? `\n这是一张缺陷卡（严重级别 ${String(task.severity || 'p2').toUpperCase()}），不是新需求，处理方式不同：
-- 先复现：写清触发条件、环境、实际结果与期望结果；复现不了就说明缺什么信息。
-- 再定位根因：指出是哪一层 / 哪个模块 / 哪次改动导致的，能用 git log、git blame 佐证的贴出来。
-- 修复最小化，只动与缺陷相关的代码；评论里列出改动文件、影响范围、回归点。
-- 修完推进到「待测试」，并把复现步骤和回归清单贴给测试同学。`
+      ? `\nThis is a bug card (severity ${String(task.severity || 'p2').toUpperCase()}), not a new requirement, and it is handled differently:
+- Reproduce first: state the trigger conditions, environment, actual result, and expected result; if you cannot reproduce it, say what information is missing.
+- Then locate the root cause: point out which layer / module / change caused it, and paste anything git log or git blame can back up.
+- Keep the fix minimal and change only code related to the bug; list the changed files, impact scope, and regression points in a comment.
+- When fixed, advance to "In Test" and give the reproduction steps and regression checklist to QA.`
       : '',
-    task.gitlabIssue ? `\nGitLab Issue：${task.gitlabIssue}` : '',
-    task.blockedReason ? `\n上次阻塞原因：${task.blockedReason}` : '',
+    task.gitlabIssue ? `\nGitLab Issue: ${task.gitlabIssue}` : '',
+    task.blockedReason ? `\nPrevious blocked reason: ${task.blockedReason}` : '',
     /* 交接契约放在最近评论之前：评论是流水，决策/未决/风险才是下一棒先要看的结论面。 */
     handoffBlock(task.handoff),
-    recent ? `\n最近评论：\n${recent}` : '',
-    instruction ? `\n有人刚刚在看板上 @ 了你：\n${instruction}` : '',
+    recent ? `\nRecent comments:\n${recent}` : '',
+    instruction ? `\nSomeone just @-mentioned you on the board:\n${instruction}` : '',
     '',
     /* 空提示词时退内置职责：按**角色位**取，不是按 expert.id —— 自建专家的 id 是
        slug/hash，以前永远查不到，只会拿到一句「按卡上的要求推进工作」。 */
-    expert.prompt ? `工作要求（来自管理员配置）：\n${expert.prompt}` : `你的职责：${ROLE_BRIEF[expert.role] ?? ROLE_BRIEF[expert.id] ?? '按卡上的要求推进工作。'}`,
+    expert.prompt ? `Work requirements (from the admin configuration):\n${expert.prompt}` : `Your responsibility: ${ROLE_BRIEF[expert.role] ?? ROLE_BRIEF[expert.id] ?? 'advance the work as the card requires.'}`,
     '',
-    '工作方式：',
-    `1. 先用 studio_task_get 读取这张卡的完整内容（id=${task.id}）。`,
-    '2. 需要改代码时在工作目录内操作，改动要小步、可验证。',
-    '3. 每一步结束用 studio_task_comment 留下证据：结论、改动文件、执行过的命令与结果。交接给下一棒之前，用 studio_task_update 的 handoff 写清决策 / 假设 / 未决 / 风险 / 影响面，别让下一棒只能翻评论猜。',
-    `   调用时 author 一律填你自己的名字「${expert.name}」，看板靠它把人和 AI 的发言分开显示。`,
-    '4. 产出物要登记：文档/MR/用例/报告用 studio_task_artifact 记一条（kind + title + ref + content 正文），系统会把正文写成飞书云盘「需求文件夹」下的 Markdown 文档；同时把要点写进 studio_task_update 的 artifacts 字段。',
-    '5. 做完一项就 studio_task_check 勾一项（附证据），清单全勾完才算这一步真的完了。',
-    `6. 完成后用 studio_task_update 把状态推进到下一列（当前列是「${column.label}」）；真的推进不了就调 studio_task_block 写清楚卡在哪，别自己硬凑。`,
+    'How to work:',
+    `1. First read the full content of this card with studio_task_get (id=${task.id}).`,
+    '2. When you need to change code, work inside the working directory, in small, verifiable steps.',
+    '3. After each step, leave evidence with studio_task_comment: conclusion, changed files, commands run and their results. Before handing off to the next step, use the handoff of studio_task_update to state decisions / assumptions / open questions / risks / impact scope, so the next step does not have to guess from the comments.',
+    `   When calling, always set author to your own name "${expert.name}"; the board uses it to display human and AI messages separately.`,
+    '4. Register what you produce: for documents/MRs/test cases/reports, record one with studio_task_artifact (kind + title + ref + content body); the system writes the body as a Markdown document under the "Requirement folder" of Feishu Drive; also put the key points in the artifacts field of studio_task_update.',
+    '5. Tick checklist items one at a time with studio_task_check (with evidence); this step is only really done when the whole checklist is ticked.',
+    `6. When finished, use studio_task_update to advance the status to the next column (the current column is "${column.label}"); if you really cannot advance, call studio_task_block and state clearly where it is stuck; do not force it.`,
     team !== undefined
-      ? '7. 需要团里其他专家配合时，在评论里写 @对方名字 并写清要他做什么，看板会把活儿派给他。'
-      : '7. 只处理这一张卡，不要顺手改别的卡；做完就停，不要空转。',
+      ? '7. When you need other experts in the team to cooperate, write @TheirName in a comment and state what you want them to do; the board will dispatch the work to them.'
+      : '7. Handle only this one card; do not change other cards in passing; stop when done and do not spin idly.',
   ].filter(line => line !== '').join('\n')
 }
 

@@ -72,83 +72,83 @@ export function NewTaskDialog({ state, onClose, onCreated }) {
   }
   const fieldOf = (label, control) => h('div', { className: FIELD }, h('div', { className: LABEL }, label), control)
   return h('div', { className: OVERLAY, style: OVERLAY_STYLE, 'data-dialog': 'new-task', onClick: e => { if (e.target === e.currentTarget) onClose() } },
-    h('div', { className: CARD, role: 'dialog', 'aria-modal': 'true', 'aria-label': isBug ? '登记缺陷' : '新建任务', 'data-dialog-card': '' },
-      h('h3', { className: HEAD }, isBug ? '登记缺陷' : '新建任务'),
-      fieldOf('标题', h(TextField, {
-        'aria-label': '标题', autoFocus: true,
-        placeholder: isBug ? '一句话说清什么坏了，例如「优惠券叠加后金额算错」' : '一句话说清要做什么',
+    h('div', { className: CARD, role: 'dialog', 'aria-modal': 'true', 'aria-label': isBug ? 'Report bug' : 'New task', 'data-dialog-card': '' },
+      h('h3', { className: HEAD }, isBug ? 'Report bug' : 'New task'),
+      fieldOf('Title', h(TextField, {
+        'aria-label': 'Title', autoFocus: true,
+        placeholder: isBug ? 'Say in one sentence what is broken, e.g. "Wrong total after stacking coupons"' : 'Say in one sentence what needs to be done',
         value: title,
         onChange: e => setTitle(e.target.value),
         onKeyDown: e => { if (e.key === 'Enter' && !e.isComposing) void submit() },
       })),
-      fieldOf(isBug ? '复现步骤 / 现象' : '需求 / 背景', h(MdField, {
-        'aria-label': isBug ? '复现步骤 / 现象' : '需求 / 背景', rows: 5,
+      fieldOf(isBug ? 'Repro steps / symptoms' : 'Requirement / background', h(MdField, {
+        'aria-label': isBug ? 'Repro steps / symptoms' : 'Requirement / background', rows: 5,
         placeholder: isBug
-          ? '复现步骤：1… 2…\n实际结果：\n期望结果：\n影响范围 / 环境（版本、账号、数据条件）：'
-          : '背景、期望结果、验收口径。专家会照这段去开工。',
+          ? 'Repro steps: 1… 2…\nActual result:\nExpected result:\nImpact / environment (version, account, data conditions):'
+          : 'Background, expected result, acceptance criteria. The expert will start work from this.',
         value: requirement, onChange: e => setRequirement(e.target.value),
       })),
       h('div', { className: GRID },
-        fieldOf('类型', h(SelectField, { 'aria-label': '类型', value: type, onChange: e => setType(e.target.value) },
+        fieldOf('Type', h(SelectField, { 'aria-label': 'Type', value: type, onChange: e => setType(e.target.value) },
           Object.keys(TYPE_LABEL).map(v => h('option', { key: v, value: v }, TYPE_LABEL[v])))),
         isBug
-          ? fieldOf('严重级别', h(SelectField, { 'aria-label': '严重级别', value: severity, onChange: e => setSeverity(e.target.value) },
+          ? fieldOf('Severity', h(SelectField, { 'aria-label': 'Severity', value: severity, onChange: e => setSeverity(e.target.value) },
             Object.keys(SEVERITY_LABEL).map(v => h('option', { key: v, value: v }, SEVERITY_LABEL[v]))))
-          : fieldOf('优先级', h(SelectField, { 'aria-label': '优先级', value: priority, onChange: e => setPriority(e.target.value) },
+          : fieldOf('Priority', h(SelectField, { 'aria-label': 'Priority', value: priority, onChange: e => setPriority(e.target.value) },
             Object.keys(PRIORITY_LABEL).map(v => h('option', { key: v, value: v }, PRIORITY_LABEL[v])))),
         isBug
-          ? fieldOf('优先级', h(SelectField, { 'aria-label': '优先级', value: priority, onChange: e => setPriority(e.target.value) },
+          ? fieldOf('Priority', h(SelectField, { 'aria-label': 'Priority', value: priority, onChange: e => setPriority(e.target.value) },
             Object.keys(PRIORITY_LABEL).map(v => h('option', { key: v, value: v }, PRIORITY_LABEL[v]))))
           : null,
         h('div', { className: FIELD + ' ' + FULL },
-          h('div', { className: LABEL }, '挂在哪个需求下'),
+          h('div', { className: LABEL }, 'Linked requirement'),
           requirements.length === 0
-            ? h('div', { className: HINT }, '还没有需求。到「需求」页先建一条，这张卡就能拿到 DEV-001 这样的编号。')
-            : h(SelectField, { 'aria-label': '挂在哪个需求下', value: requirementId, onChange: e => setRequirementId(e.target.value) },
-              h('option', { value: '' }, isBug ? '暂不挂需求（缺陷可以不挂）' : (requirements.length === 0 ? '还没有需求：先到「需求」页建一条' : '请选择需求（必填）')),
+            ? h('div', { className: HINT }, 'No requirements yet. Create one on the Requirements page first, and this card will get a number like DEV-001.')
+            : h(SelectField, { 'aria-label': 'Linked requirement', value: requirementId, onChange: e => setRequirementId(e.target.value) },
+              h('option', { value: '' }, isBug ? 'No requirement for now (optional for bugs)' : (requirements.length === 0 ? 'No requirements yet: create one on the Requirements page first' : 'Select a requirement (required)')),
               requirements.map(item => h('option', { key: item.id, value: item.id }, `${item.code || item.id} · ${item.title}`)),
             ),
         ),
         h('div', { className: FIELD + ' ' + FULL },
-          h('div', { className: LABEL }, '业务领域（选填）'),
+          h('div', { className: LABEL }, 'Business domain (optional)'),
           h(TextField, {
-            'aria-label': '业务领域', placeholder: '例如 支付 / 会员 / 履约，填了会自动派给同领域的专家',
+            'aria-label': 'Business domain', placeholder: 'e.g. Payments / Membership / Fulfillment; cards are auto-dispatched to experts in the same domain',
             value: domain, onChange: e => setDomain(e.target.value),
           }),
         ),
         projects.length === 0
           ? null
-          : fieldOf('业务项目', h(SelectField, {
-            'aria-label': '业务项目', value: project,
+          : fieldOf('Business project', h(SelectField, {
+            'aria-label': 'Business project', value: project,
             onChange: e => { setProject(e.target.value); setIteration(activeIterationOf(e.target.value)) },
           },
-            h('option', { value: '' }, '不属于任何项目'),
+            h('option', { value: '' }, 'Not in any project'),
             projects.map(item => h('option', { key: item.id, value: item.id }, `${item.key ? `${item.key} · ` : ''}${item.name}`)),
           )),
         projects.length === 0 || projectIterations.length === 0
           ? null
           : h('div', { className: FIELD },
-            h('div', { className: LABEL }, '迭代'),
-            h(SelectField, { 'aria-label': '迭代', value: iteration, onChange: e => setIteration(e.target.value) },
-              h('option', { value: '' }, '不指定迭代'),
+            h('div', { className: LABEL }, 'Iteration'),
+            h(SelectField, { 'aria-label': 'Iteration', value: iteration, onChange: e => setIteration(e.target.value) },
+              h('option', { value: '' }, 'No iteration'),
               projectIterations.map(item => h('option', { key: item.id, value: item.id }, item.name))),
-            h('div', { className: HINT }, '默认挂这个项目的当前迭代，可以改'),
+            h('div', { className: HINT }, 'Defaults to the current iteration of this project; you can change it'),
           ),
-        fieldOf('业务负责人（选填）', h(TextField, {
-          'aria-label': '业务负责人', placeholder: '提需求的人，例如 张伟',
+        fieldOf('Business owner (optional)', h(TextField, {
+          'aria-label': 'Business owner', placeholder: 'Who raised the requirement, e.g. Jane Smith',
           value: owner, onChange: e => setOwner(e.target.value),
         })),
-        fieldOf('期望完成（选填）', h(DateField, { 'aria-label': '期望完成', value: due, onChange: e => setDue(e.target.value) })),
+        fieldOf('Target date (optional)', h(DateField, { 'aria-label': 'Target date', value: due, onChange: e => setDue(e.target.value) })),
       ),
       isBug
-        ? h('div', { className: HINT }, '缺陷卡会直接落到「待开发」，由研发先复现、定位根因再修，修完自动交给测试验证。')
+        ? h('div', { className: HINT }, 'Bug cards go straight to "Ready for Dev": the developer reproduces the bug and finds the root cause before fixing it, then hands it to QA for verification automatically.')
         : null,
       h('div', { className: FOOT },
         error !== null ? h('span', { className: 'text-caption-1-regular text-text-error-primary' }, error) : null,
         h('div', { className: 'flex-1' }),
-        h(Button, { variant: 'secondary', size: 'sm', 'data-action': 'cancel', onClick: onClose }, '取消'),
+        h(Button, { variant: 'secondary', size: 'sm', 'data-action': 'cancel', onClick: onClose }, 'Cancel'),
         h(Button, { variant: 'primary', size: 'sm', 'data-action': 'submit', disabled: busy || title.trim() === '' || (!isBug && requirementId === ''), onClick: () => void submit() },
-          busy ? '创建中…' : (isBug ? '登记缺陷' : '创建')),
+          busy ? 'Creating…' : (isBug ? 'Report bug' : 'Create')),
       ),
     ),
   )

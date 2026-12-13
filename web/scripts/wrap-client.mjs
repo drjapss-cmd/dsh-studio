@@ -15,13 +15,13 @@ const pkgName = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).nam
 
 const body = readFileSync(target, 'utf8')
 
-const banner = `/* dsh-studio client bundle — 由 web/scripts/wrap-client.mjs 包装
-   CJS 正文在 factory 里执行，require 是宿主的模块表访问器：
-   react / react/jsx-runtime / react-dom / react-dom/client 都从这里取（不进产物）。 */
+const banner = `/* dsh-studio client bundle — wrapped by web/scripts/wrap-client.mjs
+   The CJS body runs inside the factory; require is the host module table accessor:
+   react / react/jsx-runtime / react-dom / react-dom/client are all taken from here (not bundled). */
 ;(function () {
-  /* 模块 id 必须等于宿主分配给这个插件的 id：npm 装是包名，本地目录挂载是目录名。
-     权威来源是 window.__DSH_BOOT__.entries（宿主启动时写进页面），退路是 script 地址，
-     最后才用包名。写死任何一个都会在另一种安装方式下让面板整块消失。 */
+  /* The module id must equal the id the host assigned to this plugin: the package name for npm installs, the directory name for local mounts.
+     The authoritative source is window.__DSH_BOOT__.entries (written into the page at host startup), falling back to the script URL,
+     and only then the package name. Hard-coding any one makes the panel disappear entirely under another install method. */
   function studioModuleId() {
     var fallback = ${JSON.stringify(pkgName)}
     var boot = typeof window === 'undefined' ? null : window.__DSH_BOOT__
@@ -66,4 +66,4 @@ const footer = `
 
 writeFileSync(target, banner + body + footer)
 const bytes = readFileSync(target).length
-console.log(`wrap-client: 已包装 dist/client.js（${bytes} B）`)
+console.log(`wrap-client: wrapped dist/client.js (${bytes} B)`)

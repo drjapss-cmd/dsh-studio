@@ -1,8 +1,8 @@
-/* 破坏性路由的确认词（纯数据 + 一个拼装函数）。
+/* Confirmation words for destructive routes (plain data + one assembly function).
  *
- * 宿主（0.9.6 起）对删数据/清审计/改权限/动发布这类路由强制要求 `confirm` 字段，
- * 值是这里的词。界面上这些操作本来都弹过确认框，所以前端统一在这里补 ——
- * 免得每个调用点都要记一遍词，也免得漏一个就 400。
+ * Since 0.9.6 the host requires a `confirm` field on routes that delete data, clear the audit log, change permissions or touch releases;
+ * its value is the word listed here. These actions already show a confirmation dialog in the UI, so the frontend adds it centrally here --
+ * so no call site has to remember the word, and a missed one cannot cause a 400.
  */
 
 export const DESTRUCTIVE_CONFIRM = {
@@ -29,7 +29,7 @@ export const DESTRUCTIVE_CONFIRM = {
   '/access/save': 'SAVE ACCESS',
 }
 
-/** 破坏性路由补 confirm；其它路由原样返回。 */
+/** Add confirm for destructive routes; other routes are returned unchanged. */
 export function withDestructiveConfirm(path, body) {
   const word = DESTRUCTIVE_CONFIRM[path]
   if (word === undefined) return body

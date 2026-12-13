@@ -30,14 +30,14 @@ const isPlainObject = value => value !== null && typeof value === 'object' && !A
    · 其余：一律只给类型标签，不带内容、不带长度（`weknora.*` 任何字段含 baseUrl/tenantId/knowledgeBaseId
      与未知字段名、`docs`/`weknora`/`perProject` 整块形状错、非标量值）。
    白名单内的字符串另有长度闸：误把长 key 填进 provider 时不能再开一条回显面。 */
-const TYPE_LABELS = { string: '（字符串）', number: '（数字）', boolean: '（布尔）', object: '（对象）', undefined: '（缺失）' }
+const TYPE_LABELS = { string: '(string)', number: '(number)', boolean: '(boolean)', object: '(object)', undefined: '(missing)' }
 const ECHO_MAX = 40
 const isProviderPath = key => key === 'provider' || key.startsWith('perProject.')
 
 function typeLabel(value) {
-  if (value === null) return '（null）'
-  if (Array.isArray(value)) return '（数组）'
-  return TYPE_LABELS[typeof value] ?? '（对象）'
+  if (value === null) return '(null)'
+  if (Array.isArray(value)) return '(array)'
+  return TYPE_LABELS[typeof value] ?? '(object)'
 }
 
 /** invalid[].value 的唯一出口：白名单外的路径只回类型，不回内容。 */
@@ -141,7 +141,7 @@ function weknoraScopes(docs) {
  */
 export function buildDocsConfig(currentDocs, patchDocs) {
   if (!isPlainObject(patchDocs)) {
-    throw new DocsConfigError('docs 必须是对象（清空传 {}，null 不等于清空）', {
+    throw new DocsConfigError('docs must be an object (pass {} to clear; null does not mean clear)', {
       invalid: [{ key: 'docs', value: invalidValue('docs', patchDocs, 'not-object'), reason: 'not-object' }],
     })
   }
@@ -169,7 +169,7 @@ export function buildDocsConfig(currentDocs, patchDocs) {
   const weknora = weknoraInput === undefined ? undefined : readWeKnora(weknoraInput, invalid)
 
   if (invalid.length > 0) {
-    throw new DocsConfigError(`文档出口配置非法：${invalid.map(item => item.key + '（' + item.reason + '）').join('、')}`, { invalid })
+    throw new DocsConfigError(`Invalid document sink config: ${invalid.map(item => item.key + ' (' + item.reason + ')').join(', ')}`, { invalid })
   }
 
   const current = sanitizeDocsConfig(currentDocs)
@@ -186,7 +186,7 @@ export function buildDocsConfig(currentDocs, patchDocs) {
   if (scopes.length > 0) {
     const ready = weknoraReady(next.weknora)
     if (!ready.ok) {
-      throw new DocsConfigError(`WeKnora 出口没配全：缺 ${ready.missing.join(' / ')}（影响：${scopes.join('、')}）`, {
+      throw new DocsConfigError(`WeKnora sink is not fully configured: missing ${ready.missing.join(' / ')} (affects: ${scopes.join(', ')})`, {
         code: 'docs_config_not_ready',
         missing: ready.missing,
         scopes,

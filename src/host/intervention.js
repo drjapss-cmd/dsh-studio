@@ -16,7 +16,7 @@
    会话痕迹是 studio-<taskId>-<expertId>，而系统自己记账写成 agent / 系统 / system。
    只认 studio- 会把 agent 和系统算成"人"，于是自动化率一直是 0%（看起来像没人用 AI，
    实际是统计口径错了）。这里把已知的非人写法都列进来。 */
-const AI_ACTOR = /^(studio-|agent$|system$|ai$|系统$)/i
+const AI_ACTOR = /^(studio-|agent$|system$|ai$|系统$)/i // 'System' matches via the i flag; '系统' kept for legacy data
 
 export function isAiActor(name) {
   return AI_ACTOR.test(String(name ?? '').trim())
@@ -71,7 +71,7 @@ export function expertNames(config) {
  * 闸门却判 AI，记录与结论互相矛盾（issue #15）。
  */
 /** 系统自己写的记录（自动验收等）：既不是人，也不是 AI。 */
-const SYSTEM_ACTORS = new Set(['系统', 'system'])
+const SYSTEM_ACTORS = new Set(['系统', 'system', 'System'])
 
 export function signoffActorKind(name, config) {
   const text = String(name ?? '').trim()
@@ -98,7 +98,7 @@ export function isAiSignoff(sign, config) {
 /* 角色名：派单时用角色命名，人手动改状态时也可能只留一个角色。两种都出现过，
    所以这些名字**既不能算人也不能算 AI**，只能记成「来源不明」——
    宁可少算一次介入，也不要把 AI 的活算成人的（那会把自动化率做成假的 0%）。 */
-const ROLE_LABELS = new Set(['产品', '产品经理', '架构师', '开发', '开发工程师', '测试', '测试工程师', '设计', '运维', '运营', '运营工程师', '超管'])
+const ROLE_LABELS = new Set(['产品', '产品经理', '架构师', '开发', '开发工程师', '测试', '测试工程师', '设计', '运维', '运营', '运营工程师', '超管', 'Product', 'Product Manager', 'Architect', 'Developer', 'Dev', 'QA', 'QA Engineer', 'Tester', 'Designer', 'Ops', 'Super Admin'])
 
 export function actorOf(name, kind, config) {
   const text = String(name ?? '').trim()

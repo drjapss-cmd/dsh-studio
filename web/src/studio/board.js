@@ -99,7 +99,7 @@ function Board({ state, onOpen, onMove, onWip, onCreate, initialProject = '', in
     try {
       const saved = window.localStorage.getItem('studio.boardFit')
       if (saved === '1' || saved === '0') return saved === '1'
-    } catch { /* 隐私模式读不到就按默认算 */ }
+    } catch { /* if private mode blocks reading, use the default */ }
     /* 没存过偏好：列多或屏窄时先压成一屏（默认 8 列在 1440 下会横向滚、第 8 列看不全）；
        宽屏且列不多时保持可读列宽。用户勾/取消后记在本地，不再走这里。 */
     const columnCount = Array.isArray(state?.statuses) ? state.statuses.length : 8
@@ -172,24 +172,24 @@ function Board({ state, onOpen, onMove, onWip, onCreate, initialProject = '', in
     (() => {
       const gates = state.gates ?? {}
       const off = []
-      if (gates.design !== undefined && gates.design.enabled !== true) off.push('设计闸门')
-      if (gates.review !== undefined && gates.review.enabled === false) off.push('评审闸门')
+      if (gates.design !== undefined && gates.design.enabled !== true) off.push('Design gate')
+      if (gates.review !== undefined && gates.review.enabled === false) off.push('Review gate')
       if (off.length === 0) return null
       return h('div', { className: `px-5 pt-1 ${HINT}`, 'data-gate-off': '1' },
-        off.join(' / ') + ' 已关闭：卡可以跳过对应的评审直接推进。要打开在「设置 → 每一列由谁负责」。')
+        off.join(' / ') + ' disabled: cards can skip the corresponding review and move on. To enable, go to "Settings → Who owns each column".')
     })(),
     boardEmpty && typeof onCreate === 'function'
       ? h('div', { className: 'px-5 pt-4' },
         h(EmptyState, {
-          title: '还没有任何卡。先建一张卡，再把需求、用例、版本挂上去。',
-          hint: '需求是整条链路的锚点：建卡时可以顺手选一条需求，编号会自动补。',
-          action: h(Button, { variant: 'primary', size: 'sm', onClick: () => onCreate() }, '建第一张卡'),
+          title: 'No cards yet. Create a card first, then attach requirements, test cases and releases to it.',
+          hint: 'The requirement anchors the whole chain: pick one when creating a card and the number is filled in automatically.',
+          action: h(Button, { variant: 'primary', size: 'sm', onClick: () => onCreate() }, 'Create your first card'),
         }))
       : null,
     h('div', { className: TOOLBAR, 'data-board-toolbar': '' },
       /* 搜索用官方 SearchField：放大镜与清除键都是组件自带的，以前是给普通 Input 用 ::before 画了个假放大镜。 */
       h(SearchField, {
-        style: { width: 200 }, value: query, placeholder: '搜标题 / 需求 / 领域 / 编号',
+        style: { width: 200 }, value: query, placeholder: 'Search title / requirement / domain / number',
         onChange: event => setQuery(event.target.value),
       }),
       projects.length > 0
@@ -197,7 +197,7 @@ function Board({ state, onOpen, onMove, onWip, onCreate, initialProject = '', in
           style: { width: 150 }, value: projectFilter,
           onChange: event => { setProjectFilter(event.target.value); setIterationFilter(''); setServiceFilter('') },
         },
-          h('option', { value: '' }, `全部项目（${projects.filter(item => item.status !== 'archived').length}）`),
+          h('option', { value: '' }, `All projects (${projects.filter(item => item.status !== 'archived').length})`),
           projects.map(item => h('option', { key: item.id, value: item.id }, `${item.key ? `${item.key} · ` : ''}${item.name}`)),
         )
         : null,
@@ -206,7 +206,7 @@ function Board({ state, onOpen, onMove, onWip, onCreate, initialProject = '', in
           style: { width: 132 }, value: iterationFilter,
           onChange: event => setIterationFilter(event.target.value),
         },
-          h('option', { value: '' }, '全部迭代'),
+          h('option', { value: '' }, 'All iterations'),
           activeProject.iterations.map(item => h('option', { key: item.id, value: item.id }, item.name)),
         )
         : null,
@@ -215,17 +215,17 @@ function Board({ state, onOpen, onMove, onWip, onCreate, initialProject = '', in
           style: { width: 150 }, value: serviceFilter,
           onChange: event => setServiceFilter(event.target.value),
         },
-          h('option', { value: '' }, `全部服务（${(activeProject.services ?? []).length}）`),
+          h('option', { value: '' }, `All services (${(activeProject.services ?? []).length})`),
           activeProject.services.map(item => h('option', { key: item.id, value: item.id }, item.name || item.id)),
         )
         : null,
       (state.requirements ?? []).length > 0
         ? h(SelectField, {
           style: { width: 190 }, value: requirementFilter,
-          title: '只看某条需求下的卡（需求是整条链路的锚点）',
+          title: 'Show only cards under one requirement (the requirement anchors the whole chain)',
           onChange: event => setRequirementFilter(event.target.value),
         },
-          h('option', { value: '' }, `全部需求（${(state.requirements ?? []).length}）`),
+          h('option', { value: '' }, `All requirements (${(state.requirements ?? []).length})`),
           (state.requirements ?? []).map(item =>
             h('option', { key: item.id, value: item.id }, `${item.code || item.id} ${item.title}`)),
         )
@@ -234,7 +234,7 @@ function Board({ state, onOpen, onMove, onWip, onCreate, initialProject = '', in
         style: { width: 108 }, value: typeFilter,
         onChange: event => setTypeFilter(event.target.value),
       },
-        h('option', { value: '' }, '全部类型'),
+        h('option', { value: '' }, 'All types'),
         ['requirement', 'bug', 'design', 'dev', 'test', 'ops'].map(value =>
           h('option', { key: value, value }, TYPE_LABEL[value] ?? value)),
       ),
@@ -242,58 +242,58 @@ function Board({ state, onOpen, onMove, onWip, onCreate, initialProject = '', in
         style: { width: 158 }, value: expertFilter,
         onChange: event => setExpertFilter(event.target.value),
       },
-        h('option', { value: '' }, '全部专家'),
+        h('option', { value: '' }, 'All experts'),
         experts.filter(expert => expert.enabled !== false).map(expert =>
           h('option', { key: expert.id, value: expert.id }, expert.name)),
       ),
       h('label', { className: LABEL_ROW },
         h(CheckField, { checked: hideEmpty, onChange: event => setHideEmpty(event.target.checked) }),
 
-        h('span', {}, '隐藏空列'),
+        h('span', {}, 'Hide empty columns'),
       ),
       h('label', {
         className: LABEL_ROW,
-        title: '把每列压到能一屏看全：列多的时候比横向滚动快，代价是卡片标题会换行',
+        title: 'Squeeze columns to fit one screen: faster than horizontal scrolling when there are many columns, at the cost of card titles wrapping',
       },
         h(CheckField, {
           checked: fitWidth,
           onChange: event => {
             const next = event.target.checked
             setFitWidth(next)
-            try { window.localStorage.setItem('studio.boardFit', next ? '1' : '0') } catch { /* 隐私模式下写不进去就算了 */ }
+            try { window.localStorage.setItem('studio.boardFit', next ? '1' : '0') } catch { /* ignore write failures in private mode */ }
           },
         }),
-        h('span', {}, '适应宽度'),
+        h('span', {}, 'Fit width'),
       ),
       blockedCount > 0
         ? h('label', {
           className: LABEL_ROW_WARN,
-          title: '只看被标记为阻塞的卡（它们停在原列，等人决定怎么继续）',
+          title: 'Show only cards marked as blocked (they stay in their column until someone decides how to continue)',
         },
           h(CheckField, { checked: onlyBlocked, onChange: event => setOnlyBlocked(event.target.checked) }),
-          h('span', {}, `只看阻塞 ${blockedCount}`),
+          h('span', {}, `Blocked only ${blockedCount}`),
         )
         : null,
       noBodyCount > 0
         ? h('label', {
           className: LABEL_ROW_WARN,
-          title: '只看有交付物但没写正文的卡（云盘文档里只有标题，等于没交付）',
+          title: 'Show only cards with deliverables but no body text (the Drive document has just a title, which is as good as undelivered)',
         },
           h(CheckField, { checked: onlyNoBody, onChange: event => setOnlyNoBody(event.target.checked) }),
-          h('span', {}, `只看缺正文 ${noBodyCount}`),
+          h('span', {}, `Missing body only ${noBodyCount}`),
         )
         : null,
       filtering
         ? h(Button, {
           variant: 'secondary', size: 'xs',
           onClick: () => { setQuery(''); setExpertFilter(''); setTypeFilter(''); setOnlyBlocked(false); setOnlyNoBody(false); setProjectFilter(''); setIterationFilter(''); setServiceFilter(''); setRequirementFilter(''); setIssueFilter('') },
-        }, '清除筛选')
+        }, 'Clear filters')
         : null,
       h('span', { className: STAT, 'data-board-stat': '' },
-        `${ISSUE_LABEL[issueFilter] ? ISSUE_LABEL[issueFilter] + ' · ' : ''}${total} 张卡 · `),
+        `${ISSUE_LABEL[issueFilter] ? ISSUE_LABEL[issueFilter] + ' · ' : ''}${total} cards · `),
       /* 这两个数是最该点得动的筛选，以前是纯文本。 */
-      designPending > 0 ? h('button', { className: STAT + ' hover:underline', 'data-board-stat-link': 'designPending', onClick: () => setIssueFilter('designPending') }, `${designPending} 个设计待评审`) : null,
-      bugCount > 0 ? h('button', { className: STAT + ' hover:underline', 'data-board-stat-link': 'bug', onClick: () => setIssueFilter('bug') }, `${bugCount} 个缺陷`) : h('span', { className: STAT }, `${columns.length} 列`),
+      designPending > 0 ? h('button', { className: STAT + ' hover:underline', 'data-board-stat-link': 'designPending', onClick: () => setIssueFilter('designPending') }, `${designPending} design(s) pending review`) : null,
+      bugCount > 0 ? h('button', { className: STAT + ' hover:underline', 'data-board-stat-link': 'bug', onClick: () => setIssueFilter('bug') }, `${bugCount} bug(s)`) : h('span', { className: STAT }, `${columns.length} columns`),
     ),
     h('div', { className: 'relative flex min-h-0 min-w-0 flex-1' },
     h('div', {
@@ -301,7 +301,7 @@ function Board({ state, onOpen, onMove, onWip, onCreate, initialProject = '', in
       className: BOARD_ROW,
       'data-fit': fitWidth ? '1' : '0',
       tabIndex: 0,
-      'aria-label': '看板列，左右滚动或用方向键',
+      'aria-label': 'Board columns, scroll horizontally or use the arrow keys',
       onScroll: syncEdges,
       onKeyDown: event => {
         if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
@@ -319,8 +319,8 @@ function Board({ state, onOpen, onMove, onWip, onCreate, initialProject = '', in
           'data-col': column.id, 'data-board-column': column.id, 'data-role': column.role,
           onDragOver: event => { event.preventDefault(); if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'move'; event.currentTarget.setAttribute('data-drag-over', '1') },
           onDragLeave: event => event.currentTarget.removeAttribute('data-drag-over'),
-          onDrop: event => { event.preventDefault(); event.currentTarget.removeAttribute('data-drag-over'); const id = event.dataTransfer === null ? '' : event.dataTransfer.getData('text/plain'); if (id === '' || id === undefined) return; /* 拖回原列是空操作：不能当作一次推进 —— 那会重跑设计/评审/准出门禁（要人填 override），还会把阻塞标记清掉。 */ const moved = state.tasks.find(task => task.id === id); if (moved !== undefined && moved.status === column.id) return; const wip = Number(config.columns?.[column.id]?.wip) || 0; /* 用**全量**任务数判定 WIP：byStatus 是筛选后的结果，拿它计数会让「开着筛选就能绕过上限」 */
-            const filled = state.tasks.filter(task => task.status === column.id).length; if (wip > 0 && filled >= wip) { toast(`「${column.label}」已到 WIP 上限 ${wip}，先把列里的卡往前推`, 'error'); return } void onMove(id, column.id) },
+          onDrop: event => { event.preventDefault(); event.currentTarget.removeAttribute('data-drag-over'); const id = event.dataTransfer === null ? '' : event.dataTransfer.getData('text/plain'); if (id === '' || id === undefined) return; /* Dropping back into the original column is a no-op: it must not count as an advance -- that would rerun the design/review/exit gates (asking for an override) and clear the blocked mark. */ const moved = state.tasks.find(task => task.id === id); if (moved !== undefined && moved.status === column.id) return; const wip = Number(config.columns?.[column.id]?.wip) || 0; /* Judge WIP by the **full** task count: byStatus is the filtered result, and counting it would let filters bypass the limit */
+            const filled = state.tasks.filter(task => task.status === column.id).length; if (wip > 0 && filled >= wip) { toast(`"${column.label}" has reached its WIP limit of ${wip}; move cards forward first`, 'error'); return } void onMove(id, column.id) },
         },
           h('div', { className: COLUMN_HEAD },
             h('div', { className: 'flex min-w-0 flex-1 items-center gap-2' },
@@ -328,14 +328,14 @@ function Board({ state, onOpen, onMove, onWip, onCreate, initialProject = '', in
               (() => {
                 const wip = Number(config.columns?.[column.id]?.wip) || 0
                 const over = wip > 0 && tasks.length > wip
-                return h('span', { className: COLUMN_COUNT, 'data-wip-count': '', 'data-zero': tasks.length === 0 ? '1' : '0', 'data-over': over ? '1' : '0', onClick: event => { event.stopPropagation(); if (typeof onWip === 'function') onWip(column.id, wip) }, title: wip > 0 ? `WIP 上限 ${wip} 张，当前 ${tasks.length} 张${over ? '（已超出，先消化再加）' : ''}` : '这一列没有设 WIP 上限' }, wip > 0 ? `${tasks.length}/${wip}` : String(tasks.length))
+                return h('span', { className: COLUMN_COUNT, 'data-wip-count': '', 'data-zero': tasks.length === 0 ? '1' : '0', 'data-over': over ? '1' : '0', onClick: event => { event.stopPropagation(); if (typeof onWip === 'function') onWip(column.id, wip) }, title: wip > 0 ? `WIP limit ${wip}, currently ${tasks.length}${over ? ' (over the limit, clear some before adding more)' : ''}` : 'No WIP limit set for this column' }, wip > 0 ? `${tasks.length}/${wip}` : String(tasks.length))
               })(),
             ),
           ),
-          h('div', { className: COLUMN_OWNER, 'data-col-owner': '', 'data-empty': owner.length === 0 ? '1' : '0', title: '这一列的默认负责人：卡推进到本列后由它接手' },
+          h('div', { className: COLUMN_OWNER, 'data-col-owner': '', 'data-empty': owner.length === 0 ? '1' : '0', title: 'Default owner of this column: takes over once a card moves here' },
             h('span', { className: owner.length === 0 ? 'min-w-0 truncate rounded-full border border-dashed border-separator-border px-2' : 'min-w-0 truncate rounded-full bg-background-secondary-default px-2' },
               owner.length === 0
-                ? (tasks.length > 0 ? `未配置负责人 · ${tasks.length} 张卡不会自动派` : '未配置负责人')
+                ? (tasks.length > 0 ? `No owner configured · ${tasks.length} card(s) will not be auto-dispatched` : 'No owner configured')
                 : owner),
           ),
           h('div', { className: COLUMN_BODY, 'data-board-column-body': '' },
@@ -344,9 +344,9 @@ function Board({ state, onOpen, onMove, onWip, onCreate, initialProject = '', in
                 /* 从工作台 KPI 点进来时最容易误会：KPI 说「停摆 1 张」，看板却每列都空。
                    两侧现在取同一份判定（同一个 stalledCtx），刚处理掉的卡会立刻消失——把这句写出来。 */
                 title: issueFilter !== ''
-                  ? `没有「${ISSUE_LABEL[issueFilter] ?? issueFilter}」的卡`
-                  : (query !== '' || expertFilter !== '' ? '没有匹配的卡' : '暂无任务'),
-                hint: issueFilter !== '' ? '刚处理掉的卡会立刻从这里消失；点上面的 × 清掉筛选可以看全部卡' : undefined,
+                  ? `No "${ISSUE_LABEL[issueFilter] ?? issueFilter}" cards`
+                  : (query !== '' || expertFilter !== '' ? 'No matching cards' : 'No tasks yet'),
+                hint: issueFilter !== '' ? 'Cards you just handled disappear from here immediately; click the × above to clear the filter and see all cards' : undefined,
               })
               : tasks.slice(0, shown[column.id] ?? COLUMN_PAGE).map(task => h(Card, {
                   key: task.id,
@@ -362,7 +362,7 @@ function Board({ state, onOpen, onMove, onWip, onCreate, initialProject = '', in
                 h(Button, {
                   variant: 'ghost', size: 'xs',
                   onClick: () => setShown(previous => ({ ...previous, [column.id]: (previous[column.id] ?? COLUMN_PAGE) + COLUMN_PAGE })),
-                }, `显示更多（+${tasks.length - (shown[column.id] ?? COLUMN_PAGE)}）`))
+                }, `Show more (+${tasks.length - (shown[column.id] ?? COLUMN_PAGE)})`))
               : null,
           ),
         )

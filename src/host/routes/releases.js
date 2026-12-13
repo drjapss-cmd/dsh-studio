@@ -32,7 +32,7 @@ export async function handleReleasesRoute({ method, route, req, res, store, url 
     const body = await host.readJsonBody(req)
     const state = store.snapshot()
     const release = state.releases.find(item => item.id === String(body.id ?? ''))
-    if (release === undefined) throw new Error('版本不存在')
+    if (release === undefined) throw new Error('Release not found')
     const tasks = state.tasks.filter(task => task.releaseId === release.id)
     host.sendJson(res, 200, {
       ok: true,
@@ -50,14 +50,14 @@ export async function handleReleasesRoute({ method, route, req, res, store, url 
       ? undefined
       : store.snapshot().releases.find(item => item.id === String(raw.id))
     const incoming = sanitizeRelease(known === undefined ? raw : { ...known, ...raw })
-    if (incoming === null) throw new Error('版本至少要填一个版本号或名字')
+    if (incoming === null) throw new Error('A release needs at least a version number or a name')
     /* 发布状态只能由「发布 / 回滚」动作写入：保存入口接受 released / rolled_back，
        等于把审批与发布门禁一起绕过去（真机：状态下拉选「已发布」保存后 releasedAt=0、
        无审批、无部署日志，而「发布」按钮反而变灰）。已发布/已回滚的版本走下面的
        locked 分支保留原状态，编辑备注仍然可用。 */
     const lockedNow = known !== undefined && (known.status === 'released' || known.status === 'rolled_back')
     if (!lockedNow && (incoming.status === 'released' || incoming.status === 'rolled_back')) {
-      throw new Error('「已发布 / 已回滚」只能由「发布」或「回滚」动作写入：保存只能设草稿 / 待发布 / 已审批')
+      throw new Error('"Released / Rolled back" can only be set by the "Release" or "Rollback" actions: saving can only set Draft / Ready to release / Approved')
     }
     let saved = null
     await store.mutate(state => {
@@ -111,7 +111,7 @@ export async function handleReleasesRoute({ method, route, req, res, store, url 
       ? body.taskIds.map(value => String(value))
       : [String(body.taskId ?? '')]
     await store.mutate(state => {
-      if (!state.releases.some(item => item.id === id)) throw new Error('版本不存在')
+      if (!state.releases.some(item => item.id === id)) throw new Error('Release not found')
       for (const task of state.tasks) {
         if (!taskIds.includes(task.id)) continue
         task.releaseId = action === 'remove' ? '' : id
@@ -125,18 +125,18 @@ export async function handleReleasesRoute({ method, route, req, res, store, url 
     const body = await host.readJsonBody(req)
     const id = String(body.id ?? '')
     const action = String(body.action ?? 'add')
-    const by = String(body.by ?? '人').slice(0, 60)
+    const by = String(body.by ?? 'User').slice(0, 60)
     let release = null
     await store.mutate(state => {
       const found = state.releases.find(item => item.id === id)
-      if (found === undefined) throw new Error('版本不存在')
+      if (found === undefined) throw new Error('Release not found')
       if (action === 'add') {
         const label = String(body.text ?? '').trim().slice(0, 200)
-        if (label === '') throw new Error('冒烟项要有内容：写清楚发布前必须验证什么')
+        if (label === '') throw new Error('A smoke item needs content: state clearly what must be verified before release')
         found.smoke.push({ id: `s-${Math.random().toString(36).slice(2, 7)}`, text: label, done: false, by: '', at: 0 })
       } else if (action === 'toggle') {
         const item = found.smoke.find(entry => entry.id === String(body.itemId ?? ''))
-        if (item === undefined) throw new Error('冒烟项不存在')
+        if (item === undefined) throw new Error('Smoke item not found')
         item.done = body.done === undefined ? item.done !== true : body.done === true
         item.by = item.done ? by : ''
         item.at = item.done ? Date.now() : 0
@@ -155,7 +155,7 @@ export async function handleReleasesRoute({ method, route, req, res, store, url 
     let release = null
     await store.mutate(state => {
       const found = state.releases.find(item => item.id === id)
-      if (found === undefined) throw new Error('版本不存在')
+      if (found === undefined) throw new Error('Release not found')
       found.notes = host.releaseNotes(state, found)
       found.updatedAt = Date.now()
       release = { ...found }
@@ -167,22 +167,22 @@ export async function handleReleasesRoute({ method, route, req, res, store, url 
     const body = await host.readJsonBody(req)
     const id = String(body.id ?? '')
     const action = String(body.action ?? 'approve')
-    const by = String(body.by ?? '人').slice(0, 120)
+    const by = String(body.by ?? 'User').slice(0, 120)
     let release = null
     let gate = null
     await store.mutate(state => {
       const found = state.releases.find(item => item.id === id)
-      if (found === undefined) throw new Error('版本不存在')
+      if (found === undefined) throw new Error('Release not found')
       /* 撤销审批：已发布的版本不能撤；撤掉之后回到 candidate，要重新审批才能发布。 */
       if (action === 'revoke') {
-        if (found.status === 'released') throw new Error('已发布的版本不能撤销审批')
+        if (found.status === 'released') throw new Error('A released version cannot have its approval revoked')
         const count = (found.approvals ?? []).length
         found.approvals = []
         found.status = 'candidate'
         found.approveBy = ''
         found.approveAt = 0
         found.deployLog = [...(found.deployLog ?? []), {
-          at: Date.now(), by, action: 'revoke', note: `撤销审批（原 ${count} 条）`,
+          at: Date.now(), by, action: 'revoke', note: `Approval revoked (was ${count})`,
         }].slice(-200)
         found.updatedAt = Date.now()
         release = { ...found }
@@ -192,7 +192,7 @@ export async function handleReleasesRoute({ method, route, req, res, store, url 
       /* 审批动作只看「除了审批之外」的门禁：否则「没审批 → 不许审批」死锁（2026-11-24 e2e 自检抓到，
          面板上的审批按钮也永远灰着）。 */
       gate = host.releaseGate(state, found, { ignoreApproval: true })
-      if (!gate.ready) throw new Error(`门禁没过：${gate.blockers.join('；')}`)
+      if (!gate.ready) throw new Error(`Gate not passed: ${gate.blockers.join('; ')}`)
       found.status = 'approved'
       found.approveBy = by
       found.approveAt = Date.now()
@@ -216,21 +216,21 @@ export async function handleReleasesRoute({ method, route, req, res, store, url 
   if (method === 'POST' && route === '/release/publish') {
     const body = await host.readJsonBody(req)
     const id = String(body.id ?? '')
-    const by = String(body.by ?? '人').slice(0, 120)
+    const by = String(body.by ?? 'User').slice(0, 120)
     let release = null
     let forcedNote = ''
     await store.mutate(state => {
       const found = state.releases.find(item => item.id === id)
-      if (found === undefined) throw new Error('版本不存在')
-      if (found.status === 'released') throw new Error('这个版本已经发布过了')
+      if (found === undefined) throw new Error('Release not found')
+      if (found.status === 'released') throw new Error('This release has already been published')
       const gate = host.releaseGate(state, found)
-      if (!gate.ready) throw new Error(`门禁没过：${gate.blockers.join('；')}`)
+      if (!gate.ready) throw new Error(`Gate not passed: ${gate.blockers.join('; ')}`)
       // 发布准入（可配）：没满足就走强制发布，但必须写原因，留在部署日志里。
       const violations = host.releaseRuleViolations(state, found)
       const forced = violations.length > 0
       const forceNote = String(body.forceNote ?? '').slice(0, 300)
-      if (forced && body.force !== true) throw new Error(`发布准入没过：${violations.join('；')}。确实要发就勾上「强制发布」并写原因`)
-      if (forced && forceNote.trim() === '') throw new Error('强制发布必须写清楚原因（会记进部署日志）')
+      if (forced && body.force !== true) throw new Error(`Release admission not passed: ${violations.join('; ')}. If you really must release, check "Force release" and give a reason`)
+      if (forced && forceNote.trim() === '') throw new Error('A forced release requires a clear reason (it is recorded in the deployment log)')
       found.status = 'released'
       found.releasedAt = Date.now()
       found.approveBy = found.approveBy === '' ? by : found.approveBy
@@ -240,7 +240,7 @@ export async function handleReleasesRoute({ method, route, req, res, store, url 
         at: Date.now(),
         by,
         action: 'publish',
-        note: `tag ${found.tagName || '—'}${found.commitSha === '' ? '' : ` · ${String(found.commitSha).slice(0, 8)}`}${forced ? ` · 强制发布（${violations.join('；')}）原因：${forceNote}` : ''}`,
+        note: `tag ${found.tagName || '—'}${found.commitSha === '' ? '' : ` · ${String(found.commitSha).slice(0, 8)}`}${forced ? ` · Forced release (${violations.join('; ')}) reason: ${forceNote}` : ''}`,
       }].slice(-200)
       found.updatedAt = Date.now()
       release = { ...found }
@@ -249,7 +249,7 @@ export async function handleReleasesRoute({ method, route, req, res, store, url 
       const count = (release.taskIds ?? []).length
       feishuBroadcast(
         store.snapshot().config,
-        `【版本发布】${release.name} ${release.tagName} · ${count} 张卡${forcedNote === '' ? '' : `\n强制发布（${forcedNote}）`}`,
+        `[Release] ${release.name} ${release.tagName} · ${count} cards${forcedNote === '' ? '' : `\nForced release (${forcedNote})`}`,
         'release',
       ).catch(() => undefined)
     }
@@ -260,21 +260,21 @@ export async function handleReleasesRoute({ method, route, req, res, store, url 
     const body = await host.readJsonBody(req)
     const id = String(body.id ?? '')
     const action = String(body.action ?? 'add')
-    const by = String(body.by ?? '人').slice(0, 120)
+    const by = String(body.by ?? 'User').slice(0, 120)
     const note = String(body.note ?? '').slice(0, 600)
     let release = null
     let gate = null
     await store.mutate(state => {
       const found = state.releases.find(item => item.id === id)
-      if (found === undefined) throw new Error('版本不存在')
+      if (found === undefined) throw new Error('Release not found')
       const batches = found.grayBatches ?? []
       if (action === 'add') {
-        if (batches.length >= 20) throw new Error('灰度批次最多 20 批')
+        if (batches.length >= 20) throw new Error('At most 20 staged-rollout batches')
         const percent = Math.max(0, Math.min(100, Number(body.percent) || 0))
-        if (percent <= 0) throw new Error('灰度比例要大于 0，例如 10')
+        if (percent <= 0) throw new Error('Staged-rollout percentage must be greater than 0, e.g. 10')
         batches.push({
           id: `g-${Date.now().toString(36)}`,
-          name: String(body.name ?? '').slice(0, 120) || `第 ${batches.length + 1} 批 ${percent}%`,
+          name: String(body.name ?? '').slice(0, 120) || `Batch ${batches.length + 1} ${percent}%`,
           percent,
           status: 'pending',
           by,
@@ -283,9 +283,9 @@ export async function handleReleasesRoute({ method, route, req, res, store, url 
         })
       } else {
         const target = batches.find(item => item.id === String(body.batchId ?? ''))
-        if (target === undefined) throw new Error('找不到这一批灰度')
+        if (target === undefined) throw new Error('Staged-rollout batch not found')
         if (action === 'advance') {
-          if (target.status === 'passed') throw new Error('这一批已经走完了')
+          if (target.status === 'passed') throw new Error('This batch has already finished')
           target.status = 'passed'
           target.at = Date.now()
           target.note = note || target.note
@@ -293,12 +293,12 @@ export async function handleReleasesRoute({ method, route, req, res, store, url 
           target.status = 'running'
           target.at = Date.now()
         } else if (action === 'rollback') {
-          if (note === '') throw new Error('灰度回滚要写原因')
+          if (note === '') throw new Error('A staged-rollout rollback requires a reason')
           target.status = 'rolled_back'
           target.at = Date.now()
           target.note = note
           found.status = 'rolled_back'
-          found.rollbackReason = `灰度「${target.name}」回滚：${note}`
+          found.rollbackReason = `Staged rollout "${target.name}" rolled back: ${note}`
         } else {
           throw new Error(`unknown gray action: ${action}`)
         }
@@ -306,7 +306,7 @@ export async function handleReleasesRoute({ method, route, req, res, store, url 
       }
       found.grayBatches = batches
       found.deployLog = [...(found.deployLog ?? []), {
-        at: Date.now(), by, action: `gray-${action}`, note: note || `${batches.length} 批`,
+        at: Date.now(), by, action: `gray-${action}`, note: note || `${batches.length} batches`,
       }].slice(-200)
       found.updatedAt = Date.now()
       release = { ...found }
@@ -319,18 +319,18 @@ export async function handleReleasesRoute({ method, route, req, res, store, url 
     const body = await host.readJsonBody(req)
     const id = String(body.id ?? '')
     const envId = String(body.env ?? '')
-    const by = String(body.by ?? '人').slice(0, 120)
+    const by = String(body.by ?? 'User').slice(0, 120)
     const note = String(body.note ?? '').trim().slice(0, 600)
     let release = null
     let deploys = []
     await store.mutate(state => {
       const found = state.releases.find(item => item.id === id)
-      if (found === undefined) throw new Error('版本不存在')
+      if (found === undefined) throw new Error('Release not found')
       const env = (state.config.environments ?? []).find(item => item.id === envId)
-      if (env === undefined) throw new Error('先选一个部署环境（设置 → 环境里可以加）')
+      if (env === undefined) throw new Error('Choose a deployment environment first (you can add one under Settings → Environments)')
       // 只写一条记录，不碰任何部署系统：平台不触发 CD。
       found.deployLog = [...(found.deployLog ?? []), {
-        at: Date.now(), by, action: 'deploy', env: env.id, note: note || `登记部署到「${env.name}」`,
+        at: Date.now(), by, action: 'deploy', env: env.id, note: note || `Recorded deployment to "${env.name}"`,
       }].slice(-200)
       found.updatedAt = Date.now()
       deploys = host.releaseDeploys(state, found)
@@ -343,16 +343,16 @@ export async function handleReleasesRoute({ method, route, req, res, store, url 
     const body = await host.readJsonBody(req)
     const id = String(body.id ?? '')
     const reason = String(body.reason ?? '').trim().slice(0, 600)
-    if (reason === '') throw new Error('回滚要写清楚原因，之后复盘要用')
+    if (reason === '') throw new Error('A rollback requires a clear reason; it is needed for the later review')
     let release = null
     await store.mutate(state => {
       const found = state.releases.find(item => item.id === id)
-      if (found === undefined) throw new Error('版本不存在')
-      if (found.status !== 'released') throw new Error('只有已发布的版本才能回滚')
+      if (found === undefined) throw new Error('Release not found')
+      if (found.status !== 'released') throw new Error('Only a released version can be rolled back')
       found.status = 'rolled_back'
       found.rollbackReason = reason
       found.deployLog = [...(found.deployLog ?? []), {
-        at: Date.now(), by: String(body.by ?? '人').slice(0, 120), action: 'rollback', note: reason,
+        at: Date.now(), by: String(body.by ?? 'User').slice(0, 120), action: 'rollback', note: reason,
       }].slice(-200)
       found.updatedAt = Date.now()
       release = { ...found }

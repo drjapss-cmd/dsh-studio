@@ -12,7 +12,7 @@ export const parseSteps = (text) => String(text ?? '')
       const step = { method, url }
       if (expectRaw !== undefined && /^\d{3}$/.test(expectRaw)) step.expectStatus = Number(expectRaw)
       if (extractRaw !== undefined && extractRaw !== '') {
-        // 提取变量：写 data.token 就自动叫 token；写 token=data.token 可以自己命名。
+        // Extract variables: writing data.token names it token automatically; token=data.token lets you pick the name.
         const eq = extractRaw.indexOf('=')
         const name = eq > 0
           ? extractRaw.slice(0, eq).trim()

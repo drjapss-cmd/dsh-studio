@@ -44,7 +44,7 @@ text =
           { name: 'main', key: PANEL_ID }, StudioPage,
         )))
         disposers.push(ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
-          { name: 'sidebar.panellist', id: PANEL_ID, order: 12, label: () => '需求&任务工作空间' }, StudioIcon,
+          { name: 'sidebar.panellist', id: PANEL_ID, order: 12, label: () => 'Studio' }, StudioIcon,
         )))
         const cleanup = () => { for (const dispose of disposers.splice(0).reverse()) dispose() }
         if (typeof ctx.effect === 'function') ctx.effect(() => cleanup)

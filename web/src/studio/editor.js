@@ -1,8 +1,8 @@
 /* Small list editor: a title, a hint, add button and a per-row renderer.
  *
- * 外观走 BoardUI token：卡片表面 rounded-xl + border-separator-border + bg-background-primary-default，
- * 标题行 text-body-2-semibold，提示 text-caption-1-regular，动作是 boardui/index 的 Button。
- * 三个设置面板（集成 / 人员 / 平台）都用这个壳，改这里会一起变。
+ * Styling uses BoardUI tokens: card surface rounded-xl + border-separator-border + bg-background-primary-default,
+ * title row text-body-2-semibold, hint text-caption-1-regular, actions are the Button from boardui/index.
+ * The three settings panels (Integrations / People / Platform) all use this shell, so changes here affect all of them.
  */
 
 import { Button } from '../boardui/index'
@@ -18,11 +18,11 @@ function Editor({ title, hint, rows, onAdd, addLabel, render, empty }) {
   return h('div', { className: SURFACE, 'data-editor': '' },
     h('div', { className: HEAD },
       h('span', { className: HEAD_TITLE }, title),
-      h(Button, { variant: 'secondary', size: 'sm', onClick: onAdd }, addLabel ?? '新增'),
+      h(Button, { variant: 'secondary', size: 'sm', onClick: onAdd }, addLabel ?? 'Add'),
     ),
     h('div', { className: BODY },
       hint !== undefined ? h('div', { className: HINT }, hint) : null,
-      rows.length === 0 ? h('div', { className: HINT }, empty ?? '还没有内容。') : null,
+      rows.length === 0 ? h('div', { className: HINT }, empty ?? 'Nothing here yet.') : null,
       rows.map(render),
     ),
   )

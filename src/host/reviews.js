@@ -30,20 +30,20 @@ export function resolveRequirement(state, ref) {
 export function requirementRefHint(state, ref) {
   const list = (Array.isArray(state?.requirements) ? state.requirements : [])
     .slice(0, 8)
-    .map(item => `${item.code || item.id}（${item.id}）`)
-  return `找不到需求「${String(ref ?? '').trim()}」。可用的有：${list.join('、') || '（还没有需求）'}；`
-    + '编号形如 REQ-2026-001，内部 id 形如 req-078f16 —— 两个都能传，会自动归一。'
+    .map(item => `${item.code || item.id} (${item.id})`)
+  return `Requirement "${String(ref ?? '').trim()}" not found. Available: ${list.join(', ') || '(no requirements yet)'}; `
+    + 'Codes look like REQ-2026-001 and internal ids like req-078f16 - either can be passed and is normalized automatically.'
 }
 
 /** 需求评审：submit（提交评审）/ approve（通过）/ reject（打回）。 */
-export async function reviewRequirement(store, { id, decision = 'approve', by = '人', note = '' }) {
+export async function reviewRequirement(store, { id, decision = 'approve', by = 'User', note = '' }) {
   const snapshot = store.snapshot()
   const target = resolveRequirement(snapshot, id)
   if (target === undefined) throw new Error(requirementRefHint(snapshot, id))
   const action = String(decision ?? 'approve')
-  if (!['submit', 'approve', 'reject'].includes(action)) throw new Error('未知的评审动作：submit / approve / reject')
-  if (action === 'reject' && String(note ?? '').trim() === '') throw new Error('打回要说清楚哪里不行，写一句评审意见')
-  const actor = String(by ?? '人').slice(0, 60) || '人'
+  if (!['submit', 'approve', 'reject'].includes(action)) throw new Error('Unknown review action: submit / approve / reject')
+  if (action === 'reject' && String(note ?? '').trim() === '') throw new Error('When rejecting, say what is wrong: write a review comment')
+  const actor = String(by ?? 'User').slice(0, 60) || 'User'
   await store.mutate(state => {
     const found = state.requirements.find(item => item.id === target.id)
     if (found === undefined) return
@@ -64,9 +64,9 @@ export async function reviewRequirement(store, { id, decision = 'approve', by = 
 }
 
 /** 设计评审 / 多稿定案：合并而不是覆盖（只带 diff 的调用不该把 link/status 抹掉）。 */
-export async function saveTaskDesign(store, taskId, incoming, by = '人') {
+export async function saveTaskDesign(store, taskId, incoming, by = 'User') {
   const patch = incoming !== null && typeof incoming === 'object' ? { ...incoming } : {}
-  const actor = String(by ?? '人').slice(0, 40)
+  const actor = String(by ?? 'User').slice(0, 40)
   let design = null
   /* 每一稿的作者：新稿没写 by 就记成这次提交的人 —— 评审时才能判断是不是自审。 */
   if (Array.isArray(patch.drafts)) {
@@ -93,7 +93,7 @@ export async function saveTaskDesign(store, taskId, incoming, by = '人') {
       return isSelfReview(name, actor)
     })
     if (selfReview) {
-      throw new Error(`设计不能自审：这 ${drafts.length} 稿都是「${actor}」放的。评审结论要另一个专家或人来下（例如 @架构师 代评审，或用面板以「人」的身份通过），通过后再定案推进`)
+      throw new Error(`A design cannot be self-reviewed: all ${drafts.length} drafts were added by "${actor}". The review verdict must come from another expert or a person (e.g. @Architect reviews on its behalf, or approve from the panel as a person), then finalize and move on`)
     }
   }
   await store.mutate(state => {
@@ -108,14 +108,14 @@ export async function saveTaskDesign(store, taskId, incoming, by = '人') {
     const chosenBefore = String(task.design?.chosenId ?? '')
     design = merged
     task.design = design
-    if (rejected) task.history.push({ at: Date.now(), by: actor, status: task.status, note: `设计评审打回（已退回待评审）：${String(design?.note ?? '').slice(0, 120) || '要求修改'}` })
+    if (rejected) task.history.push({ at: Date.now(), by: actor, status: task.status, note: `Design review rejected (sent back to In Review): ${String(design?.note ?? '').slice(0, 120) || 'changes requested'}` })
     // 还原度顺手写进验收清单：验收时不用再回抽屉里找数字。
     if (design !== null && design.diff !== null) task.checklist = applyFidelityItem(task.checklist, design.diff.percent)
     if (design !== null && design.spec !== null) task.checklist = applySpecItem(task.checklist, design.spec)
     // 定案是一次决定，不只是改个字段：谁在哪天选了哪一稿要能查。
     if (design !== null && design.chosenId !== '' && design.chosenId !== chosenBefore) {
       const picked = (design.drafts ?? []).find(item => item.id === design.chosenId)
-      task.history.push({ at: Date.now(), by: actor, status: task.status, note: `设计定案：${picked?.name ?? design.chosenId}` })
+      task.history.push({ at: Date.now(), by: actor, status: task.status, note: `Design finalized: ${picked?.name ?? design.chosenId}` })
     }
     /* 设计被退回（或改回未评审），而卡已经越过设计闸门列：把卡退回「设计」列。
        否则研发在等架构定稿、架构在等研发改，两边互相指向（2026-12-01 真机：p18 卡在开发中，
@@ -124,12 +124,12 @@ export async function saveTaskDesign(store, taskId, incoming, by = '人') {
     const pastDesign = ['dev', 'review', 'test', 'accept', 'done'].includes(String(task.status ?? ''))
     const pullBack = rejected && pastDesign ? 'design' : designPullBack(state.config, { ...task, design })
     if (pullBack !== '' && pullBack !== task.status) {
-      const label = rejected ? '被打回' : ({ pending: '还没评审', changes_requested: '要求修改' }[String(design?.status ?? '')] ?? '没有记录')
-      task.history.push({ at: Date.now(), by: actor, status: pullBack, note: `设计退回：方案${label}，先把方案定案再进开发` })
+      const label = rejected ? 'was rejected' : ({ pending: 'is not reviewed yet', changes_requested: 'requested changes' }[String(design?.status ?? '')] ?? 'has no record')
+      task.history.push({ at: Date.now(), by: actor, status: pullBack, note: `Design sent back: the design ${label}; finalize the design before development` })
       task.status = pullBack
     }
     task.updatedAt = Date.now()
-    task.history.push({ at: task.updatedAt, by: actor, status: task.status, note: `设计评审：${design?.status ?? 'pending'}` })
+    task.history.push({ at: task.updatedAt, by: actor, status: task.status, note: `Design review: ${design?.status ?? 'pending'}` })
   })
   return design
 }

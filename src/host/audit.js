@@ -1,4 +1,4 @@
-/* 审计条目的数据形状：只留摘要，不记正文与密钥。从 domain.js 抬出来。 */
+/* Shape of audit entries: summary only, no bodies or secrets. Extracted from domain.js. */
 
 export function sanitizeAuditEntry(raw, index) {
   const input = raw !== null && typeof raw === 'object' ? raw : {}
@@ -7,7 +7,7 @@ export function sanitizeAuditEntry(raw, index) {
   return {
     id: String(input.id ?? `au-${index}`).slice(0, 60),
     at: Number.isFinite(input.at) ? Number(input.at) : 0,
-    by: String(input.by ?? '').slice(0, 40) || '人',
+    by: String(input.by ?? '').slice(0, 40) || 'User',
     route,
     level: ['read', 'write', 'admin'].includes(input.level) ? input.level : 'write',
     status: Number.isFinite(input.status) ? Number(input.status) : 0,
@@ -26,8 +26,7 @@ export function sanitizeAudit(input) {
   return out
 }
 
-/** 审计摘要：从请求体里挑几个「能定位到是哪件事」的字段，**不记正文、不记密钥**。
- *  以前住在 index.js；index.js 有 2700 行棘轮，纯形状函数本来就该在这里。 */
+/** Audit summary: picks a few fields from the request body that identify what happened; **no bodies, no secrets**. */
 export function auditSummary(body) {
   if (body === null || typeof body !== 'object') return ''
   const parts = []

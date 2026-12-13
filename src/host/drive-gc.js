@@ -42,18 +42,18 @@ export function classifyDriveFolders(items, references = {}) {
     const token = String(item?.token ?? '')
     const type = String(item?.type ?? item?.file_type ?? '')
     if (token === '') continue
-    if (type !== '' && type !== 'folder') { keep.push({ name, token, reason: '不是文件夹' }); continue }
-    if (requirementTokens.has(token)) { keep.push({ name, token, reason: '需求台账在用' }); continue }
-    if (unassigned !== '' && token === unassigned) { keep.push({ name, token, reason: '未归属项目目录' }); continue }
-    if (staleProjectTokens.has(token)) { orphan.push({ name, token, reason: '项目已删除，目录没人认领' }); continue }
-    if (projectTokens.has(token)) { keep.push({ name, token, reason: '项目台账在用' }); continue }
-    if (REQUIREMENT_NAME.test(name)) { orphan.push({ name, token, reason: 'REQ-* 目录，台账里没有它' }); continue }
-    keep.push({ name, token, reason: '不是 REQ-* 目录，保留' })
+    if (type !== '' && type !== 'folder') { keep.push({ name, token, reason: 'Not a folder' }); continue }
+    if (requirementTokens.has(token)) { keep.push({ name, token, reason: 'In use by the requirement ledger' }); continue }
+    if (unassigned !== '' && token === unassigned) { keep.push({ name, token, reason: 'Unassigned-project folder' }); continue }
+    if (staleProjectTokens.has(token)) { orphan.push({ name, token, reason: 'Project deleted; folder is unclaimed' }); continue }
+    if (projectTokens.has(token)) { keep.push({ name, token, reason: 'In use by the project ledger' }); continue }
+    if (REQUIREMENT_NAME.test(name)) { orphan.push({ name, token, reason: 'REQ-* folder not found in the ledger' }); continue }
+    keep.push({ name, token, reason: 'Not a REQ-* folder; kept' })
   }
   return { keep, orphan }
 }
 
 /** 给人看的一行摘要。 */
 export function gcSummary(result) {
-  return `保留 ${result.keep.length} 个，孤儿 ${result.orphan.length} 个`
+  return `Kept ${result.keep.length}, orphaned ${result.orphan.length}`
 }

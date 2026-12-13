@@ -72,12 +72,12 @@ export function feedBody(buffer, options = {}) {
   if (texts.length > 0) parts.push(clip(texts[texts.length - 1], textMax))
   const tools = [...new Set((buffer?.tools ?? []).filter(Boolean))]
   const meta = []
-  if (tools.length > 0) meta.push(`工具：${tools.slice(0, toolsMax).join(' · ')}${tools.length > toolsMax ? ` 等 ${tools.length} 个` : ''}`)
+  if (tools.length > 0) meta.push(`Tools: ${tools.slice(0, toolsMax).join(' · ')}${tools.length > toolsMax ? ` and ${tools.length - toolsMax} more` : ''}`)
   const model = String(buffer?.model ?? '').trim()
-  if (model !== '') meta.push(`模型：${buffer?.provider ? `${buffer.provider}/` : ''}${model}`)
-  if (meta.length > 0) parts.push(`<sub>${meta.join(' ｜ ')}</sub>`)
+  if (model !== '') meta.push(`Model: ${buffer?.provider ? `${buffer.provider}/` : ''}${model}`)
+  if (meta.length > 0) parts.push(`<sub>${meta.join(' | ')}</sub>`)
   if (parts.length === 0) return ''
-  return `${parts.join('\n\n')}\n\n<sub>（派单会话自动播报${options.final === true ? ' · 本轮结束' : ''}）</sub>`
+  return `${parts.join('\n\n')}\n\n<sub>(Automatic run feed from the dispatch session${options.final === true ? ' · end of turn' : ''})</sub>`
 }
 
 /** 节流：距离上次播报不足 minMs 就先攒着；除非是本轮结束（强制发）。 */
@@ -97,19 +97,19 @@ export function shouldFlush(buffer, now, options = {}) {
  * 两种都写清「发生了什么、去哪儿改」，因为卡上的评论是唯一能让人事后追责的痕迹。
  */
 export function approvalNote(req, mode = 'deny') {
-  const tool = String(req?.toolName ?? '未知工具')
+  const tool = String(req?.toolName ?? 'unknown tool')
   const reason = String(req?.reason ?? '').trim()
   if (mode === 'allow') {
     return [
-      `「${tool}」需要提权，派单会话已自动批准（设置 → 自动派单 → 提权审批 = 自动批准）。`,
-      reason === '' ? '' : `请求理由：${clip(reason, 160)}`,
-      '这一步是真的放行了：它可能写到了工作区之外。不想放行就把「提权审批」改成自动拒绝，或者把沙箱档位调窄。',
+      `"${tool}" requires elevated permissions; the dispatch session approved it automatically (Settings → Auto-dispatch → Elevation approval = Auto-approve).`,
+      reason === '' ? '' : `Reason given: ${clip(reason, 160)}`,
+      'This step was really allowed through: it may have written outside the workspace. To stop that, set "Elevation approval" to Auto-deny, or narrow the sandbox level.',
     ].filter(Boolean).join('\n\n')
   }
   return [
-    `「${tool}」需要提权，派单会话里已自动拒绝——派单跑在沙箱里，提权审批没有人实时盯着，等下去只会把整轮挂死（真机踩过：架构师会话卡在 plugin_manager 审批上三小时）。`,
-    reason === '' ? '' : `请求理由：${clip(reason, 160)}`,
-    '要放行就把「设置 → 自动派单 → 提权审批」改成自动批准（等于始终允许完全访问），或者把沙箱档位调宽；也可以人在面板上手动跑这一次。',
+    `"${tool}" requires elevated permissions and was denied automatically in the dispatch session. Dispatches run in a sandbox and nobody watches elevation approvals in real time, so waiting would only hang the whole turn (seen on a real machine: an Architect session stuck on a plugin_manager approval for three hours).`,
+    reason === '' ? '' : `Reason given: ${clip(reason, 160)}`,
+    'To allow it, set "Settings → Auto-dispatch → Elevation approval" to Auto-approve (equivalent to always allowing full access), or widen the sandbox level. You can also run this one manually from the panel.',
   ].filter(Boolean).join('\n\n')
 }
 

@@ -6,7 +6,7 @@
 // and fall back safely when the kit is missing.
 import * as React from 'react'
 import { cn } from '../lib/utils.js'
-// 这五个原来来自 shadcn 的 ui.jsx，现在统一走 BoardUI（组件源码 + 适配层）。
+// These five used to come from shadcn ui.jsx; they now all go through BoardUI (component source + adapter layer).
 import { Button, Input, Textarea } from '../boardui/index'
 import { Label } from '../components/base/input/label'
 import { Badge } from '../components/base/badges/badge'
@@ -23,8 +23,8 @@ import { ConfirmDialog as BoarduiConfirmDialog } from '../boardui/dialog'
    ({ title, hint, onClose, footer, children }) but backed by Radix Dialog, so
    it gets focus trapping, Esc handling, scroll lock and aria wiring for free. */
 export function SheetDrawer({ title, hint, onClose, footer, children }) {
-  // 抽屉本身换成我们自己用 react-aria Modal 写的等价物（见 boardui/drawer.tsx）：
-  // Esc 关闭、焦点锁定与归还、portal 都由 react-aria 负责，不用再手挂 keydown。
+  // The drawer itself is replaced by our own react-aria Modal equivalent (see boardui/drawer.tsx):
+  // Esc to close, focus trap and restore, and portal are all handled by react-aria; no manual keydown needed.
   return (
     <BoarduiDrawer title={title} hint={hint} onClose={onClose} footer={footer}>
       {children}
@@ -40,9 +40,9 @@ export function SheetDrawer({ title, hint, onClose, footer, children }) {
 export { TabsBar } from './tabs-bar.jsx'
 
 export function SegGroup({ value, onChange, options, className }) {
-  // 官方 SegmentedControl（分段控件）：这才是「互斥按钮组」该用的组件，
-  // 之前用胶囊（PillTab）是视图切换的语义，用错了。
-  // 外壳只补 token + 工具类：圆角/描边/底色都来自 BoardUI，不再挂手写类。
+  // Official SegmentedControl: this is the right component for a "mutually exclusive button group";
+  // the earlier PillTab has view-switching semantics and was the wrong choice.
+  // The shell only adds tokens + utility classes: radius/border/background all come from BoardUI, no hand-written classes.
   return (
     <BoarduiSegmented
       selectedKeys={[value]}
@@ -63,8 +63,8 @@ export function SegGroup({ value, onChange, options, className }) {
 
 /* ------------------------------------------------------ tooltip wrapper --- */
 export function Tip({ label, children }) {
-  // 官方 Tooltip（TooltipTrigger + Tooltip）：原来挂在 Radix Tooltip 上。
-  // react-aria 的 trigger 会克隆子元素挂事件，所以子元素必须是单个可交互节点。
+  // Official Tooltip (TooltipTrigger + Tooltip): previously built on Radix Tooltip.
+  // The react-aria trigger clones its child to attach events, so the child must be a single interactive node.
   if (!label) return children
   return (
     <BoarduiTooltipTrigger delay={260}>
@@ -75,12 +75,12 @@ export function Tip({ label, children }) {
 }
 
 /* ------------------------------------------------------------- progress --- */
-/* 原来是自己用 Radix Progress 拼的 8px 条。BoardUI 有现成的两个组件：
-   Meter（已知区间里的一个量，带 tone）和 ProgressBar（向完成推进的任务）。
-   看板里那些「本列占 X%」是**量**，而且要靠 tone 表达 over/warn，所以走 Meter ——
-   它就是画在 ProgressBar 同一条轨道上的，视觉一致。
-   注：这两个组件只存在于官方 registry（www.boardui.com/r/<name>.json），
-   公开仓库 main 里没有 —— 之前就是因此误判「BoardUI 没有进度条」。 */
+/* This used to be a hand-built 8px bar on Radix Progress. BoardUI has two ready-made components:
+   Meter (a quantity within a known range, with tone) and ProgressBar (a task advancing toward completion).
+   The "this column is X%" bars on the board are **quantities** and need tone to express over/warn, so they use Meter —
+   it is drawn on the same track as ProgressBar, so the look is consistent.
+   Note: these two components only exist in the official registry (www.boardui.com/r/<name>.json),
+   not in the public repo main — which is why we once wrongly concluded "BoardUI has no progress bar". */
 const METER_TONE = { over: 'error', warn: 'warning' }
 
 export function ProgressBar({ value, tone, className, size = 'md', label }) {
@@ -97,7 +97,7 @@ export function ProgressBar({ value, tone, className, size = 'md', label }) {
   )
 }
 
-/** 需要「任务推进」语义（role=progressbar）时用这个，不要再用 Meter 顶替。 */
+/** Use this when you need "task progress" semantics (role=progressbar); do not substitute Meter. */
 export { BoarduiProgressBar as Progress }
 
 export { Button, Input, Textarea, Label, Badge }
@@ -113,8 +113,8 @@ export function DialogBox({
   title,
   message,
   danger = false,
-  okText = '确定',
-  cancelText = '取消',
+  okText = 'OK',
+  cancelText = 'Cancel',
   input = false,
   value = '',
   placeholder = '',
@@ -122,8 +122,8 @@ export function DialogBox({
   onOk,
   onCancel,
 }) {
-  // 弹窗换成自己用 react-aria Modal 写的等价物（见 boardui/dialog.tsx）：
-  // 焦点锁定 / Esc / 焦点归还都交给 react-aria，样式用 BoardUI 的 token。
+  // The dialog is replaced by our own react-aria Modal equivalent (see boardui/dialog.tsx):
+  // Focus trap / Esc / focus restore are all left to react-aria; styling uses BoardUI tokens.
   return (
     <BoarduiConfirmDialog
       open={open === true}

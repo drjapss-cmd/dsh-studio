@@ -10,11 +10,11 @@
 
 /** 五段式：顺序就是展示顺序。 */
 export const HANDOFF_FIELDS = [
-  ['decision', '决策'],
-  ['assumptions', '假设'],
-  ['openQuestions', '未决'],
-  ['risks', '风险'],
-  ['impactScope', '影响面'],
+  ['decision', 'Decision'],
+  ['assumptions', 'Assumptions'],
+  ['openQuestions', 'Open questions'],
+  ['risks', 'Risks'],
+  ['impactScope', 'Impact scope'],
 ]
 
 /** 单段上限：够写清一段结论，又不至于把卡撑成文档。 */
@@ -66,5 +66,5 @@ export function handoffBlock(handoff) {
   const lines = handoffLines(handoff)
   if (lines.length === 0) return ''
   const by = String(handoff?.by ?? '').trim()
-  return `\n这张卡的交接契约（上一棒留下的结论，先读它，再看下面的评论）：\n${lines.map(item => `- ${item.label}：${item.text}`).join('\n')}${by === '' ? '' : `\n（交接人：${by}）`}`
+  return `\nHandoff contract for this card (conclusions left by the previous step; read it first, then the comments below):\n${lines.map(item => `- ${item.label}: ${item.text}`).join('\n')}${by === '' ? '' : `\n(Handed off by: ${by})`}`
 }

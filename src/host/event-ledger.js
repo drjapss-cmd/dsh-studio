@@ -1,17 +1,17 @@
-/* 事件账本（纯函数）。
+/* Event ledger (pure functions).
  *
- * 为什么要有：webhook 收到的事件以前是**闭包里直接发**的——库里没留痕，
- * 事后问「这条 seq 是什么时候发的、内容对不对」根本查不到（产品定义第 7 条：
- * webhook 收到的每个 seq 都必须能在 events 查到）。
+ * Why it exists: events delivered to webhooks used to be **sent directly from a closure**, leaving no trace
+ * in the store, so afterwards there was no way to ask "when was this seq sent and was the content right?"
+ * (product rule #7: every seq a webhook receives must be queryable in events).
  *
- * 这里只做账本的形状与追加：单调 seq、保留最近 N 条、坏数据当没有。
- * 「先落账再投递」的顺序在 events.js 里保证。
+ * This module only handles the ledger shape and appends: monotonic seq, keep the latest N, treat bad data as absent.
+ * The "record first, then deliver" ordering is guaranteed in events.js.
  */
 
 export const EVENT_LEDGER_SIDE_KEY = 'event-ledger'
 export const EVENT_LEDGER_CAP = 500
 
-/** 账本清洗：seq 只增不减，事件必须是对象。 */
+/** Ledger sanitizing: seq only grows, events must be objects. */
 export function sanitizeLedger(raw) {
   const source = raw !== null && typeof raw === 'object' ? raw : {}
   const seq = Number(source.seq) > 0 ? Math.floor(Number(source.seq)) : 0
@@ -29,7 +29,7 @@ export function sanitizeLedger(raw) {
   return { seq: Math.max(seq, events.length > 0 ? events[events.length - 1].seq : 0), events }
 }
 
-/** 追加一批事件：给每条分配 seq，返回新账本 + 带 seq 的事件（顺序不变）。 */
+/** Append a batch of events: assign each a seq; returns the new ledger + the events with seq (order unchanged). */
 export function appendEvents(raw, batch, cap = EVENT_LEDGER_CAP) {
   const ledger = sanitizeLedger(raw)
   const list = Array.isArray(batch) ? batch.filter(item => item !== null && typeof item === 'object') : []
@@ -46,12 +46,12 @@ export function appendEvents(raw, batch, cap = EVENT_LEDGER_CAP) {
     ledger.events.push(entry)
     stamped.push({ ...event, seq })
   }
-  // 只留最近 cap 条：账本用于排障与对账，不是永久审计（审计另有 recordAudit）。
+  // Keep only the latest cap entries: the ledger is for troubleshooting and reconciliation, not permanent audit (see recordAudit).
   if (ledger.events.length > cap) ledger.events.splice(0, ledger.events.length - cap)
   return { ledger: { seq, events: ledger.events }, stamped }
 }
 
-/** 查账本：since 之后的事件（不含 since），按 seq 升序。 */
+/** Query the ledger: events after since (exclusive), ascending by seq. */
 export function queryLedger(raw, options = {}) {
   const ledger = sanitizeLedger(raw)
   const since = Number(options.since) > 0 ? Math.floor(Number(options.since)) : 0

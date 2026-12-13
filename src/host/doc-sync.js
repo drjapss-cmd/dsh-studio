@@ -40,7 +40,7 @@ async function runSync(store, taskId, artifactId, io = {}) {
   const sinks = {}
 
   if (plan.sinks.includes('weknora')) {
-    if (typeof buildMarkdown !== 'function') throw new Error('WeKnora 出口需要 buildMarkdown')
+    if (typeof buildMarkdown !== 'function') throw new Error('The WeKnora sink needs buildMarkdown')
     const markdown = await buildMarkdown(task, artifact, state.config, requirement)
     const title = `${task.code || task.id} ${artifact.title}`.trim()
     const previous = artifact.docs?.weknora ?? {}
@@ -60,7 +60,7 @@ async function runSync(store, taskId, artifactId, io = {}) {
       at: Date.now(),
       replaced: result.replaced === true,
       // 入库成功但 reparse 失败：文档在库里，可检索不到——把 warning 留在 error 位，别让人以为已经好了。
-      error: result.ok === true ? String(result.warning ?? '') : String(result.error ?? '入库失败'),
+      error: result.ok === true ? String(result.warning ?? '') : String(result.error ?? 'Ingestion failed'),
     }
     await store.mutate(draft => {
       const card = draft.tasks.find(item => item.id === taskId)
@@ -69,11 +69,11 @@ async function runSync(store, taskId, artifactId, io = {}) {
     })
     sinks.weknora = { ok: result.ok === true, ...record }
     // 主从不许反转：只有 WeKnora 本身就是主出口时，失败才抛出去挡住登记。
-    if (result.ok !== true && plan.primary === 'weknora') throw new Error(`WeKnora 入库失败：${record.error}`)
+    if (result.ok !== true && plan.primary === 'weknora') throw new Error(`WeKnora ingestion failed: ${record.error}`)
   }
 
   if (plan.sinks.includes('feishu')) {
-    if (typeof writeFeishu !== 'function') throw new Error('飞书出口需要 writeFeishu')
+    if (typeof writeFeishu !== 'function') throw new Error('The Feishu sink needs writeFeishu')
     const doc = await writeFeishu(store, taskId, artifactId)
     // 保持老返回值：调用方（工具 / 路由）读的是 doc.token / doc.url。
     return { ...doc, provider: plan.provider, primary: plan.primary, sinks: { ...sinks, feishu: doc } }

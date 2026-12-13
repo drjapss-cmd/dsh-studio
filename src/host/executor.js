@@ -69,33 +69,33 @@ export async function autoVerifyCoding(store, taskId) {
     const missingFiles = (report.missingFiles ?? []).length
     target.history = [...(target.history ?? []), {
       at: Date.now(),
-      by: '系统',
+      by: 'System',
       status: target.status,
       note: skipped
-        ? '代码事实没法核对：' + report.skipped
+        ? 'Code facts cannot be verified: ' + report.skipped
         : report.ok === true
-          ? '代码事实核对通过'
-          : '代码事实核对不通过：' + missingCommits + ' 个提交 / ' + missingFiles + ' 个文件在仓库里找不到',
+          ? 'Code facts verified'
+          : 'Code fact check failed: ' + missingCommits + ' commits / ' + missingFiles + ' files not found in the repository',
     }]
   })
   if (report.ok !== true && report.skipped === undefined) {
-    emitEvent('gate/blocked', { taskId, gate: 'coding', blockers: ['代码事实核对不通过'] })
+    emitEvent('gate/blocked', { taskId, gate: 'coding', blockers: ['Code fact check failed'] })
   }
   return report
 }
 export async function verifyCodingRecord(state, task) {
   const coding = task?.coding ?? null
-  if (coding === null || coding === undefined) return { ok: false, skipped: '这张卡还没有执行记录' }
+  if (coding === null || coding === undefined) return { ok: false, skipped: 'This card has no run record yet' }
   const info = task?.worktree ?? null
   if (info === null || String(info.path ?? '').trim() === '') {
-    return { ok: false, skipped: '这张卡没有 worktree（隔离没开或还没建），读不到代码事实' }
+    return { ok: false, skipped: 'This card has no worktree (isolation is off or not created yet), so code facts cannot be read' }
   }
   const dir = String(info.path)
   const git = async (...args) => runCommand('git', ['-C', dir, ...args], 30000)
   const head = await git('rev-parse', '--abbrev-ref', 'HEAD')
   if (head.ok !== true) {
     const reason = (head.stderr || '').trim().split('\n')[0] ?? ''
-    return { ok: false, skipped: `读不到这个 worktree 的 git 仓库${reason === '' ? '' : `：${reason}`}`.slice(0, 300) }
+    return { ok: false, skipped: `Cannot read the git repository of this worktree${reason === '' ? '' : `: ${reason}`}`.slice(0, 300) }
   }
   const branch = String(head.stdout ?? '').trim()
   const log = await git('log', '--format=%H', '-n', '200')
@@ -123,7 +123,7 @@ export async function verifyCodingRecord(state, task) {
   if (baseUsed === '') {
     return {
       ok: false,
-      skipped: `基线分支解析不到（试过 ${candidates.join(' / ')}）：worktree.base 可能为空，或这条分支不包含任何已知基线——读不到「相对基线的改动」，不做判断`.slice(0, 300),
+      skipped: `Cannot resolve the baseline branch (tried ${candidates.join(' / ')}): worktree.base may be empty, or this branch contains no known baseline -- cannot read "changes relative to baseline", so no judgement is made`.slice(0, 300),
     }
   }
   /* 基线已经包含 HEAD（研发把分支提交并进了 master）时，「相对基线」天然是 0 个文件 ——
@@ -194,7 +194,7 @@ export { hostAllowed }
 /** 把用例里的相对 URL 拼成绝对地址；不允许的 host 直接抛。 */
 export function resolveCaseUrl(http, env, config) {
   const raw = String(http?.url ?? '').trim()
-  if (raw.length === 0) throw new Error('这条用例没有配请求地址')
+  if (raw.length === 0) throw new Error('This test case has no request URL configured')
   return resolveAllowedUrl(raw, env.baseUrl, config.testing.allowHosts)
 }
 
@@ -249,7 +249,7 @@ export function resolveTestingEnv(config, options = {}) {
   const configured = envs.find(item => item.id === envId) ?? envs[0]
   if (configured !== undefined) return { env: configured, fallback: false }
   const origin = String(options.origin ?? '').trim()
-  if (origin !== '') return { env: { id: 'inline', name: '本机回退（未配置测试环境）', baseUrl: origin, inline: true }, fallback: true }
+  if (origin !== '') return { env: { id: 'inline', name: 'Local fallback (no test environment configured)', baseUrl: origin, inline: true }, fallback: true }
   return { env: undefined, fallback: false }
 }
 
@@ -261,16 +261,16 @@ export function resolveTestingEnv(config, options = {}) {
 export async function probeEnv(env, config, timeoutMs = 5000) {
   const baseUrl = String(env?.baseUrl ?? '').trim()
   const id = String(env?.id ?? '')
-  if (baseUrl === '') return { ok: false, env: id, baseUrl: '', error: '环境没有填 baseUrl' }
+  if (baseUrl === '') return { ok: false, env: id, baseUrl: '', error: 'The environment has no baseUrl' }
   let url
   try {
     url = new URL(baseUrl)
   } catch {
-    return { ok: false, env: id, baseUrl, error: 'baseUrl 不是合法地址' }
+    return { ok: false, env: id, baseUrl, error: 'baseUrl is not a valid URL' }
   }
   const allow = Array.isArray(config?.testing?.allowHosts) ? config.testing.allowHosts : []
   if (!hostAllowed(url.hostname, allow)) {
-    return { ok: false, env: id, baseUrl, error: `域名 ${url.hostname} 不在白名单（设置 → 测试执行 → 允许访问的域名）` }
+    return { ok: false, env: id, baseUrl, error: `Host ${url.hostname} is not on the allowlist (Settings → Test Execution → Allowed hosts)` }
   }
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), Math.max(1000, Math.min(Number(timeoutMs) || 5000, 15000)))
@@ -294,7 +294,7 @@ export async function probeEnv(env, config, timeoutMs = 5000) {
 export async function runOneCase(item, env, config, seedVars) {
   const runner = pickRunner(item)
   if (runner === null) {
-    return { ok: false, status: 0, ms: 0, error: '这条用例没有可执行的定义：http / shell 都是空的（先补一个再跑）', preview: '' }
+    return { ok: false, status: 0, ms: 0, error: 'This test case has no executable definition: http / shell are both empty (add one before running)', preview: '' }
   }
   return runner.run(item, env, config, seedVars)
 }
@@ -310,7 +310,7 @@ registerRunner('browser', { match: item => item.browser != null, run: (item, env
 async function runHttpCase(item, env, config, seedVars) {
   const started = Date.now()
   if (item.http == null) {
-    return { ok: false, status: 0, ms: 0, error: '这条用例还没有可执行的请求定义（method/url）', preview: '' }
+    return { ok: false, status: 0, ms: 0, error: 'This test case has no executable request definition yet (method/url)', preview: '' }
   }
   const vars = { ...(env.vars ?? {}), ...(item.http.vars ?? {}), ...(seedVars ?? {}) }
   const steps = (item.http.steps ?? []).length > 0
@@ -338,7 +338,7 @@ async function runHttpCase(item, env, config, seedVars) {
     try {
       url = resolveCaseUrl({ url: renderedUrl }, env, config)
     } catch (error) {
-      failure = `第 ${index + 1} 步：${error.message}`
+      failure = `Step ${index + 1}: ${error.message}`
       stepResults.push({ i: index + 1, method: step.method, url: renderedUrl, ok: false, status: 0, ms: Date.now() - stepStarted, error: error.message, preview: '' })
       break
     }
@@ -356,8 +356,8 @@ async function runHttpCase(item, env, config, seedVars) {
       resp = await fetch(url, init)
       text = await resp.text()
     } catch (error) {
-      const message = error?.name === 'TimeoutError' ? `超时（>${timeout}ms）` : `${error?.cause?.code ?? error?.message ?? error}`
-      failure = `第 ${index + 1} 步：${message}`
+      const message = error?.name === 'TimeoutError' ? `Timed out (>${timeout}ms)` : `${error?.cause?.code ?? error?.message ?? error}`
+      failure = `Step ${index + 1}: ${message}`
       stepResults.push({ i: index + 1, method: step.method, url, ok: false, status: 0, ms: Date.now() - stepStarted, error: message, preview: '' })
       break
     }
@@ -376,8 +376,8 @@ async function runHttpCase(item, env, config, seedVars) {
     const statusOk = step.expectStatus > 0 ? status === step.expectStatus : (status >= 200 && status < 400)
     const containsOk = step.expectContains === '' ? true : text.includes(step.expectContains)
     const reasons = []
-    if (!statusOk) reasons.push(step.expectStatus > 0 ? `期望 ${step.expectStatus}，实际 ${status}` : `期望 2xx/3xx，实际 ${status}`)
-    if (!containsOk) reasons.push(`响应里没有「${step.expectContains}」`)
+    if (!statusOk) reasons.push(step.expectStatus > 0 ? `Expected ${step.expectStatus}, got ${status}` : `Expected 2xx/3xx, got ${status}`)
+    if (!containsOk) reasons.push(`Response does not contain "${step.expectContains}"`)
     const stepOk = reasons.length === 0
     stepResults.push({
       i: index + 1,
@@ -391,7 +391,7 @@ async function runHttpCase(item, env, config, seedVars) {
     })
     // 多步之间是有依赖的（下一步用这一步的 token/id），前一步废了就没有继续的意义。
     if (!stepOk) {
-      failure = `第 ${index + 1} 步：${reasons.join('；')}`
+      failure = `Step ${index + 1}: ${reasons.join('; ')}`
       break
     }
   }
@@ -414,7 +414,7 @@ async function runHttpCase(item, env, config, seedVars) {
 export async function runTaskCases(store, taskId, options = {}) {
   const state = store.snapshot()
   const task = state.tasks.find(entry => entry.id === String(taskId ?? ''))
-  if (task === undefined) throw new Error('任务不存在')
+  if (task === undefined) throw new Error('Task does not exist')
   const config = state.config
   const { env } = resolveTestingEnv(config, options)
   const wanted = Array.isArray(options.caseIds) && options.caseIds.length > 0
@@ -424,18 +424,18 @@ export async function runTaskCases(store, taskId, options = {}) {
     /* 「哪些用例能跑」只有一个判据：isExecutable。以前这里手写 http/shell 两个条件——
        db 和浏览器用例建得出来、抽屉里也有 ▶ 了，却永远进不了这一层（AGENTS.md 记过的坑）。 */
     .filter(item => (wanted === null ? isExecutable(item) : wanted.has(item.id)))
-  if (targets.length === 0) throw new Error('没有可执行的用例：接口用例要填 method + url，shell 要填 command，数据库要填 file + sql，浏览器要填 url（相对地址会拼测试环境 baseUrl）')
+  if (targets.length === 0) throw new Error('No executable test cases: API cases need method + url, shell cases need command, database cases need file + sql, browser cases need url (relative URLs are joined with the test environment baseUrl)')
 
   // 需要测试环境的是「要打地址」的那两种；纯 shell / 数据库用例不该被「环境不可达」挡住。
   if (targets.some(item => item.http != null || (item.browser != null && /^https?:\/\//i.test(String(item.browser.url ?? '')) !== true))) {
-    if (env === undefined) throw new Error('还没有配置测试环境（设置 → 测试执行）：加一个环境，或从面板里跑（会回退到宿主自身地址）')
+    if (env === undefined) throw new Error('No test environment configured (Settings → Test Execution): add one, or run from the panel (falls back to the host\'s own address)')
     const probe = env.inline === true ? { ok: true } : await probeEnv(env, config)
     if (probe.ok !== true) {
-      throw new Error(`测试环境「${env.name || env.id}」不可达（${probe.error}）：一条用例都没跑，先把 ${probe.baseUrl || 'baseUrl'} 起来`)
+      throw new Error(`Test environment "${env.name || env.id}" is unreachable (${probe.error}): no test case was run; bring ${probe.baseUrl || 'baseUrl'} up first`)
     }
   }
 
-  const by = String(options.by ?? '系统').slice(0, 40)
+  const by = String(options.by ?? 'System').slice(0, 40)
   /* shell / db 用例不需要测试环境：env 可能是 undefined，落库时读 env.id 会直接 TypeError
      （整卡跑 shell 用例报 Cannot read properties of undefined (reading 'id')）。 */
   const envId = env === undefined ? '' : String(env.id ?? '')
@@ -506,8 +506,8 @@ export async function runTaskCases(store, taskId, options = {}) {
   await commentTask(
     store,
     task.id,
-    `接口测试已在环境「${env === undefined ? '（未配置测试环境）' : (env.name || env.id)}」跑完：${results.length} 条，通过 ${passed}，不通过 ${results.length - passed}。`
-      + (results.length - passed > 0 ? `\n\n不通过的：\n${results.filter(item => !item.ok).map(item => `- ${item.title}：${item.error}`).join('\n')}` : ''),
+    `API tests finished in environment "${env === undefined ? '(no test environment configured)' : (env.name || env.id)}": ${results.length} cases, ${passed} passed, ${results.length - passed} failed.`
+      + (results.length - passed > 0 ? `\n\nFailed:\n${results.filter(item => !item.ok).map(item => `- ${item.title}: ${item.error}`).join('\n')}` : ''),
     by,
     'agent',
   )
@@ -525,7 +525,7 @@ export async function runSuite(store, options = {}) {
     ? options.taskIds.map(String)
     : state.tasks.filter(task => task.status === 'test').map(task => task.id)
   const targets = ids.filter(id => state.tasks.some(task => task.id === id)).slice(0, 20)
-  if (targets.length === 0) throw new Error('没有可跑的卡：传 taskIds，或者先让卡进入「待测试」列')
+  if (targets.length === 0) throw new Error('No cards to run: pass taskIds, or move cards into the "In Test" column first')
   const limit = Math.max(1, Math.min(Number(options.concurrency) || state.config.testing.concurrency || 4, 8))
   const results = []
   let cursor = 0
@@ -566,10 +566,10 @@ export async function saveRequirement(store, input) {
      要再读一遍库才发现）。只认 sanitizeUrl 允许的形态，其余直接报错并说明合法格式。 */
   const links = input?.links
   if (links !== null && links !== undefined && typeof links === 'object') {
-    for (const [key, label] of [['prd', 'PRD'], ['proto', '原型'], ['acceptance', '验收标准']]) {
+    for (const [key, label] of [['prd', 'PRD'], ['proto', 'Prototype'], ['acceptance', 'Acceptance criteria']]) {
       const raw = String(links[key] ?? '').trim()
       if (raw !== '' && sanitizeUrl(raw) === '') {
-        throw new Error(`${label}链接「${raw}」不合法：只认 http(s)://、mailto:、# 锚点，或以 / 开头的站内路径`)
+        throw new Error(`${label} link "${raw}" is invalid: only http(s)://, mailto:, # anchors, or site paths starting with / are accepted`)
       }
     }
   }
@@ -579,7 +579,7 @@ export async function saveRequirement(store, input) {
     if (known !== undefined) input = { ...known, ...input }
   }
   const draft = sanitizeRequirement({ ...input, id: input.id ?? '' })
-  if (draft === undefined) throw new Error('需求的标题不能为空')
+  if (draft === undefined) throw new Error('Requirement title cannot be empty')
   let saved
   await store.mutate(state => {
     const existing = state.requirements.find(item => item.id === draft.id)
@@ -635,28 +635,28 @@ export async function saveRequirement(store, input) {
     /* 逐字段写 history：from → to，by 用调用方给的名字（工具现在也传 by 了）。 */
     const after = snapshotOf(existing)
     const clipped = value => (String(value ?? '').length > 300 ? `${String(value).slice(0, 300)}…` : String(value ?? ''))
-    const fieldLabel = { points: '功能点', links: '文档链接', discovery: '澄清三问', dependsOn: '依赖', pool: 'RICE 打分', title: '标题', description: '需求明细' }
+    const fieldLabel = { points: 'Feature points', links: 'Document links', discovery: 'Clarification questions', dependsOn: 'Dependencies', pool: 'RICE score', title: 'Title', description: 'Requirement details' }
     const historyRows = []
     for (const key of ['title', 'description', 'points', 'links', 'discovery', 'dependsOn', 'pool']) {
       if (before[key] === after[key]) continue
-      historyRows.push({ at: Date.now(), by: String(input.by ?? input.operator ?? '').trim().slice(0, 60) || '人', field: fieldLabel[key] ?? key, from: clipped(before[key]), to: clipped(after[key]) })
+      historyRows.push({ at: Date.now(), by: String(input.by ?? input.operator ?? '').trim().slice(0, 60) || 'User', field: fieldLabel[key] ?? key, from: clipped(before[key]), to: clipped(after[key]) })
     }
     if (historyRows.length > 0) existing.history = [...(existing.history ?? []), ...historyRows].slice(-100)
     const changedParts = []
-    if (existing.title !== beforeText.title) changedParts.push('标题')
-    if (existing.description !== beforeText.description) changedParts.push('需求明细')
-    if (requirementPointsFingerprint(existing.points) !== before.points) changedParts.push('功能点')
-    if (JSON.stringify(existing.links ?? {}) !== before.links) changedParts.push('文档链接')
+    if (existing.title !== beforeText.title) changedParts.push('Title')
+    if (existing.description !== beforeText.description) changedParts.push('Requirement details')
+    if (requirementPointsFingerprint(existing.points) !== before.points) changedParts.push('Feature points')
+    if (JSON.stringify(existing.links ?? {}) !== before.links) changedParts.push('Document links')
     if (changedParts.length > 0) {
       // 只有内容（标题/明细/功能点）变了才算影响交付；改个文档链接不动签字。
-      const substantive = changedParts.some(part => part !== '文档链接')
+      const substantive = changedParts.some(part => part !== 'Document links')
       const touched = substantive
         ? state.tasks.filter(task => task.requirementId === existing.id && requirementTaskTouched(task))
         : []
       const hadSignoff = existing.signoff !== null && existing.signoff !== undefined
       existing.change = {
         at: Date.now(),
-        by: String(input.by ?? input.operator ?? '').trim().slice(0, 60) || '人',
+        by: String(input.by ?? input.operator ?? '').trim().slice(0, 60) || 'User',
         parts: changedParts,
         affected: touched.slice(0, 60).map(task => ({ id: task.id, code: task.code, title: task.title, status: task.status })),
         // 用例跟卡走：需求改了，这些卡上的用例都得按新版重跑一遍。
@@ -745,10 +745,10 @@ export async function runTaskQuality(store, taskId, { by = 'agent' } = {}) {
   if (task === undefined) throw new Error(`no task ${taskId}`)
   const target = qualityTargetFor(state.config, task, state.requirements ?? [])
   if (target === null) {
-    throw new Error('这张卡所在的项目/服务还没配项目检查命令（设置 → 项目 → 项目检查，如 `npm run check`）')
+    throw new Error('The project/service of this card has no project check command configured (Settings → Projects → Project check, e.g. `npm run check`)')
   }
   if (target.cwd === '') {
-    throw new Error(`配了项目检查命令（${target.cmd}），但没有代码目录：请给服务或项目填本机 git 路径`)
+    throw new Error(`A project check command is configured (${target.cmd}) but there is no code directory: set a local git path on the service or project`)
   }
   const result = await runQualityCommand(target)
   const quality = sanitizeQuality({ ...result, cmd: target.cmd, cwd: target.cwd, by, at: Date.now() })
@@ -757,8 +757,8 @@ export async function runTaskQuality(store, taskId, { by = 'agent' } = {}) {
     if (card === undefined) return
     card.quality = quality
     const detail = quality.ok
-      ? `项目检查通过：${target.cmd}（${(quality.ms / 1000).toFixed(1)}s）`
-      : `项目检查不通过：${target.cmd}（${quality.timedOut ? '超时' : `退出码 ${quality.exitCode}`}，${(quality.ms / 1000).toFixed(1)}s）`
+      ? `Project check passed: ${target.cmd} (${(quality.ms / 1000).toFixed(1)}s)`
+      : `Project check failed: ${target.cmd} (${quality.timedOut ? 'timed out' : `exit code ${quality.exitCode}`}, ${(quality.ms / 1000).toFixed(1)}s)`
     card.history = [...(card.history ?? []), { at: Date.now(), by, status: card.status, note: detail }]
   })
   return { task: store.snapshot().tasks.find(entry => entry.id === taskId), target, quality }
@@ -817,7 +817,7 @@ export function childTaskBlockers(state, task) {
   const blockers = []
   const pending = children.filter(item => item.status !== 'done')
   if (pending.length > 0) {
-    blockers.push(`还有 ${pending.length} 张子卡没完成（${pending.slice(0, 3).map(name).join('、')}）：子卡没过不许收口主卡`)
+    blockers.push(`${pending.length} child cards are not finished (${pending.slice(0, 3).map(name).join(', ')}): the parent card cannot be closed until its child cards are done`)
   }
   return blockers
 }
@@ -828,7 +828,7 @@ export function taskExitGate(state, task) {
   const checklist = task.checklist ?? []
   const unchecked = checklist.filter(item => item.done !== true)
   if (unchecked.length > 0) {
-    blockers.push(`验收清单还有 ${unchecked.length} 项没勾：${unchecked.slice(0, 3).map(item => item.text).join('、')}`)
+    blockers.push(`${unchecked.length} acceptance checklist items are unchecked: ${unchecked.slice(0, 3).map(item => item.text).join(', ')}`)
   }
   const cases = task.cases ?? []
   /* 「用例全绿」曾经是假的：全库 101 条用例里 0 条带可执行定义（http/shell/db），
@@ -837,15 +837,15 @@ export function taskExitGate(state, task) {
   const executable = cases.filter(item => isExecutable(item))
   const executablePassed = executable.filter(item => item.result === 'pass')
   if (cases.length > 0 && executable.length === 0) {
-    blockers.push(`${cases.length} 条用例都只有标题，没有一条带可执行定义（http / shell / db）—— 无法判定是否验过`)
+    blockers.push(`All ${cases.length} test cases have only a title and none has an executable definition (http / shell / db) -- cannot tell whether anything was verified`)
   } else if (executable.length > 0 && executablePassed.length === 0) {
-    blockers.push(`${executable.length} 条可执行用例一条都没通过（当前通过 0 条）`)
+    blockers.push(`None of the ${executable.length} executable test cases has passed (0 passed so far)`)
   }
   const failed = cases.filter(item => item.result === 'fail')
-  if (failed.length > 0) blockers.push(`${failed.length} 条用例不通过：${failed.slice(0, 3).map(item => item.title).join('、')}`)
+  if (failed.length > 0) blockers.push(`${failed.length} test cases failed: ${failed.slice(0, 3).map(item => item.title).join(', ')}`)
   // CI 门禁：真跑过流水线且失败，不允许收口（没接 GitLab 时这个字段是空的，不会误伤）。
-  if (task.gitlabMR?.pipeline?.status === 'failed') blockers.push(`CI 流水线没通过：${task.gitlabMR.pipeline.id ? `#${task.gitlabMR.pipeline.id}` : '最近一次运行'}`)
-  if (task.blocked !== undefined && task.blocked !== null && !blockUntilMet(task, state?.tasks ?? [])) blockers.push('这张卡还挂着阻塞标记')
+  if (task.gitlabMR?.pipeline?.status === 'failed') blockers.push(`CI pipeline did not pass: ${task.gitlabMR.pipeline.id ? `#${task.gitlabMR.pipeline.id}` : 'latest run'}`)
+  if (task.blocked !== undefined && task.blocked !== null && !blockUntilMet(task, state?.tasks ?? [])) blockers.push('This card still has a Blocked flag')
   /* 子卡没完成时主卡不许收口。 */
   blockers.push(...childTaskBlockers(state, task))
   /* 卡级不再要求人签字（2026-12-02）：所有可验项都过就可以收口，自动验收记录由 tick 写
@@ -857,14 +857,14 @@ export function taskExitGate(state, task) {
        产品/设计/需求卡不适用：它们本来就不该被用例卡住。 */
     const codeLike = ['dev', 'test', 'bug'].includes(String(task.type ?? ''))
     if (codeLike && state?.config?.caseGate?.enabled !== false) {
-      blockers.push('这张是代码/测试类卡，但一条测试用例都没有：至少补一条（http / shell / db / 浏览器任一可执行定义）并跑通')
+      blockers.push('This is a code/test card but has no test case at all: add at least one (any executable definition: http / shell / db / browser) and get it passing')
     } else {
-      warnings.push('这张卡没有测试用例，建议至少补一条主流程用例')
+      warnings.push('This card has no test cases; add at least one main-flow case')
     }
   }
   else {
     const pending = cases.filter(item => item.result === 'pending' || item.result === 'skip').length
-    if (pending > 0) warnings.push(`${pending} 条用例还没跑`)
+    if (pending > 0) warnings.push(`${pending} test cases have not been run`)
   }
   /* 三层测试（单元 / 集成 / 端到端）：代码类卡上，每条线要么有可执行用例，要么由测试专家
      在测试计划里写明「不适用 + 理由」。以前一条打接口的用例就能让卡收口，
@@ -880,15 +880,15 @@ export function taskExitGate(state, task) {
      以前 coding.review 完全不参与准出 —— pending 或 changes_requested 的卡照样能推到完成。 */
   if (coding !== null) {
     const reviewStatus = String(coding.review?.status ?? '')
-    if (reviewStatus === '' || reviewStatus === 'pending') blockers.push('代码评审还没给出结论：让评审人用 studio_task_coding action=review 写 approved / changes_requested')
-    else if (reviewStatus === 'changes_requested') blockers.push(`代码评审要改：${String(coding.review?.note ?? '').slice(0, 80) || '评审人要求修改'}`)
+    if (reviewStatus === '' || reviewStatus === 'pending') blockers.push('Code review has no verdict yet: have the reviewer write approved / changes_requested with studio_task_coding action=review')
+    else if (reviewStatus === 'changes_requested') blockers.push(`Code review requires changes: ${String(coding.review?.note ?? '').slice(0, 80) || 'the reviewer requested changes'}`)
   }
   /* 研发写完了却没登记单测：代码卡最容易被「跑起来了」糊过去。
      要么补单测，要么在测试计划里写明单元测试为什么不适用（纯配置/文案类可以这么写）。 */
   if (coding !== null && (coding.commits ?? []).length > 0) {
     const unitTotal = Number(coding.unitTests?.total) || 0
     const declared = (task.testPlan?.tiers ?? []).some(item => String(item?.tier ?? '') === 'unit' && item?.applicable === false)
-    if (unitTotal === 0 && !declared) blockers.push('研发没有登记单测（studio_task_coding 的 unitTests）：补上，或在测试计划里写明单元测试不适用及原因')
+    if (unitTotal === 0 && !declared) blockers.push('The developer has not registered unit tests (unitTests in studio_task_coding): add them, or state in the test plan why unit tests do not apply')
   }
   /* 项目检查（本地质量命令，如 `npm run check`）：配了就必须跑过。
      只对「有代码改动」的卡要求（coding !== null）—— 产品卡、设计卡不该被代码命令拦住。
@@ -896,44 +896,44 @@ export function taskExitGate(state, task) {
   const quality = qualitySummary(state, task)
   if (quality.configured === true) {
     if (quality.ran !== true) {
-      if (coding !== null) blockers.push(`项目配了检查命令（${quality.cmd}），这张卡还没跑过：用 studio_task_quality 跑一次`)
+      if (coding !== null) blockers.push(`The project has a check command (${quality.cmd}) that has not been run on this card: run it once with studio_task_quality`)
     } else if (quality.ok !== true) {
-      blockers.push(`项目检查不通过：${quality.cmd}（${quality.timedOut ? '超时' : `退出码 ${quality.exitCode}`}）`)
+      blockers.push(`Project check failed: ${quality.cmd} (${quality.timedOut ? 'timed out' : `exit code ${quality.exitCode}`})`)
     }
   }
   if (coding?.verified !== null && coding?.verified !== undefined && coding.verified.ok !== true) {
-    warnings.push('代码事实核对不通过：' + String((coding.verified.missingCommits ?? []).length) + ' 个提交 / ' + String((coding.verified.missingFiles ?? []).length) + ' 个文件在仓库里找不到')
+    warnings.push('Code fact check failed: ' + String((coding.verified.missingCommits ?? []).length) + ' commits / ' + String((coding.verified.missingFiles ?? []).length) + ' files not found in the repository')
   }
-  if (artifacts.length === 0) warnings.push('没有登记任何交付物')
+  if (artifacts.length === 0) warnings.push('No deliverables registered')
   else {
     /* 只有标题、又没有链接（ref）= 谁也读不到内容：这种「交付物」不能算交付过。
        有 ref 的（外链 / 文件路径）读到的是别人家的文档，不算缺正文 —— 只在提示里说一句。 */
     const hollow = artifacts.filter(item => String(item.content ?? '').trim() === '' && String(item.ref ?? '').trim() === '')
-    if (hollow.length > 0) blockers.push(`${hollow.length} 件交付物只有标题、也没有链接：到卡片「交付物」补正文，或用 studio_task_artifact 带 content 重登记`)
+    if (hollow.length > 0) blockers.push(`${hollow.length} deliverables have only a title and no link: add content under the card's Deliverables, or re-register with studio_task_artifact including content`)
     const noBody = artifacts.filter(item => String(item.content ?? '').trim() === '').length
-    if (noBody > hollow.length) warnings.push(`${noBody - hollow.length} 件交付物没有正文（有链接，内容在链接里）`)
+    if (noBody > hollow.length) warnings.push(`${noBody - hollow.length} deliverables have no body (they have links; the content is behind the link)`)
   }
   // 服务依赖：上游服务还有没做完的卡时，这张卡先别收口（接口契约/联调顺序）。
   const deps = host.serviceDependencies(state, task)
   if (deps !== undefined && deps.pending > 0) {
     const waiting = deps.rows.filter(row => row.open > 0)
-    blockers.push(`依赖服务还没完成：${waiting.map(row => `${row.name}（${row.open} 张：${row.titles.join('、')}）`).join('；')}`)
+    blockers.push(`Dependent services are not finished: ${waiting.map(row => `${row.name} (${row.open} cards: ${row.titles.join(', ')})`).join('; ')}`)
   }
   // 执行记录 vs 代码事实：agent 自报的提交/文件跟分支上的真实情况对不上，就不许收口。
   const verified = task.coding?.verified ?? null
   if (verified !== null && verified.ok !== true) {
     const bits = []
-    if (verified.branchOk !== true) bits.push(`分支对不上（记录里是 ${verified.declaredBranch}，实际是 ${verified.branch}）`)
-    if ((verified.missingCommits ?? []).length > 0) bits.push(`${verified.missingCommits.length} 个记录的提交在分支上找不到`)
-    if ((verified.missingFiles ?? []).length > 0) bits.push(`${verified.missingFiles.length} 个记录的文件没有实际改动`)
-    if (bits.length > 0) blockers.push(`执行记录和代码不一致：${bits.join('；')}`)
+    if (verified.branchOk !== true) bits.push(`branch mismatch (record says ${verified.declaredBranch}, actual is ${verified.branch})`)
+    if ((verified.missingCommits ?? []).length > 0) bits.push(`${verified.missingCommits.length} recorded commits not found on the branch`)
+    if ((verified.missingFiles ?? []).length > 0) bits.push(`${verified.missingFiles.length} recorded files have no actual changes`)
+    if (bits.length > 0) blockers.push(`Run record does not match the code: ${bits.join('; ')}`)
   } else if (verified === null && task.coding !== null && task.coding !== undefined && task.worktree !== null && task.worktree !== undefined) {
-    warnings.push('执行记录还没和代码事实核对过（执行记录页里有「核对代码事实」）')
+    warnings.push('The run record has not been checked against code facts yet (use "Verify code facts" on the run record page)')
   }
   // 同服务并行：几张卡同时改一个服务，合并时要人盯着。
   const parallel = host.serviceConflicts(state, task)
   if (parallel !== undefined) {
-    warnings.push(`同一个服务「${parallel.name}」还有 ${parallel.count} 张卡在改（${parallel.tasks.slice(0, 3).map(item => item.code).join('、')}），合并前先对齐，避免互相覆盖`)
+    warnings.push(`Service "${parallel.name}" has ${parallel.count} other cards in progress (${parallel.tasks.slice(0, 3).map(item => item.code).join(', ')}); align before merging to avoid overwriting each other`)
   }
   /* 卡挂了功能点、但需求里那个功能点没有验收条件：协作链会标黄、需求级准出也会拦。
      这是 warning 不是 blocker —— 卡的清单/用例/签字都齐了就该能收口，但不能装作没看见。 */
@@ -975,8 +975,8 @@ export { runCommand }
 /** 从飞书文档拉正文；没有 lark-cli 就如实说明，让人改成粘贴。 */
 export async function pullFeishuDoc(url) {
   const target = String(url ?? '').trim()
-  if (target === '') return { ok: false, tool: false, text: '', error: '请先填飞书文档链接' }
-  if (!/feishu\.cn|larksuite\.com/i.test(target)) return { ok: false, tool: false, text: '', error: '这不是飞书文档链接' }
+  if (target === '') return { ok: false, tool: false, text: '', error: 'Enter a Feishu document link first' }
+  if (!/feishu\.cn|larksuite\.com/i.test(target)) return { ok: false, tool: false, text: '', error: 'This is not a Feishu document link' }
   const probe = await runCommand('lark-cli', ['--version'], 8000)
   if (!probe.ok) {
     const hint = String(probe.stderr || probe.stdout || 'command not found').split('\n')[0].slice(0, 140)
@@ -984,12 +984,12 @@ export async function pullFeishuDoc(url) {
       ok: false,
       tool: false,
       text: '',
-      error: `服务器上没有可用的 lark-cli（${hint}）。可以自己打开文档，把正文粘进「文档正文」再保存。`,
+      error: `No usable lark-cli on the server (${hint}). You can open the document yourself, paste the content into "Document body" and save.`,
     }
   }
   const pulled = await runCommand('lark-cli', ['docs', '+fetch', '--doc', target, '--doc-format', 'markdown'], 45000)
   if (!pulled.ok) {
-    return { ok: false, tool: true, text: '', error: `拉取失败：${(pulled.stderr || pulled.stdout).slice(0, 300)}` }
+    return { ok: false, tool: true, text: '', error: `Fetch failed: ${(pulled.stderr || pulled.stdout).slice(0, 300)}` }
   }
   // 解析（JSON / 裸 markdown / 报错）是纯函数，放在 lark-doc.js，坏输入不会抛。
   return { tool: true, ...parseFeishuDocFetch(pulled.stdout) }
@@ -1019,13 +1019,13 @@ export async function larkCliReady() {
 export async function larkJson(args, timeoutMs = 45000, options = {}) {
   const probe = await larkCliReady()
   if (!probe.ok) {
-    host.markHealth('drive', 'fail', `服务器上没有可用的 lark-cli（${probe.hint}）`)
-    return { ok: false, error: `服务器上没有可用的 lark-cli（${probe.hint}）` }
+    host.markHealth('drive', 'fail', `No usable lark-cli on the server (${probe.hint})`)
+    return { ok: false, error: `No usable lark-cli on the server (${probe.hint})` }
   }
   const result = await runCommand('lark-cli', [...args, '--as', 'user', '--json'], timeoutMs, options)
   const raw = String(result.stdout || '').trim()
   if (raw === '') {
-    const message = (result.stderr || 'lark-cli 没有输出').slice(0, 300)
+    const message = (result.stderr || 'lark-cli produced no output').slice(0, 300)
     host.markHealth('drive', 'fail', message)
     return { ok: false, error: message }
   }
@@ -1033,11 +1033,11 @@ export async function larkJson(args, timeoutMs = 45000, options = {}) {
   try {
     parsed = JSON.parse(raw)
   } catch {
-    host.markHealth('drive', 'fail', `lark-cli 输出不是 JSON：${raw.slice(0, 160)}`)
+    host.markHealth('drive', 'fail', `lark-cli output is not JSON: ${raw.slice(0, 160)}`)
     return { ok: false, error: raw.slice(0, 300) }
   }
   if (parsed.ok === false) {
-    const message = `lark-cli 报错：${String(parsed.error?.message ?? '未知错误').slice(0, 260)}`
+    const message = `lark-cli error: ${String(parsed.error?.message ?? 'unknown error').slice(0, 260)}`
     host.markHealth('drive', 'fail', message)
     return { ok: false, error: message }
   }
@@ -1046,8 +1046,8 @@ export async function larkJson(args, timeoutMs = 45000, options = {}) {
 }
 
 export const ARTIFACT_FILE_LABEL = {
-  requirement: '需求', design: '方案', prototype: '原型', mr: '合并请求', cases: '用例', report: '报告',
-  release: '发布', doc: '文档', screenshot: '截图', other: '交付物',
+  requirement: 'Requirement', design: 'Design', prototype: 'Prototype', mr: 'Merge request', cases: 'Test cases', report: 'Report',
+  release: 'Release', doc: 'Document', screenshot: 'Screenshot', other: 'Deliverable',
 }
 
 export function safeFileName(text) {
@@ -1059,7 +1059,7 @@ export function safeFileName(text) {
  *  「--file must end with .md」——这类交付物永远归档失败（2026-11-23 真机 13 件）。 */
 export function artifactFileName(task, artifact) {
   const prefix = String(task?.code ?? '').length > 0 ? `${task.code}-` : `${task?.id ?? ''}-`
-  const label = ARTIFACT_FILE_LABEL[artifact?.kind] ?? '交付物'
+  const label = ARTIFACT_FILE_LABEL[artifact?.kind] ?? 'Deliverable'
   return `${safeFileName(`${prefix}${label}-${artifact?.title ?? ''}`)}.md`
 }
 
@@ -1078,15 +1078,15 @@ export function artifactMarkdown(task, artifact, requirement) {
   const lines = []
   lines.push(`# ${artifact.title}`)
   lines.push('')
-  if (requirement !== undefined) lines.push(`- 需求：${requirement.code || requirement.id} · ${requirement.title}`)
-  lines.push(`- 卡片：${task.code || task.id} · ${task.title}`)
-  lines.push(`- 类型：${ARTIFACT_FILE_LABEL[artifact.kind] ?? artifact.kind}　状态：${artifact.status}`)
-  if (String(artifact.by ?? '').length > 0) lines.push(`- 登记人：${artifact.by}`)
-  if (Number(artifact.at) > 0) lines.push(`- 登记时间：${new Date(Number(artifact.at)).toISOString().slice(0, 16).replace('T', ' ')}`)
-  if (String(artifact.ref ?? '').length > 0) lines.push(`- 参考：${artifact.ref}`)
+  if (requirement !== undefined) lines.push(`- Requirement: ${requirement.code || requirement.id} · ${requirement.title}`)
+  lines.push(`- Card: ${task.code || task.id} · ${task.title}`)
+  lines.push(`- Type: ${ARTIFACT_FILE_LABEL[artifact.kind] ?? artifact.kind}  Status: ${artifact.status}`)
+  if (String(artifact.by ?? '').length > 0) lines.push(`- Registered by: ${artifact.by}`)
+  if (Number(artifact.at) > 0) lines.push(`- Registered at: ${new Date(Number(artifact.at)).toISOString().slice(0, 16).replace('T', ' ')}`)
+  if (String(artifact.ref ?? '').length > 0) lines.push(`- Reference: ${artifact.ref}`)
   lines.push('')
   const body = String(artifact.content ?? '').trim()
-  lines.push(body.length > 0 ? body : '_这条交付物还没有正文。补充正文后点「同步到云盘」，这份文档会被覆盖更新。_')
+  lines.push(body.length > 0 ? body : '_This deliverable has no body yet. Add content and click "Sync to Drive"; this document will be overwritten with the update._')
   lines.push('')
   return lines.join('\n')
 }
@@ -1119,8 +1119,8 @@ export async function ensureArtifactFolder(store, task) {
   const cached = state.fallbackFolder ?? {}
   if (String(cached.token ?? '').trim().length > 0) return { folder: cached, requirement: undefined }
   const parent = String(state.config.feishu.driveFolder ?? '').trim()
-  if (parent === '') throw new Error('还没配置飞书云盘根文件夹（设置 → 飞书 · 云盘根文件夹）')
-  const name = '未挂需求的产物'
+  if (parent === '') throw new Error('No Feishu Drive root folder configured (Settings → Feishu · Drive root folder)')
+  const name = 'Deliverables without a requirement'
   const created = await larkJson(['drive', '+create-folder', '--folder-token', parent, '--name', name], 45000)
   if (!created.ok) throw new Error(created.error)
   const folder = {
@@ -1145,7 +1145,7 @@ async function syncArtifactToFeishu(store, taskId, artifactId) {
      （没配根文件夹 / lark 缺 scope 都走这条路），以前那条 throw 直接绕过下面的判空，
      artifact.doc.error 一直是空串，看板上跟「已归档」没区别。这里把两种失败都兜住。 */
   const markDocError = async reason => {
-    const textReason = String(reason ?? '创建云盘文件夹失败').slice(0, 300)
+    const textReason = String(reason ?? 'Failed to create the Drive folder').slice(0, 300)
     await store.mutate(draft => {
       const row = (draft.tasks.find(item => item.id === task.id)?.artifacts ?? []).find(item => item.id === artifact.id)
       if (row !== undefined) row.doc = { ...(row.doc ?? {}), token: '', url: '', name: '', at: Date.now(), error: textReason }
@@ -1164,7 +1164,7 @@ async function syncArtifactToFeishu(store, taskId, artifactId) {
   /* 建文件夹失败必须落库（issue #113）：以前只 throw，artifact.doc.error 留在空串，
      看板上这件交付物长得跟「已归档」一样，事后完全看不出它没进云盘。 */
   if (String(folder.token ?? '').trim() === '') {
-    throw new Error(await markDocError(folder.error ?? '创建云盘文件夹失败'))
+    throw new Error(await markDocError(folder.error ?? 'Failed to create the Drive folder'))
   }
   // 按产物类型落到子文件夹（01 需求文档 / 02 设计文档 …）；子文件夹没建好就退回需求根目录
   let target = folder
@@ -1212,7 +1212,7 @@ async function syncArtifactToFeishu(store, taskId, artifactId) {
     if (!result.ok && /parent node not exist|1061044|not_found/i.test(String(result.error ?? ''))) {
       await store.mutate(draft => {
         const target = draft.requirements.find(item => item.id === task.requirementId)
-        if (target !== undefined) target.folder = { token: '', url: '', name: '', at: 0, error: '文件夹已不存在，已作废缓存准备重建' }
+        if (target !== undefined) target.folder = { token: '', url: '', name: '', at: 0, error: 'The folder no longer exists; cache invalidated, will be rebuilt' }
         draft.fallbackFolder = null
       })
       const rebuilt = await ensureArtifactFolder(store, task)
@@ -1307,7 +1307,7 @@ export async function mutateReqDoc(store, body) {
     if (!Array.isArray(requirement.docs)) requirement.docs = []
     if (action === 'add') {
       const doc = sanitizeReqDoc(body.doc ?? {}, requirement.docs.length)
-      if (doc === undefined) throw new Error('文档要有标题')
+      if (doc === undefined) throw new Error('A document needs a title')
       requirement.docs.push(doc)
     } else if (action === 'update') {
       const target = requirement.docs.find(item => item.id === docId)
@@ -1328,16 +1328,16 @@ export async function mutateReqDoc(store, body) {
         version: target.version,
         content: target.content,
         at: Date.now(),
-        by: String(body.by ?? '人').slice(0, 40),
+        by: String(body.by ?? 'User').slice(0, 40),
       })
       if (requirement.status === 'draft') requirement.status = 'active'
     } else if (action === 'rollback') {
       // 回到基线正文：版本号 +1、签字作废、留一条历史——回滚是实质变更，不能悄悄改。
       const baseline = requirement.baseline
-      if (baseline === null || baseline === undefined) throw new Error('这条需求还没有基线，先挑一份文档「设为基线」再回滚')
+      if (baseline === null || baseline === undefined) throw new Error('This requirement has no baseline yet; pick a document and "Set as baseline" before rolling back')
       const target = requirement.docs.find(item => item.id === baseline.docId) ?? requirement.docs[0]
-      if (target === undefined) throw new Error('基线对应的文档已经删了，没法回滚')
-      const by = String(body.by ?? '人').trim().slice(0, 40) || '人'
+      if (target === undefined) throw new Error('The document for the baseline has been deleted; cannot roll back')
+      const by = String(body.by ?? 'User').trim().slice(0, 40) || 'User'
       const previousVersion = String(target.version ?? '')
       target.content = baseline.content
       target.version = bumpDocVersion(target.version)
@@ -1350,10 +1350,10 @@ export async function mutateReqDoc(store, body) {
       requirement.history = [...(requirement.history ?? []), {
         at: Date.now(),
         by,
-        field: 'PRD 回滚',
+        field: 'PRD rollback',
         from: previousVersion,
         to: baseline.version,
-        note: hadSignoff ? '回滚到基线，原验收签字作废' : '回滚到基线',
+        note: hadSignoff ? 'Rolled back to baseline; the previous acceptance sign-off is void' : 'Rolled back to baseline',
       }]
     } else if (action === 'clear-baseline') {
       requirement.baseline = null
@@ -1403,7 +1403,7 @@ export async function updateTask(store, id, patch) {
       const gate = taskExitGate(store.snapshot(), simulated)
       if (!gate.ready) {
         emitEvent('gate/blocked', { taskId: id, gate: 'exit', blockers: gate.blockers.slice(0, 3) })
-        throw new Error(`准出没过：${gate.blockers.join('；')}。确实要收口就在推进时填 override 写明原因。`)
+        throw new Error(`Exit gate not passed: ${gate.blockers.join('; ')}. If you really need to close it out, provide an override with a reason when advancing.`)
       }
     }
   }
@@ -1420,7 +1420,7 @@ export async function updateTask(store, id, patch) {
       const gate = designGate(store.snapshot().config, current, normalized.status)
       if (gate.needed === true && gate.ready !== true) {
         emitEvent('gate/blocked', { taskId: id, gate: 'design', blockers: gate.blockers.slice(0, 3) })
-        throw new Error(`进开发被拦：${gate.blockers.join('；')}`)
+        throw new Error(`Blocked from entering development: ${gate.blockers.join('; ')}`)
       }
       // 闸门关着也要留痕（判定在 design.js 里，executor 这边只落一行历史）
       const offNote = designGateOffNote(store.snapshot().config, normalized.status, current.status)
@@ -1430,7 +1430,7 @@ export async function updateTask(store, id, patch) {
       const review = reviewGate(store.snapshot().config, current, normalized.status)
       if (review.needed === true && review.ready !== true) {
         emitEvent('gate/blocked', { taskId: id, gate: 'review', blockers: review.blockers.slice(0, 3) })
-        throw new Error(`进测试被拦：${review.blockers.join('；')}`)
+        throw new Error(`Blocked from entering test: ${review.blockers.join('; ')}`)
       }
     }
   }
@@ -1443,7 +1443,7 @@ export async function updateTask(store, id, patch) {
     if (task === undefined) throw new Error(`no task ${id}`)
     if (ifVersion !== null && (Number(task.version) || 0) !== ifVersion) {
       throw new VersionConflictError(
-        `这张卡已经被改过（当前版本 ${Number(task.version) || 0}，你基于 ${ifVersion}）：刷新后重做这次修改`,
+        `This card has been changed since (current version ${Number(task.version) || 0}, yours is based on ${ifVersion}): refresh and redo this change`,
         JSON.parse(JSON.stringify(task)),
       )
     }
@@ -1474,7 +1474,7 @@ export async function updateTask(store, id, patch) {
        而实际上什么也拦不住（真机 2026-11-26：REQ-2026-001-5 已完成后被 agent 标了阻塞，
        REQ-2026-001 因此卡在「1 张卡还卡在阻塞」）。 */
     if (blockFlag === true && task.status === 'done') {
-      throw new Error('这张卡已经「已完成」了：不用再标阻塞；要重开就先把它推回上一列')
+      throw new Error('This card is already Done: no need to mark it Blocked; to reopen it, move it back to the previous column first')
     }
     if (blockFlag === true && (task.blocked === null || task.blocked === undefined)) {
       const until = String(patch.blockedUntil ?? '')
@@ -1568,7 +1568,7 @@ export async function updateTask(store, id, patch) {
           await appendTeamMemory(store, hit.id, {
             taskId: result.id,
             title: result.title,
-            outcome: result.type === 'bug' ? '修完的缺陷' : '做完的卡',
+            outcome: result.type === 'bug' ? 'Fixed bug' : 'Completed card',
             note: String(result.signoff?.note ?? '').slice(0, 200),
           })
         }
@@ -1618,7 +1618,7 @@ export async function commentTask(store, id, body, author, kind) {
     const origin = explicit ?? ((state.config?.experts ?? []).some(entry => {
       const name = String(entry.name ?? '')
       return name !== '' && (name === who || who.includes(name) || name.includes(who))
-    }) || /产品|架构|研发|开发|测试|运维|专家/.test(who) ? 'agent' : 'human')
+    }) || /产品|架构|研发|开发|测试|运维|专家|product|architect|developer|\bdev\b|\bqa\b|\btest|ops|expert/i.test(who) ? 'agent' : 'human')
     task.comments.push({
       id: `c-${randomBytes(3).toString('hex')}`,
       at: Date.now(),
@@ -1641,14 +1641,14 @@ export async function commentTask(store, id, body, author, kind) {
  *  通过 addAssertedCases 落库。见 docs/product.md §5.1。 */
 function draftCases(state, task) {
   const requirement = state.requirements.find(item => item.id === task.requirementId)
-  if (requirement === undefined) return { cases: [], reason: '这张卡没挂需求，没有验收标准可以推导用例' }
+  if (requirement === undefined) return { cases: [], reason: 'This card is not linked to a requirement, so there are no acceptance criteria to derive test cases from' }
   const points = (requirement.points ?? []).filter(point => task.pointId === '' || point.id === task.pointId)
-  if (points.length === 0) return { cases: [], reason: '这个需求还没拆功能点：先去需求页加功能点与验收条件' }
+  if (points.length === 0) return { cases: [], reason: 'This requirement has no feature points yet: add feature points and acceptance criteria on the requirement page first' }
   const cases = []
   for (const point of points) {
     const lines = (point.acceptance ?? []).filter(item => String(item.text ?? '').trim() !== '')
     if (lines.length === 0) {
-      cases.push({ title: `${point.title} 主流程`.slice(0, 200), expected: String(point.description || point.title).slice(0, 300), pointId: point.id })
+      cases.push({ title: `${point.title} main flow`.slice(0, 200), expected: String(point.description || point.title).slice(0, 300), pointId: point.id })
       continue
     }
     for (const line of lines) {
@@ -1659,7 +1659,7 @@ function draftCases(state, task) {
 }
 
 /** 模板生成：一条验收条件 = 一条用例。断言靠规则推断，推不出来就标 draft。 */
-export async function addDraftCases(store, taskId, by = '人') {
+export async function addDraftCases(store, taskId, by = 'User') {
   const before = store.snapshot()
   const task = before.tasks.find(item => item.id === taskId)
   if (task === undefined) throw new Error(`no task ${taskId}`)
@@ -1707,9 +1707,9 @@ export async function addDraftCases(store, taskId, by = '人') {
  * 地址支持相对路径（用测试环境 baseUrl 解析），存回去时保持原样，环境换了不用改用例。
  */
 export async function addAssertedCases(store, taskId, rawCases, options = {}) {
-  const by = text(options.by, 40) ?? '测试专家'
+  const by = text(options.by, 40) ?? 'QA Expert'
   const list = Array.isArray(rawCases) ? rawCases : []
-  if (list.length === 0) throw new Error('cases 是空的：至少给一条带断言的用例')
+  if (list.length === 0) throw new Error('cases is empty: provide at least one case with assertions')
   const before = store.snapshot()
   const task = before.tasks.find(item => item.id === String(taskId ?? ''))
   if (task === undefined) throw new Error(`no task ${taskId}`)
@@ -1725,7 +1725,7 @@ export async function addAssertedCases(store, taskId, rawCases, options = {}) {
     const item = raw !== null && typeof raw === 'object' ? raw : {}
     const title = text(item.title, 200)
     if (title === undefined) {
-      rejected.push(`第 ${index + 1} 条没有标题`)
+      rejected.push(`Case ${index + 1} has no title`)
       continue
     }
     const expected = text(item.expected, 300) ?? title
@@ -1736,12 +1736,12 @@ export async function addAssertedCases(store, taskId, rawCases, options = {}) {
     if (path !== '') {
       const method = String(item.method ?? '').trim().toUpperCase()
       if (!CASE_HTTP_METHODS.includes(method)) {
-        rejected.push(`「${title}」的 method「${String(item.method ?? '')}」不认识：只认 ${CASE_HTTP_METHODS.join('/')}`)
+        rejected.push(`"${title}": method "${String(item.method ?? '')}" is not recognized: only ${CASE_HTTP_METHODS.join('/')} are accepted`)
         continue
       }
       const absolute = /^https?:\/\//i.test(path)
       if (!absolute && String(env?.baseUrl ?? '').trim() === '') {
-        rejected.push(`「${title}」只给了相对地址 ${path}，但还没配测试环境 baseUrl：补上环境，或者写完整地址`)
+        rejected.push(`"${title}" only has a relative URL ${path}, but no test environment baseUrl is configured: add an environment, or write the full URL`)
         continue
       }
       if (!absolute) {
@@ -1749,13 +1749,13 @@ export async function addAssertedCases(store, taskId, rawCases, options = {}) {
           const probe = new URL(path, String(env.baseUrl).trim())
           if (probe.protocol !== 'http:' && probe.protocol !== 'https:') throw new Error(probe.protocol)
         } catch {
-          rejected.push(`「${title}」的地址 ${path} 拼上环境 baseUrl 也不是合法的 http(s) 地址`)
+          rejected.push(`"${title}": URL ${path} joined with the environment baseUrl is still not a valid http(s) URL`)
           continue
         }
       }
       const expectStatus = Number(item.expectStatus)
       if (!Number.isInteger(expectStatus) || expectStatus < 100 || expectStatus > 599) {
-        rejected.push(`「${title}」必须给期望状态码 expectStatus（100–599）：不给的话跑完也判不出对错`)
+        rejected.push(`"${title}" must specify the expected status code expectStatus (100-599): otherwise a run cannot tell pass from fail`)
         continue
       }
       prepared.push({
@@ -1771,16 +1771,16 @@ export async function addAssertedCases(store, taskId, rawCases, options = {}) {
     const browserSpec = sanitizeCaseBrowser(item.browser)
     if (browserSpec !== null) {
       if (testing.allowBrowser !== true) {
-        rejected.push(`「${title}」是浏览器用例，但设置里没开 allowBrowser（设置 → 测试执行）`)
+        rejected.push(`"${title}" is a browser case, but allowBrowser is not enabled in settings (Settings → Test Execution)`)
         continue
       }
       const target = String(browserSpec.url ?? '').trim()
       if (target === '') {
-        rejected.push(`「${title}」是浏览器用例但没有地址（url / path）`)
+        rejected.push(`"${title}" is a browser case but has no URL (url / path)`)
         continue
       }
       if (!/^https?:\/\//i.test(target) && String(env?.baseUrl ?? '').trim() === '') {
-        rejected.push(`「${title}」只给了相对地址 ${target}，但还没配测试环境 baseUrl：补上环境，或者写完整地址`)
+        rejected.push(`"${title}" only has a relative URL ${target}, but no test environment baseUrl is configured: add an environment, or write the full URL`)
         continue
       }
       prepared.push({ title, expected, tier, pointId: String(item.pointId ?? '').slice(0, 24), acceptanceId: String(item.acceptanceId ?? '').slice(0, 24), browser: browserSpec })
@@ -1789,7 +1789,7 @@ export async function addAssertedCases(store, taskId, rawCases, options = {}) {
     const dbSpec = sanitizeDbCase(item.db)
     if (dbSpec !== null) {
       if (testing.allowDb !== true) {
-        rejected.push(`「${title}」是数据库用例，但设置里没开 allowDb（设置 → 测试执行）`)
+        rejected.push(`"${title}" is a database case, but allowDb is not enabled in settings (Settings → Test Execution)`)
         continue
       }
       prepared.push({ title, expected, tier, pointId: String(item.pointId ?? '').slice(0, 24), acceptanceId: String(item.acceptanceId ?? '').slice(0, 24), db: dbSpec })
@@ -1798,7 +1798,7 @@ export async function addAssertedCases(store, taskId, rawCases, options = {}) {
     const command = String(item.command ?? '').trim()
     if (command !== '') {
       if (!allowShell) {
-        rejected.push(`「${title}」是 shell 用例，但设置里没开 allowShell（设置 → 测试执行）`)
+        rejected.push(`"${title}" is a shell case, but allowShell is not enabled in settings (Settings → Test Execution)`)
         continue
       }
       // 字段名以 shell-case.js 为准：expectExit。老调用方写 expectExitCode 也认，避免再踩一次同名不同字的坑。
@@ -1820,12 +1820,12 @@ export async function addAssertedCases(store, taskId, rawCases, options = {}) {
       })
       continue
     }
-    rejected.push(`「${title}」既没有 path（接口）、command（shell）、db（数据库）也没有 browser（浏览器）：这条跑不了，等于又一条草稿`)
+    rejected.push(`"${title}" has none of path (API), command (shell), db (database) or browser: it cannot run, which makes it just another draft`)
   }
   if (rejected.length > 0) {
     const shown = rejected.slice(0, 5).join('；')
-    const more = rejected.length > 5 ? `；另有 ${rejected.length - 5} 条同样不合法` : ''
-    throw new Error(`${rejected.length}/${list.length} 条用例不合法，一条都没写进去：${shown}${more}`)
+    const more = rejected.length > 5 ? `; ${rejected.length - 5} more are invalid too` : ''
+    throw new Error(`${rejected.length}/${list.length} cases are invalid and none were saved: ${shown}${more}`)
   }
 
   const existingTitles = new Set((task.cases ?? []).map(item => String(item.title ?? '')))
@@ -1871,7 +1871,7 @@ export async function addAssertedCases(store, taskId, rawCases, options = {}) {
           tier: item.tier !== '' ? item.tier : existing.tier,
           pointId: item.pointId !== '' ? item.pointId : existing.pointId,
           acceptanceId: item.acceptanceId !== '' ? item.acceptanceId : existing.acceptanceId,
-          note: `由草稿升级为可执行（原结果 ${existing.result} 作废）`,
+          note: `Upgraded from draft to executable (previous result ${existing.result} voided)`,
           draft: false,
           by,
           at: Date.now(),
@@ -1915,7 +1915,7 @@ export async function addAssertedCases(store, taskId, rawCases, options = {}) {
   if (first !== undefined) {
     const needsEnv = first.http != null || (first.browser != null && /^https?:\/\//i.test(String(first.browser.url ?? '')) !== true)
     if (needsEnv && env === undefined) {
-      verified = { id: first.id, title: first.title, ok: false, status: 0, ms: 0, error: '还没有配置测试环境（设置 → 测试执行）' }
+      verified = { id: first.id, title: first.title, ok: false, status: 0, ms: 0, error: 'No test environment configured (Settings → Test Execution)' }
     } else {
       try {
         const outcome = await runOneCase(first, env, before.config)
@@ -1931,8 +1931,8 @@ export async function addAssertedCases(store, taskId, rawCases, options = {}) {
         verified = { id: first.id, title: first.title, ok: false, status: 0, ms: 0, error: String(error?.message ?? error).slice(0, 300) }
       }
       const note = verified.ok
-        ? `生成时试跑：${String(first.http?.method ?? 'shell')} ${String(first.http?.url ?? first.shell?.command ?? '')} → ${verified.status}（${verified.ms}ms）`
-        : `生成时试跑失败：${verified.error}`
+        ? `Trial run at generation: ${String(first.http?.method ?? 'shell')} ${String(first.http?.url ?? first.shell?.command ?? '')} → ${verified.status} (${verified.ms}ms)`
+        : `Trial run at generation failed: ${verified.error}`
       await store.mutate(state => {
         const entry = state.tasks.find(item => item.id === task.id)
         if (entry === undefined) return

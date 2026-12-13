@@ -36,7 +36,9 @@ export function accessLevelFor(route, method) {
  *  没锁门（未开必须登录）时 resolveActor 用的是「超管 admin」。
  *  两边必须是同一个豁免 —— 否则平台自己的默认身份既不是超管、也多半不在名单里，
  *  一次「启用成员权限」就把整站写能力锁死（issue #241）。 */
-export const SUPER_ADMIN_NAMES = new Set(['超级管理员', '超管 admin'])
+// English names are canonical ('Super Admin' for a logged-in local super admin, 'Super Admin admin' for the unlocked default identity);
+// the legacy Chinese values stay accepted for backward compatibility.
+export const SUPER_ADMIN_NAMES = new Set(['Super Admin', 'Super Admin admin', 'Super admin', 'Super admin admin', '超级管理员', '超管 admin'])
 
 /** 名单里的管理员。 */
 export function accessAdmins(access) {
@@ -57,7 +59,7 @@ export function accessLockedOut(config) {
 export function withAdminFallback(members, operator) {
   const list = Array.isArray(members) ? members : []
   if (accessAdmins({ members: list }).length > 0) return list
-  const name = String(operator ?? '').trim() || '超级管理员'
+  const name = String(operator ?? '').trim() || 'Super Admin'
   return [...list, { name, role: 'admin' }]
 }
 
@@ -89,12 +91,12 @@ export function checkAccess(config, operator, level, trusted = false) {
     if (level === 'read') return null
     /* 以前这里还写着「或用页头的『我是…』换个名字」—— 那个控件在产品里不存在（issue #241）。
        现在只说真能做的事：让管理员加你；名单里没有管理员时，本机打开面板可以直接关掉成员权限。 */
-    return `「${operator}」不在成员名单里：让管理员到「设置 → 权限与审计」把你加进去；如果名单里没有任何管理员，本机打开面板可以直接关闭「成员权限」`
+    return `"${operator}" is not on the member list: ask an admin to add you under Settings → Access & Audit; if the list has no admin at all, open the panel on the host machine to turn off "Member access" directly`
   }
   const rank = ROLE_LEVEL[member.role] ?? 0
   if ((LEVEL_RANK[level] ?? 0) > rank) {
-    const need = level === 'admin' ? '管理员' : '成员'
-    return `「${operator}」是${ACCESS_ROLE_LABEL[member.role] ?? member.role}，这一步需要${need}权限`
+    const need = level === 'admin' ? 'Admin' : 'Member'
+    return `"${operator}" is ${ACCESS_ROLE_LABEL[member.role] ?? member.role}; this action requires ${need} permission`
   }
   return null
 }
@@ -132,14 +134,14 @@ export function trustRejectionOutcome(rejection, route) {
     return {
       status: 403,
       code: 'bad_origin',
-      error: '这不是本机的同源请求（Host/Origin 栅栏没过）：跨站网页与 DNS rebinding 都调不动这些接口。',
+      error: 'This is not a same-origin request from this machine (the Host/Origin check failed): cross-site pages and DNS rebinding cannot call these endpoints.',
     }
   }
   if (rejection === 401 && PUBLIC_INTAKE_ROUTES.has(route)) return null
   return {
     status: 401,
     code: 'login_required',
-    error: '需要已登录的 DSH 浏览器会话：用 dsh web 启动时打印的那个 URL 打开一次面板，浏览器里就有了 dsh-auth cookie；脚本批量调用请先登录再带上 cookie（安装包里不带 tools/，仓库里的 tools/lib/studio-auth.mjs 只在 git 检出时有）。',
+    error: 'A signed-in DSH browser session is required: open the panel once using the URL printed when dsh web starts, and the browser gets the dsh-auth cookie; for scripted bulk calls, sign in first and send the cookie (the installed package does not ship tools/; tools/lib/studio-auth.mjs in the repository exists only in a git checkout).',
   }
 }
 
@@ -176,7 +178,7 @@ export function trustOutcomeFor(connection, req, route) {
   }
   if (!trustUnavailableWarned) {
     trustUnavailableWarned = true
-    console.warn('[dsh-studio] 宿主没有 connection.requestRejection：/studio-api 的信任栅栏本次未生效（同源/会话都没校验）。请升级 dsh。')
+    console.warn('[dsh-studio] The host has no connection.requestRejection: the /studio-api trust gate is not in effect this time (neither same-origin nor session was checked). Please upgrade dsh.')
   }
   return trustUnavailableOutcome()
 }
@@ -221,7 +223,7 @@ export function isCrossSiteRequest(req) {
  *
  *  以前直接取 body.by，于是开了 LDAP 也能用别人的名字签字 —— 门禁唯一的责任锚点成了自由文本。
  *  返回 { by, source }：source = session / header / body / none，会一起写进签字记录。 */
-export function resolveSigner({ session = '', header = '', body = '', fallback = '人' } = {}) {
+export function resolveSigner({ session = '', header = '', body = '', fallback = 'User' } = {}) {
   const s = String(session ?? '').trim()
   const h = String(header ?? '').trim()
   const b = String(body ?? '').trim()
