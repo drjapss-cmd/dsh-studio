@@ -17,6 +17,7 @@ import { EmptyState } from '../boardui/empty-state'
 import { ProgressTrack } from '../components/base/progress/progress'
 import { archiveFailureNotice, archiveNotice, archivePendingNotice } from './archive-copy.js'
 import { productChainRow } from './collab-chain.js'
+import { Disclosure, deliveryDefaultOpen, deliverySummary } from './disclosure.js'
 
 /* 抽屉版面：token + Tailwind（4px 档）。这一版起不再用手写类：
    小节是圆角卡片，说明文字是 caption-1，字段是「标签 + 控件」两行。
@@ -2129,9 +2130,16 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     const lineField = (label, key, rows, placeholder) => h('div', { className: FIELD, key },
       h('div', { className: LABEL }, label),
       h(TextAreaField, { rows, value: v8Draft[key], placeholder, 'aria-label': label, onChange: e => editV8({ [key]: e.target.value }) }))
+    /* Progressive disclosure: every Delivery section folds to a one-line summary; open state is remembered per section for the session (see disclosure.js). The Human Gate above is NOT folded. */
+    const summaries = deliverySummary(task)
+    const deliveryHead = (title, line, kind) => [
+      h('span', { key: 'title', className: SECTION_TITLE }, title),
+      h('span', { key: 'line', className: HINT + ' min-w-0 break-words', 'data-delivery-summary': kind }, line),
+    ]
     return [
       h(Section, { key: 'dv-status', pane: 'delivery', current: pane, id: 'delivery-status' },
-        h(SectionHead, null, 'Delivery status', h('span', { className: HINT }, 'Where this card is in the v8 pipeline')),
+        h(Disclosure, { id: 'delivery-status', defaultOpen: deliveryDefaultOpen(task, 'status'), summary: deliveryHead('Delivery status', summaries.status, 'status') },
+        h('div', { className: HINT }, 'Where this card is in the v8 pipeline'),
         h('div', { className: SECTION_BODY },
           kv('Stage / Status', h('div', { className: C1 },
             h(ChipField, { variant: 'blue', 'data-v8-stage': v8view.stage ?? '' }, v8view.stage || '—'),
@@ -2151,9 +2159,10 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
           kv('Reviewed by', h('span', { className: 'text-body-2-regular text-text-primary' }, v8.reviewed_by || '—')),
           kv('Revision count', h('span', { className: 'text-body-2-regular text-text-primary tabular-nums' }, String(Number(v8.revision_count) || 0))),
           (v8.cancelled ?? null) === null ? null : kv('Cancelled', h('span', { className: ERR_TEXT }, `${v8.cancelled.by || 'someone'}: ${v8.cancelled.reason || 'no reason'} · ${fmtTime(v8.cancelled.at)}`)),
-        )),
+        ))),
       h(Section, { key: 'dv-brief', pane: 'delivery', current: pane, id: 'delivery-brief' },
-        h(SectionHead, null, 'Card brief', h('span', { className: HINT }, v8Editable ? 'Editable until the card is locked' : 'Read-only')),
+        h(Disclosure, { id: 'delivery-brief', defaultOpen: deliveryDefaultOpen(task, 'brief'), summary: deliveryHead('Card brief', summaries.brief, 'brief') },
+        h('div', { className: HINT }, v8Editable ? 'Editable until the card is locked' : 'Read-only'),
         h('div', { className: SECTION_BODY },
           v8Editable ? null : lockNote,
           v8Editable
@@ -2212,9 +2221,10 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
               (v8.context_index_ref ?? '') === '' ? h('span', { className: HINT }, 'No context index ref') : h('code', { className: CODE_CHIP }, String(v8.context_index_ref)),
               (v8.context_tags ?? []).map(tag => h(ChipField, { key: tag, variant: 'soft' }, tag))),
             h('div', { className: HINT }, 'Agents load only this slice of the context index, not the whole knowledge base.')),
-        )),
+        ))),
       h(Section, { key: 'dv-evidence', pane: 'delivery', current: pane, id: 'delivery-evidence' },
-        h(SectionHead, null, 'Review, CI and TEST', h('span', { className: HINT }, 'Evidence collected by the control plane')),
+        h(Disclosure, { id: 'delivery-evidence', defaultOpen: deliveryDefaultOpen(task, 'evidence'), summary: deliveryHead('Review, CI and TEST', summaries.evidence, 'evidence') },
+        h('div', { className: HINT }, 'Evidence collected by the control plane'),
         h('div', { className: SECTION_BODY },
           review === null
             ? kv('Last review verdict', h('span', { className: HINT }, 'No review yet'))
@@ -2235,7 +2245,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
             linkLine(testUrl),
             v8.deploy?.error ? h('span', { className: ERR_TEXT }, String(v8.deploy.error)) : null)),
           (v8.approval ?? null) === null ? null : kv('Approval', h('span', { className: HINT }, `${v8.approval.reviewed_by || 'human'}${v8.approval.note ? ` · ${v8.approval.note}` : ''}${v8.approval.merge_commit_sha ? ` · merge ${String(v8.approval.merge_commit_sha).slice(0, 8)}` : ''} · ${fmtTime(v8.approval.at)}`)),
-        )),
+        ))),
     ]
   }
 
@@ -2523,7 +2533,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                自动拒绝才把沙箱当边界用；专家的只读设置永远优先。 */
             const wanted = String(expert?.sandbox ?? '').trim() || String(cfg.sandbox ?? '').trim() || 'workspace-write'
             const configuredSandbox = ['read-only', 'danger-full-access', 'workspace-write'].includes(wanted) ? wanted : 'workspace-write'
-            const allow = String(cfg.escalation ?? 'allow') !== 'deny'
+            const allow = String(cfg.escalation ?? 'deny') === 'allow'
             const sandbox = configuredSandbox === 'read-only' ? 'read-only' : (allow ? 'danger-full-access' : configuredSandbox)
             const forced = String(cfg.isolation ?? '') === 'worktree' && sandbox !== 'danger-full-access'
             const label = value => value === 'read-only' ? 'read-only' : value === 'danger-full-access' ? 'no sandbox' : 'workspace-write'

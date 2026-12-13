@@ -56,7 +56,10 @@ export async function claimAndPrepare({ store, host, task, plan, config, note, a
   if (typeof host.submitEvent === 'function') {
     await host.submitEvent(store, { name: 'card.claim', source: 'scheduler', actor: 'scheduler', payload: { card_id: task.id, job_id: plan.job.id, agent_id: plan.profile.id, run_id: plan.runId } })
   }
-  if (plan.job.isolated === true && String(task.dispatch?.sessionId ?? '') !== '') {
+  // Review / QA jobs ALWAYS get a new session generation (the session id is derived from the card and expert, so without a bump a
+  // second review of the same card, e.g. after /revise or the hand-off to the security review, would resume the first reviewer's history).
+  // Other isolated jobs only restart when a previous dispatch of this column left a session behind.
+  if (isReviewJob(plan.job) || (plan.job.isolated === true && String(task.dispatch?.sessionId ?? '') !== '')) {
     await store.mutate(draft => {
       const found = draft.tasks.find(entry => entry.id === task.id)
       if (found !== undefined) found.sessionGeneration = generationOf(found) + 1

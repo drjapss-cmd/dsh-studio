@@ -10,11 +10,11 @@
 
 import { randomBytes } from 'node:crypto'
 import {
-  EVENT_MAX_BYTES, JOB_DELIVERY_MGR, RETRY_CAP, columnForV8, isReviewJob,
+  EVENT_MAX_BYTES, JOB_DELIVERY_MGR, JOB_SECURITY, RETRY_CAP, columnForV8, isReviewJob,
 } from './v8-contract.js'
 import {
   breakerAction, cardSha256, defaultJobId, mayStartRun, pickReviewerProfile, preflight, resolveJob,
-  routeLane, sanitizeAcceptanceCriteria, sanitizeBoundaries, sanitizeV8Card, syncLegacyFields,
+  routeLane, securityPassed, securityPending, securityReason, sanitizeAcceptanceCriteria, sanitizeBoundaries, sanitizeV8Card, syncLegacyFields,
 } from './v8-card.js'
 
 export class GatewayError extends Error {
@@ -38,6 +38,7 @@ export const EVENTS = {
   'card.claim': { ids: 'EVT-01', required: ['card_id', 'job_id', 'agent_id', 'run_id'], sources: ['scheduler', 'control-plane'] },
   'build.submitted': { ids: 'EVT-02', required: ['card_id', 'run_id', 'head_commit_sha', 'evidence_ref', 'dod_exit_code'], sources: ['agent'] },
   'review.verdict': { ids: 'EVT-03', required: ['card_id', 'run_id', 'head_commit_sha', 'verdict'], sources: ['agent'] },
+  'security.verdict': { ids: 'EVT-03b', required: ['card_id', 'run_id', 'head_commit_sha', 'verdict'], sources: ['agent'] },
   'ci.e2e_result': { ids: 'EVT-04', required: ['card_id', 'head_commit_sha', 'ci_status', 'e2e_passed'], sources: ['ci', 'control-plane'] },
   'test.deployed': { ids: 'EVT-04b', required: ['card_id', 'head_commit_sha', 'deploy_ok'], sources: ['ci', 'control-plane'] },
   'escalate.delivery_mgr': { ids: 'EVT-05', required: ['card_id', 'retry_count'], sources: ['control-plane'] },
@@ -231,6 +232,30 @@ function completeDeploy(task, { url, sha, now, by, via }) {
   }
 }
 
+/**
+ * Hand a code-reviewed card to the security review: it stays in Pending Review with JOB-SEC-HIPAA as its current job,
+ * and its dispatch stamp is cleared so the next scheduler tick dispatches that job right away.
+ */
+function routeToSecurity(task, now, by, why) {
+  const v8 = v8Of(task)
+  v8.current_job_id = JOB_SECURITY
+  v8.run_state = 'Idle'
+  v8.run_id = ''
+  task.dispatch = null
+  task.updatedAt = now
+  note(task, now, by, `code review passed; security / HIPAA review required before testing (${why})`)
+  return [{ type: 'alert', kind: 'notice', card: task.id, level: 'info', detail: `Code review passed. Security / HIPAA review is next: ${why}.` }]
+}
+
+/** Same hand-off for a card that was already in Pending Testing when the security flag appeared. */
+function routeToSecurityFromTest(task, now, by, why) {
+  const v8 = v8Of(task)
+  moveTo(task, 'review', now, by, `security / HIPAA review required before the Human Gate (${why})`)
+  v8.current_job_id = JOB_SECURITY
+  v8.run_state = 'Idle'
+  return [{ type: 'alert', kind: 'notice', card: task.id, level: 'info', detail: `CI result held: a security / HIPAA review is owed first (${why}).` }]
+}
+
 const handlers = {
   'spec.ready'({ task, payload, now, by }) {
     requireColumn(task, ['clarify'], 'spec.ready')
@@ -366,14 +391,57 @@ const handlers = {
     v8.run_state = verdict === 'PASS' ? 'Succeeded' : 'Failed'
     if (verdict === 'PASS') {
       v8.run_id = ''
-      v8.current_job_id = 'JOB-ACCEPTANCE'
       // Legacy gate bookkeeping: a cross-family PASS is the code review.
       if (task.coding !== null && typeof task.coding === 'object') task.coding.review = { ...(task.coding.review ?? {}), status: 'approved', by: reviewer, at: now, note: `PASS @ ${sha.slice(0, 10)}` }
+      const owed = securityPending(task, config) ? securityReason(task, config) : ''
+      if (owed !== '') {
+        // A flagged Slow Lane card owes a security / HIPAA review of THIS commit before it may go to testing and the Human Gate.
+        // It stays in Pending Review; the scheduler dispatches JOB-SEC-HIPAA next (fresh, cross-family, memory off).
+        return { effects: [...routeToSecurity(task, now, by, owed), { type: 'github_status', card: task.id, sha, state: 'success', context: 'studio/review', description: `Cross-family review PASS (${reviewer})` }, { type: 'github_status', card: task.id, sha, state: 'pending', context: 'studio/security', description: 'Security / HIPAA review pending' }] }
+      }
+      v8.current_job_id = 'JOB-ACCEPTANCE'
       moveTo(task, 'test', now, by, `review.verdict PASS @ ${sha.slice(0, 10)} by ${reviewer}`)
       return { effects: [{ type: 'github_status', card: task.id, sha, state: 'success', context: 'studio/review', description: `Cross-family review PASS (${reviewer})` }] }
     }
     const failed = failCard(task, { now, by, reason: `Review REVISE: ${fixes.map(fix => fix.msg).join('; ')}`.slice(0, 300), runId: String(payload.run_id), fixes, config, to: 'dev' })
     return { effects: [{ type: 'github_status', card: task.id, sha, state: 'failure', context: 'studio/review', description: `Review REVISE (${reviewer})` }, { type: 'github_comment', card: task.id, body: `/revise @ ${sha.slice(0, 10)}\n${fixes.map((fix, index) => `${index + 1}. ${fix.loc ? `${fix.loc}: ` : ''}${fix.msg}`).join('\n')}` }, ...failed.effects] }
+  },
+
+  'security.verdict'({ task, config, payload, now, by }) {
+    requireColumn(task, ['review'], 'security.verdict')
+    notBlocked(task)
+    const v8 = v8Of(task)
+    if (v8.current_job_id !== JOB_SECURITY) throw new GatewayError('wrong_job', `${task.code || task.id} is not with ${JOB_SECURITY}`, 409)
+    requireLease(task, payload.run_id)
+    const { profile } = requireAgentIdentity(config, task, payload)
+    const reviewer = String(payload.reviewer_agent ?? payload.agent_id ?? profile?.id ?? '')
+    const reviewerProfile = config.v8.agents.find(entry => entry.id === reviewer)
+    const builderProfile = config.v8.agents.find(entry => entry.id === v8.builder_agent)
+    if (reviewer === '' || reviewer === v8.builder_agent || (reviewerProfile !== undefined && builderProfile !== undefined && reviewerProfile.family === builderProfile.family)) {
+      throw new GatewayError('self_review', 'The security reviewer must be a different agent and model family than the builder', 403)
+    }
+    if (reviewerProfile !== undefined && reviewerProfile.memory?.enabled !== false) throw new GatewayError('memory_enabled', 'Reviewer profiles must run with memory.enabled=false', 403)
+    const sha = String(payload.head_commit_sha).trim()
+    if (sha !== v8.head_commit_sha) throw new GatewayError('stale_sha', `Security verdict is bound to ${sha.slice(0, 10)} but the card's head is ${v8.head_commit_sha.slice(0, 10)}; the verdict is void`, 409)
+    // The security review judges code that already passed code review; a voided or missing code-review PASS means the card must go back first.
+    if (v8.review === null || v8.review.verdict !== 'PASS' || v8.review.voided === true || v8.review.head_commit_sha !== sha) {
+      throw new GatewayError('review_not_passed', 'The security review runs after a valid code-review PASS on this commit', 409)
+    }
+    const verdict = String(payload.verdict).toUpperCase()
+    if (!['PASS', 'REVISE'].includes(verdict)) throw new GatewayError('bad_verdict', 'verdict must be PASS or REVISE', 422)
+    const fixes = (Array.isArray(payload.fixes) ? payload.fixes : []).slice(0, 30).map(fix => ({ loc: String(fix?.loc ?? '').slice(0, 160), msg: String(fix?.msg ?? '').slice(0, 400) })).filter(fix => fix.msg !== '')
+    if (verdict === 'REVISE' && fixes.length === 0) throw new GatewayError('no_fixes', 'A REVISE verdict needs a numbered list of security findings', 422)
+    v8.security = { verdict, head_commit_sha: sha, run_id: String(payload.run_id), reviewer_agent: reviewer, at: now, fixes, voided: false }
+    v8.run_state = verdict === 'PASS' ? 'Succeeded' : 'Failed'
+    if (verdict === 'PASS') {
+      v8.run_id = ''
+      v8.current_job_id = 'JOB-ACCEPTANCE'
+      moveTo(task, 'test', now, by, `security.verdict PASS @ ${sha.slice(0, 10)} by ${reviewer}`)
+      return { effects: [{ type: 'github_status', card: task.id, sha, state: 'success', context: 'studio/security', description: `Security / HIPAA review PASS (${reviewer})` }] }
+    }
+    // A security REVISE is a failure like any other: it counts against the circuit breaker and goes back to the builder.
+    const failed = failCard(task, { now, by, reason: `Security REVISE: ${fixes.map(fix => fix.msg).join('; ')}`.slice(0, 300), runId: String(payload.run_id), fixes, config, to: 'dev' })
+    return { effects: [{ type: 'github_status', card: task.id, sha, state: 'failure', context: 'studio/security', description: `Security / HIPAA REVISE (${reviewer})` }, { type: 'github_comment', card: task.id, body: `/revise (security) @ ${sha.slice(0, 10)}\n${fixes.map((fix, index) => `${index + 1}. ${fix.loc ? `${fix.loc}: ` : ''}${fix.msg}`).join('\n')}` }, ...failed.effects] }
   },
 
   'ci.e2e_result'({ task, config, payload, now, by, ctx }) {
@@ -382,6 +450,11 @@ const handlers = {
     const v8 = v8Of(task)
     const sha = String(payload.head_commit_sha).trim()
     requireVerifiedHead(task, sha, 'CI result')
+    // Never reach the Human Gate with a security review still owed (the flag may have been added after code review).
+    if (securityPending(task, config)) {
+      v8.ci = { ...v8.ci, status: '', e2e_passed: false, head_commit_sha: '' }
+      return { effects: routeToSecurityFromTest(task, now, by, securityReason(task, config)) }
+    }
     const status = String(payload.ci_status).toLowerCase()
     const green = status === 'green' || status === 'success'
     const casesFailed = ctx?.casesFailed?.(task) ?? 0
@@ -414,12 +487,13 @@ const handlers = {
     return { effects: [{ type: 'alert', kind: 'blocked', card: task.id, detail: task.blocked.reason, level: 'critical' }] }
   },
 
-  'test.deployed'({ task, payload, now, by }) {
+  'test.deployed'({ task, config, payload, now, by }) {
     requireColumn(task, ['test'], 'test.deployed')
     notBlocked(task)
     const v8 = v8Of(task)
     const sha = String(payload.head_commit_sha).trim()
     requireVerifiedHead(task, sha, 'TEST deploy result')
+    if (securityPending(task, config)) throw new GatewayError('security_not_passed', 'This card owes a security / HIPAA review of this commit before it can reach the Human Gate', 409)
     if (v8.ci.e2e_passed !== true || v8.ci.status !== 'green' || v8.ci.head_commit_sha !== sha) {
       throw new GatewayError('e2e_not_green', 'A TEST deployment result is only accepted after CI + Test-Env E2E passed on this exact commit', 409)
     }
@@ -616,6 +690,9 @@ export function applyHeadUpdate(task, sha, now = Date.now(), by = 'GitHub') {
   if (previous === '') return true // first sighting: nothing was bound to an older commit
   const hadPass = v8.review !== null && v8.review.verdict === 'PASS' && v8.review.voided !== true
   if (v8.review !== null && v8.review.head_commit_sha !== next) v8.review = { ...v8.review, voided: true }
+  if (v8.security !== null && v8.security !== undefined && v8.security.head_commit_sha !== next) v8.security = { ...v8.security, voided: true }
+  // A card waiting for its security review goes back to the code review first: the new commit has not been reviewed at all.
+  if (task.status === 'review' && v8.current_job_id === JOB_SECURITY) { v8.current_job_id = ''; v8.run_state = 'Idle'; v8.run_id = ''; task.dispatch = null }
   v8.ci = { ...v8.ci, status: '', e2e_passed: false, head_commit_sha: '' }
   if (hadPass && ['test', 'accept'].includes(task.status)) {
     v8.current_job_id = ''
@@ -655,4 +732,4 @@ export function newRunId() {
   return `run-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`
 }
 
-export { columnForV8 }
+export { columnForV8, securityPassed }

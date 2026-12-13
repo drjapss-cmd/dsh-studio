@@ -8,8 +8,9 @@
  *   · 一律拒绝 = 正常活也做不成（往工作区外写一个文件、装个插件都被拒，卡上只剩一句提权说明）。
  *
  * 所以由设置决定代答口径：
- *   allow（默认）= 自动批准，等于「始终允许完全访问」，每次放行都写成卡上的评论留痕；
- *   deny        = 自动拒绝，并把被拒的工具与理由写进卡上评论。
+ *   deny（默认）= 自动拒绝，并把被拒的工具与理由写进卡上评论；沙箱当边界用（workspace-write）。
+ *   allow        = 自动批准，等于「始终允许完全访问」，每次放行都写成卡上的评论留痕。
+ *               它是**显式选择**（只该在隔离的容器 / 虚拟机里开），不是默认。
  * 沙箱选 read-only 时一律拒绝 —— 选了只读就不该被自动放行成可写。
  */
 
@@ -36,12 +37,12 @@ export function effectiveSandbox({ expertSandbox, globalSandbox, escalation } = 
   return sanitizeEscalation(escalation) === 'allow' ? 'danger-full-access' : base
 }
 
-/** 清洗一个提权审批设置：认不出的值落到 fallback，fallback 也不认得就按 allow。 */
-export function sanitizeEscalation(value, fallback = 'allow') {
+/** Sanitize an escalation setting. Anything unrecognised (or missing) becomes `deny`: full access is only ever an explicit opt-in. */
+export function sanitizeEscalation(value, fallback = 'deny') {
   const text = String(value ?? '').trim().toLowerCase()
   if (ESCALATION_MODES.includes(text)) return text
   const back = String(fallback ?? '').trim().toLowerCase()
-  return ESCALATION_MODES.includes(back) ? back : 'allow'
+  return ESCALATION_MODES.includes(back) ? back : 'deny'
 }
 
 /**

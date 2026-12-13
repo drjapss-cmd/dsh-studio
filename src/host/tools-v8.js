@@ -44,7 +44,7 @@ export function registerV8Tools({ register, store, getHost }) {
       const rawBytes = Buffer.byteLength(JSON.stringify(args.payload ?? {}), 'utf8')
       /* callerPolicy: the agent identity and the run come from the SERVER (the dispatch entry of this session), never from the payload. */
       if (run !== null) {
-        if (String(run.profileId ?? '') !== '') { payload.agent_id = run.profileId; if (payload.reviewer_agent !== undefined || String(args.event) === 'review.verdict') payload.reviewer_agent = run.profileId }
+        if (String(run.profileId ?? '') !== '') { payload.agent_id = run.profileId; if (payload.reviewer_agent !== undefined || ['review.verdict', 'security.verdict'].includes(String(args.event))) payload.reviewer_agent = run.profileId }
         if (String(run.jobId ?? '') !== '') payload.job_id = run.jobId
         if (String(run.runId ?? '') !== '' && payload.run_id !== undefined && String(payload.run_id) !== String(run.runId)) {
           throw new Error(`run_id ${payload.run_id} is not this session's run (${run.runId})`)
@@ -72,7 +72,7 @@ export function registerV8Tools({ register, store, getHost }) {
       return JSON.stringify({
         id: card.id, code: card.code, title: card.title, column: card.status, domain: card.domain, type: card.type, blocked: card.blocked ?? null,
         dependsOn: card.dependsOn ?? [], parent: card.parent ?? '', githubPr: card.githubPr ?? null,
-        v8: publicV8(card, state.config.v8),
+        v8: publicV8(card, state.config.v8, state.config.projects),
       }, null, 2)
     },
   }))

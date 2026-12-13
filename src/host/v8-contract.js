@@ -27,6 +27,7 @@ export const JOB_TOOL_MIN = 3
 export const JOB_TOOL_MAX = 5
 
 export const JOB_DELIVERY_MGR = 'JOB-DELIVERY-MGR'
+export const JOB_SECURITY = 'JOB-SEC-HIPAA'
 
 /**
  * Legacy single-axis column → v8 (Stage, Status). The shipped 8 columns map one-to-one onto the
@@ -260,6 +261,8 @@ export function defaultV8Config() {
     enforceEvents: true,
     /** Cards used to complete themselves when the exit gate was green. In v8 production release is a human step. */
     autoAccept: false,
+    /** Conditional security / HIPAA review of Slow Lane cards that touch PHI, security or database migrations (see securityReason). */
+    securityReview: true,
     retryCap: RETRY_CAP,
     memory: { timeoutMs: 3000, requiredSafetyFiles: [], lessonsFiles: ['.agile-v/lessons.md', 'docs/LESSONS.md'] },
     tools: sanitizeTools(),
@@ -283,6 +286,7 @@ export function sanitizeV8Config(raw) {
   return {
     enforceEvents: input.enforceEvents !== false,
     autoAccept: input.autoAccept === true,
+    securityReview: input.securityReview !== false,
     // The cap can be tightened but never loosened past the contract's 3.
     retryCap: Number.isInteger(Number(input.retryCap)) && Number(input.retryCap) >= 1 ? Math.min(RETRY_CAP, Number(input.retryCap)) : defaults.retryCap,
     memory: {

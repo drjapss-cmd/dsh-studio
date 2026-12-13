@@ -15,10 +15,11 @@ test('sanitizeEscalation：只认 allow / deny，认不出的落回默认', () =
   assert.deepEqual(ESCALATION_MODES, ['allow', 'deny'])
   assert.equal(sanitizeEscalation('allow'), 'allow')
   assert.equal(sanitizeEscalation(' DENY '), 'deny', '大小写与空格不该决定安全口径')
-  assert.equal(sanitizeEscalation('ask'), 'allow', 'DSH 的 ask 不是这里的口径，落回默认')
-  assert.equal(sanitizeEscalation(undefined), 'allow')
-  assert.equal(sanitizeEscalation(undefined, 'deny'), 'deny', 'fallback 要生效')
-  assert.equal(sanitizeEscalation('bogus', 'bogus'), 'allow', 'fallback 也不认得时仍然给一个合法值')
+  assert.equal(sanitizeEscalation('ask'), 'deny', "DSH's own 'ask' is not one of our modes: it falls back to the hardened default (deny)")
+  assert.equal(sanitizeEscalation(undefined), 'deny', 'missing -> deny, never full access')
+  assert.equal(sanitizeEscalation(''), 'deny')
+  assert.equal(sanitizeEscalation(undefined, 'allow'), 'allow', 'an explicit fallback is honoured')
+  assert.equal(sanitizeEscalation('bogus', 'bogus'), 'deny', 'even a bad fallback still yields a legal, safe value')
 })
 
 test('escalationFor：专家沙箱优先，只读一律拒绝', () => {
@@ -46,7 +47,7 @@ test('escalationFor：专家沙箱优先，只读一律拒绝', () => {
   assert.match(back.reason, /read-only/)
 
   // 没有配置、没有专家列表也不能崩（老库启动期）
-  assert.equal(escalationFor(undefined, 'dev').mode, 'allow')
+  assert.equal(escalationFor(undefined, 'dev').mode, 'deny', 'hardened default: no configuration means the sandbox is the boundary')
   assert.equal(escalationFor({}, 'dev').sandbox, 'workspace-write', '兜底档位要和 dispatcher 一致')
 })
 
@@ -56,13 +57,15 @@ test('effectiveSandbox：自动批准 = 会话直接完全权限；只读永远�
   assert.equal(effectiveSandbox({ expertSandbox: 'read-only', globalSandbox: 'workspace-write', escalation: 'allow' }), 'read-only', '专家显式只读不许被放大成可写')
   assert.equal(effectiveSandbox({ expertSandbox: 'danger-full-access', escalation: 'deny' }), 'danger-full-access', '专家显式完全权限保持')
   assert.equal(effectiveSandbox({ globalSandbox: 'bogus', escalation: 'deny' }), 'workspace-write', '认不出的档位落安全默认')
-  assert.equal(effectiveSandbox({}), 'danger-full-access', '默认 escalation=allow + 没配沙箱 → 完全权限')
+  assert.equal(effectiveSandbox({}), 'workspace-write', 'hardened default: nothing configured -> workspace-write, never full access')
+  assert.equal(effectiveSandbox({ globalSandbox: 'workspace-write', escalation: undefined }), 'workspace-write')
+  assert.equal(effectiveSandbox({ globalSandbox: 'workspace-write', escalation: 'bogus' }), 'workspace-write', 'an unrecognised value never widens the sandbox')
 })
 
 test('escalationOutcome：allow → allowed-once，其余 → rejected', () => {
   assert.equal(escalationOutcome('allow'), 'allowed-once', 'DSH 的放行结论就是 allowed-once')
   assert.equal(escalationOutcome('deny'), 'rejected')
-  assert.equal(escalationOutcome(undefined), 'allowed-once', '认不出的按默认口径')
+  assert.equal(escalationOutcome(undefined), 'rejected', 'unrecognised -> the hardened default (deny)')
 })
 
 test('approvalNote：批准与拒绝都写清口径、理由和去哪儿改', () => {
@@ -81,13 +84,14 @@ test('approvalNote：批准与拒绝都写清口径、理由和去哪儿改', ()
   assert.match(approvalNote({ toolName: 'x' }), /denied automatically/)
 })
 
-test('config: agents.escalation 四处齐活，默认 allow', () => {
-  assert.equal(defaultConfig().agents.escalation, 'allow', '默认要能开箱即用地自动批准')
+test('config: agents.escalation is wired in four places and defaults to deny (full access is an explicit opt-in)', () => {
+  assert.equal(defaultConfig().agents.escalation, 'deny', 'hardened default')
+  assert.equal(mergeConfig({ agents: { escalation: 'allow' } }).agents.escalation, 'allow', 'an explicit opt-in is kept')
 
   const kept = mergeConfig({ agents: { escalation: 'deny' } })
   assert.equal(kept.agents.escalation, 'deny', '存过的值重启后要还在（mergeSection 只认默认里有的键）')
   const filled = mergeConfig({ agents: { sandbox: 'workspace-write' } })
-  assert.equal(filled.agents.escalation, 'allow', '老库没有这个键时要补成默认值')
+  assert.equal(filled.agents.escalation, 'deny', 'a database without the key gets the hardened default')
 
   const index = read('index.js')
   assert.match(index, /config\.agents\.escalation = String\(a\.escalation\)/, 'applyConfig 要认这个 patch（否则 /config 返回 200 但什么都没改)')

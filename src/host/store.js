@@ -452,6 +452,19 @@ export class StudioStore {
       if (this.state.config.design !== null && typeof this.state.config.design === 'object') this.state.config.design.enabled = false
       this.state.config.schema = 10
     }
+    if (Number(this.state.config.schema ?? 1) < 11) {
+      /* Hardened default: dispatch sessions no longer run with danger-full-access out of the box. Databases created before this
+         stored the old default (`allow`) explicitly, and a stored default is indistinguishable from a deliberate choice, so it is
+         reset ONCE here and recorded in the audit log; an admin who wants full access (an isolated container / VM) switches it
+         back on and it stays. */
+      const agents = this.state.config.agents
+      if (agents !== null && typeof agents === 'object' && String(agents.escalation ?? 'allow') === 'allow') {
+        agents.escalation = 'deny'
+        const at = Date.now()
+        this.state.audit = [{ id: `au-${at.toString(36)}-mig11`, at, by: 'System', route: 'migration:schema-11', level: 'admin', status: 200, ok: true, summary: 'Hardened default: dispatch escalation approval changed from Auto-approve (danger-full-access) to Auto-deny (workspace-write). Re-enable it in Settings > Auto-dispatch only inside an isolated container / VM.' }, ...(Array.isArray(this.state.audit) ? this.state.audit : [])].slice(0, 1000)
+      }
+      this.state.config.schema = 11
+    }
   }
 
   snapshot() {

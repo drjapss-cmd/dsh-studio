@@ -19,6 +19,7 @@ import { client } from '../context.js'
 import { Button } from '../../boardui/index'
 import { EmptyState } from '../../boardui/empty-state'
 import { diffDocsReadback, overridesFromDocs } from '../docs-readback.js'
+import { Disclosure, skillSummary } from '../disclosure.js'
 
 /* 设置页容器：纯 Tailwind（设置页外壳已迁 BoardUI）。 */
 const PANE = 'flex min-w-0 flex-col gap-3'
@@ -560,31 +561,47 @@ export function SkillsPanel({ config, onChanged }) {
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setUploading(false) }
   }
 
-  const rows = skills.map(skill => h('div', { className: LISTROW, key: skill.name, 'data-skill-row': '' },
-    h('div', { className: LISTROW_MAIN },
-      h('div', { className: LISTROW_TITLE },
-        h('code', { className: 'font-mono text-caption-1-regular' }, skill.name),
-        (skill.tags ?? []).map(tag => h(ChipField, { variant: 'gray', key: tag }, tag)),
-        skill.enabled === false ? h('span', { className: HINT }, 'Draft / disabled') : null,
-        (skill.projects ?? []).length > 0 ? h('span', { className: HINT }, `Projects only: ${skill.projects.join(', ')}`) : null,
-        onDisk.includes(skill.name) ? null : h('span', { className: ERR }, 'Not on disk'),
-      ),
-      h('div', { className: HINT }, skill.description),
-      skill.whenToUse ? h('div', { className: HINT }, `When to use: ${skill.whenToUse}`) : null,
-      h('div', { className: HINT }, (() => {
-        const usage = skill.usage
-        if (usage === null || usage === undefined || usage.cards === 0) return 'Not used yet (Experts with it have not picked up a card)'
-        return `Used on ${usage.cards} cards (${usage.done} done)${usage.rework > 0 ? `, ${usage.rework} of them sent back (${usage.reworkRate}%)` : ', no rework'}`
-      })()),
-      users(skill.name).length > 0
-        ? h('div', { className: HINT }, `Experts using it: ${users(skill.name).map(expert => `${expert.name}`).join(', ')}`)
-        : h('div', { className: DESC }, 'No Expert has this Skill yet'),
-    ),
-    h('div', { className: LISTROW_ACTIONS },
-      h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => { setNote(null); setDraft({ ...skill, editing: true, tags: (skill.tags ?? []).join(', '), projects: (skill.projects ?? []).join(', ') }) } }, 'Edit'),
-      h(Button, { variant: 'danger', size: 'sm', disabled: busy, onClick: () => void remove(skill), 'data-danger': '1' }, 'Delete'),
-    ),
-  ))
+  const toggleSkill = async skill => {
+    setBusy(true); setError(null); setNote(null)
+    try {
+      await api('/skills/save', { skill: {
+        name: skill.name, description: skill.description, whenToUse: skill.whenToUse, tags: skill.tags ?? [],
+        content: skill.content, enabled: skill.enabled === false, projects: skill.projects ?? [],
+      } })
+      await load(); await onChanged()
+    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
+  }
+
+  /* Each skill is a disclosure row: the summary line carries name, enabled switch and project scope; the rest stays folded until asked for. */
+  const rows = skills.map(skill => {
+    const info = skillSummary(skill)
+    const usage = skill.usage
+    return h(Disclosure, {
+      key: skill.name, id: `skill:${skill.name}`, className: 'border-b border-separator-border py-3 last:border-b-0 last:pb-0', 'data-skill-row': '',
+      summary: [
+        h('code', { key: 'name', className: 'font-mono text-caption-1-regular text-text-primary' }, skill.name),
+        h(ChipField, { key: 'scope', variant: 'gray', title: info.projects.length === 0 ? 'Injected into every dispatch' : 'Injected only into dispatches of these projects' }, info.projects.length === 0 ? 'Global' : `Projects: ${info.projects.join(', ')}`),
+        info.enabled ? null : h('span', { key: 'off', className: HINT }, 'Draft / disabled'),
+        onDisk.includes(skill.name) ? null : h('span', { key: 'disk', className: ERR }, 'Not on disk'),
+      ],
+      actions: h(SwitchToggle, { checked: info.enabled, 'aria-label': `Enable skill ${skill.name}`, disabled: busy, onChange: () => void toggleSkill(skill) }),
+    },
+      h('div', { className: 'flex min-w-0 flex-col gap-1' },
+        h('div', { className: HINT }, skill.description),
+        skill.whenToUse ? h('div', { className: HINT }, `When to use: ${skill.whenToUse}`) : null,
+        (skill.tags ?? []).length > 0 ? h('div', { className: 'flex flex-wrap items-center gap-1' }, h('span', { className: HINT }, 'Tags:'), (skill.tags ?? []).map(tag => h(ChipField, { variant: 'gray', key: tag }, tag))) : null,
+        h('div', { className: HINT }, (() => {
+          if (usage === null || usage === undefined || usage.cards === 0) return 'Not used yet (Experts with it have not picked up a card)'
+          return `Used on ${usage.cards} cards (${usage.done} done)${usage.rework > 0 ? `, ${usage.rework} of them sent back (${usage.reworkRate}%)` : ', no rework'}`
+        })()),
+        users(skill.name).length > 0
+          ? h('div', { className: HINT }, `Experts using it: ${users(skill.name).map(expert => `${expert.name}`).join(', ')}`)
+          : h('div', { className: DESC }, 'No Expert has this Skill yet')),
+      h('div', { className: LISTROW_ACTIONS },
+        h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => { setNote(null); setDraft({ ...skill, editing: true, tags: (skill.tags ?? []).join(', '), projects: (skill.projects ?? []).join(', ') }) } }, 'Edit'),
+        h(Button, { variant: 'danger', size: 'sm', disabled: busy, onClick: () => void remove(skill), 'data-danger': '1' }, 'Delete'),
+      ))
+  })
 
   const stray = onDisk.filter(name => !skills.some(skill => skill.name === name))
 

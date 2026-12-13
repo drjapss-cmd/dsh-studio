@@ -976,7 +976,7 @@ function publicState(store) {
       return {
         ...rest,
         /* v8: derived Stage / Status, the resolved Job + Lane, DoD status and the retry budget left (see v8-card.js publicV8). */
-        v8view: publicV8(task, state.config.v8),
+        v8view: publicV8(task, state.config.v8, state.config.projects),
         ...publicComments(task),
         ...publicCases(task),
         ...publicChecklist(task),

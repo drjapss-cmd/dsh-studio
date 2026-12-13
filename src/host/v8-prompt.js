@@ -1,7 +1,7 @@
 // Prompt fragments for v8 runs: the Job box (skill, mounted tools, context slice), the event the agent must
 // emit instead of moving the card, and the isolation rules for Reviewer / QA runs. Pure text builders.
 
-import { EVENT_MAX_BYTES, JOB_DELIVERY_MGR, RETRY_CAP, isReviewJob } from './v8-contract.js'
+import { EVENT_MAX_BYTES, JOB_DELIVERY_MGR, JOB_SECURITY, RETRY_CAP, isReviewJob } from './v8-contract.js'
 import { MEMORY_FALLBACK_RULE, memoryBlock } from './memory-loader.js'
 import { laneContextPct } from './v8-card.js'
 
@@ -12,7 +12,7 @@ import { laneContextPct } from './v8-card.js'
 export const TOOL_MOUNTS = {
   'TOOL-01': ['studio_memory_index', 'studio_requirement_list', 'studio_requirement_get'],
   'TOOL-02': ['studio_card_read', 'studio_task_get', 'studio_task_list', 'studio_config_get'],
-  'TOOL-03': ['studio_spec_slice', 'studio_requirement_get', 'studio_requirement_doc', 'studio_skill_get', 'studio_skill_list'],
+  'TOOL-03': ['studio_spec_slice', 'studio_requirement_get', 'studio_requirement_doc'],
   'TOOL-04': ['studio_preflight', 'studio_requirement_save', 'studio_requirement_review', 'studio_requirement_split', 'studio_requirement_questions', 'studio_requirement_comment', 'studio_task_design', 'studio_task_create'],
   'TOOL-05': ['studio_test_run', 'studio_test_suite', 'studio_task_add_cases', 'studio_task_case', 'studio_task_coding', 'studio_task_quality', 'studio_task_check', 'studio_task_test_plan', 'studio_task_generate_cases', 'studio_merge_gate'],
   'TOOL-06': ['studio_github_pr'],
@@ -47,6 +47,7 @@ export function eventGuide(job, task) {
     case 'dev':
       return base('build.submitted', `card_id:"${card}", run_id, head_commit_sha, evidence_ref (PR link / test log), dod_exit_code (0 = local DoD passed)`, ' If the run fails, emit run.heartbeat_or_fail with run_state "Failed" and a blocker_note.')
     case 'review':
+      if (id === JOB_SECURITY) return base('security.verdict', `card_id:"${card}", run_id, head_commit_sha (the EXACT commit you reviewed), verdict "PASS" | "REVISE", fixes[] ({loc, msg}: one concrete security / PHI / migration finding each, required for REVISE)`, ' This is the security / HIPAA review that runs AFTER the code review passed; a PASS moves the card to testing. A verdict for any other commit is void.')
       return base('review.verdict', `card_id:"${card}", run_id, head_commit_sha (the EXACT commit you reviewed), verdict "PASS" | "REVISE", fixes[] ({loc, msg}, required for REVISE)`, ' A verdict for any other commit is void.')
     case 'test':
       return 'Run the acceptance / E2E checks (studio_test_run). CI results and the TEST deployment are reported by the control plane, not by you. If you find a defect, emit review.verdict with verdict "REVISE" is NOT available here: write the defect with studio_task_comment and emit run.heartbeat_or_fail with run_state "Failed" and a blocker_note.'
@@ -67,7 +68,7 @@ export function jobBlock(job, profile, task, { model = null, isolated = false } 
   const lines = [
     `Job: ${job.id} — ${job.name}  (${job.lane})  ·  card lane: ${v8.execution_lane || job.lane}`,
     `Agent profile: ${profile?.id ?? job.agent}${model === null ? '' : ` · model ${model.model}${model.usedFallback ? ' (fallback model)' : ''}`}`,
-    `Job instructions: ${job.skill}`,
+    `Job instructions (the only skill instructions you are given; the skill library is not mounted for this job): ${job.skill}`,
     `Context slice (progressive disclosure, use at most ${Math.round(laneContextPct(job, v8.execution_lane || job.lane) * 100)}% of your context window${(v8.execution_lane || job.lane) === 'Fast Lane' ? '; Fast Lane = deterministic, cheap, small steps' : ''}): ${job.slice}`,
     `Card context index: ${v8.context_index_ref || '(none: read only what the card names)'}  tags: ${(v8.context_tags ?? []).join(', ') || '-'}`,
     `Tools mounted for this job: ${mountedStudioTools(job).join(', ')}. Any other studio_* tool is refused.`,

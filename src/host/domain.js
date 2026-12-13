@@ -246,7 +246,7 @@ export function defaultConfig() {
       autoStatuses: ['clarify', 'design', 'dev_ready', 'dev', 'review', 'test', 'accept'],
       /** 沙箱：卡会话的操作系统级文件/命令边界（DSH 的 permission preset）；提权审批（allow/deny）口径见 escalation.js。 */
       sandbox: 'workspace-write',
-      escalation: 'allow',
+      escalation: 'deny',
       /** 执行播报写到哪：feed = 卡上的「执行播报」（默认，不进讨论区）；comment = 旧行为（写评论）；
        *  off = 不播报。播报是机器进度，不该混进人的讨论（2026-11-26 真机：讨论区被播报占满）。 */
       broadcast: 'feed',

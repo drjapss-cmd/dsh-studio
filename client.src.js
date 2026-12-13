@@ -1001,7 +1001,7 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
         agentsPreset: config.agents?.agentPreset ?? 'standard',
         agentsWorkspace: config.agents?.workspaceDir ?? '',
         agentsSandbox: config.agents?.sandbox ?? 'workspace-write',
-        agentsEscalation: config.agents?.escalation ?? 'allow',
+        agentsEscalation: config.agents?.escalation ?? 'deny',
         agentsIsolation: config.agents?.isolation ?? 'none',
         agentsGrouping: config.agents?.workspaceGrouping === 'requirement' ? 'requirement' : 'card',
         agentsWorktreeRoot: config.agents?.worktreeRoot ?? '',

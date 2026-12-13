@@ -1247,9 +1247,16 @@ export class Dispatcher {
     // worktree 隔离时，提交要写主仓的 .git（在 worktree 之外），workspace-write 会直接拒绝并弹审批；
     // 无人值守的会话就卡死等审批（2026-11-16 实测：approval/asked 后再无动作）。
     // 所以 worktree 模式一律提权到 danger-full-access，并在卡上留一句解释。
+    // Hardened default: this raise happens ONLY when full access was chosen explicitly (escalation = allow). Under the default
+    // (deny) the session keeps its sandbox; committing from a worktree then needs the main repo's .git, which workspace-write
+    // refuses, so say so on the run log instead of silently widening the sandbox.
     if (escalateForWorktree === true && sandbox !== 'danger-full-access') {
-      sandbox = 'danger-full-access'
-      this.note('Worktree isolation needs to write the main repo .git to commit; raising the sandbox to danger-full-access')
+      if (escalationMode === 'allow') {
+        sandbox = 'danger-full-access'
+        this.note('Worktree isolation needs to write the main repo .git to commit; raising the sandbox to danger-full-access (escalation = allow was chosen explicitly)')
+      } else {
+        this.note(`Worktree isolation keeps the ${sandbox} sandbox (escalation = deny): committing to the main repo .git will be refused. Choose "Auto-approve" only inside an isolated container / VM.`)
+      }
     }
     try {
       ctx.permissionPresets.set(agent.session, sandbox)
@@ -1533,7 +1540,9 @@ export function buildExpertPrompt(task, expert, column, config, team, instructio
     `You are "${expert.name}", an expert in the Requirements & Tasks Workspace. You are now taking over a card on the work board.`,
     expert.description ? `\nYour role: ${expert.description}` : '',
     expert.domain ? `\nBusiness domain: ${expert.domain} (base your judgments and trade-offs on this domain's norms and risk appetite)` : '',
-    (expert.skills ?? []).length > 0 ? (() => {
+    // v8 runs (v8 !== null) get ONLY the mounted Job's own skill instructions (see the control-plane section below), never the
+    // expert-wide skill list: a seeded expert carries 11-19 skills and listing them all defeats progressive disclosure.
+    v8 === null && (expert.skills ?? []).length > 0 ? (() => {
       /* 技能注入按「这个项目用得上吗」过滤：
          - 停用的技能不注入（它也没落成 SKILL.md，注入只会让 agent 去加载一个不存在的东西）；
          - 声明了 projects 的技能只在这些项目里注入，其余情况给一句「这个项目用不上」，避免救命技能被静默吞掉。

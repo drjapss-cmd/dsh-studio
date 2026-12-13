@@ -56,7 +56,7 @@ export async function handleV8Route({ method, route, req, res, store, url }) {
     const state = store.snapshot()
     const card = state.tasks.find(task => task.id === id || task.code === id)
     if (card === undefined) { host.sendJson(res, 404, { ok: false, error: 'no_such_card', message: `No card ${id}` }); return true }
-    host.sendJson(res, 200, { ok: true, card: { id: card.id, code: card.code, title: card.title, column: card.status, domain: card.domain, parent: card.parent, dependsOn: card.dependsOn ?? [], githubPr: card.githubPr ?? null, blocked: card.blocked ?? null, v8: publicV8(card, state.config.v8) }, row: toV8Row(card, state.config.v8) })
+    host.sendJson(res, 200, { ok: true, card: { id: card.id, code: card.code, title: card.title, column: card.status, domain: card.domain, parent: card.parent, dependsOn: card.dependsOn ?? [], githubPr: card.githubPr ?? null, blocked: card.blocked ?? null, v8: publicV8(card, state.config.v8, state.config.projects) }, row: toV8Row(card, state.config.v8) })
     return true
   }
   if (method === 'POST' && route === '/v8/preflight') {

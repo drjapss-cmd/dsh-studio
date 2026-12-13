@@ -6,7 +6,7 @@
 
 import { createHash } from 'node:crypto'
 import {
-  DEPENDENCY_TYPES, DOD_STATUSES, JOB_DELIVERY_MGR, RETRY_CAP, RUN_STATES, V8_DOMAINS, WORK_TYPES,
+  JOB_SECURITY, DEPENDENCY_TYPES, DOD_STATUSES, JOB_DELIVERY_MGR, RETRY_CAP, RUN_STATES, V8_DOMAINS, WORK_TYPES,
   isReviewJob, modelFamily, normalizeLane, v8PositionOf,
 } from './v8-contract.js'
 
@@ -113,6 +113,18 @@ export function sanitizeV8Card(raw, task = {}) {
       fixes: (Array.isArray(review.fixes) ? review.fixes : []).slice(0, 30).map(fix => ({ loc: str(fix?.loc, 160), msg: str(fix?.msg, 400) })),
       voided: review.voided === true,
     },
+    // Conditional security / HIPAA verdict (JOB-SEC-HIPAA), bound to the commit it judged like the code review.
+    security: input.security !== null && typeof input.security === 'object'
+      ? {
+          verdict: ['PASS', 'REVISE'].includes(input.security.verdict) ? input.security.verdict : 'REVISE',
+          head_commit_sha: str(input.security.head_commit_sha, 64),
+          run_id: str(input.security.run_id, 60),
+          reviewer_agent: str(input.security.reviewer_agent, 40),
+          at: Number(input.security.at) || 0,
+          fixes: (Array.isArray(input.security.fixes) ? input.security.fixes : []).slice(0, 30).map(fix => ({ loc: str(fix?.loc, 160), msg: str(fix?.msg, 400) })),
+          voided: input.security.voided === true,
+        }
+      : null,
     ci: {
       status: str(ci.status, 20),
       url: str(ci.url, 400),
@@ -344,6 +356,38 @@ export function routeLane(task, { hasChildren = false } = {}) {
   return { lane: 'Fast Lane', reason: 'small, low-risk work' }
 }
 
+/* ── Conditional security / HIPAA review ───────────────────────────────────── */
+
+const SECURITY_FLAG = /(^|[^a-z0-9])(phi|hipaa|security|(database|db|schema)[ _-]?migrations?)([^a-z0-9]|$)/i
+
+/**
+ * Why a card needs the security review, or '' when it does not. Required for SLOW LANE cards only, and only when
+ *   - the card's project is flagged `project_regulated`, or
+ *   - the title, tags or context tags say PHI / HIPAA / security / database migration.
+ * A Fast Lane card is never routed here (small, low-risk work); `config.v8.securityReview = false` turns the whole gate off.
+ */
+export function securityReason(task, config) {
+  if (config?.v8?.securityReview === false) return ''
+  if (routeLane(task).lane !== 'Slow Lane') return ''
+  const project = (config?.projects ?? []).find(entry => entry.id === String(task?.project ?? ''))
+  if (project?.project_regulated === true) return 'the project is regulated (project_regulated)'
+  const haystack = [task?.title, ...(task?.tags ?? []), ...(task?.v8?.context_tags ?? [])].join(' ')
+  const hit = SECURITY_FLAG.exec(haystack)
+  return hit === null ? '' : `the card is flagged "${hit[2].toLowerCase()}"`
+}
+
+/** A security PASS that is still valid: for the card's current head commit and not voided. */
+export function securityPassed(task) {
+  const security = task?.v8?.security
+  return security !== null && security !== undefined && security.verdict === 'PASS' && security.voided !== true
+    && security.head_commit_sha !== '' && security.head_commit_sha === task.v8.head_commit_sha
+}
+
+/** True while a flagged card still owes a security PASS before it may reach the Human Gate. */
+export function securityPending(task, config) {
+  return securityReason(task, config) !== '' && !securityPassed(task)
+}
+
 /** A Fast Lane card that is not high risk is exempt from the Design Gate. */
 export function exemptFromDesignGate(task) {
   return normalizeLane(task?.v8?.execution_lane, '') === 'Fast Lane' && riskOf(task) !== 'high'
@@ -429,7 +473,7 @@ export function toV8Row(task, v8Config = null) {
 }
 
 /** Public view for the API/UI: the v8 block plus the derived position, job and lane. */
-export function publicV8(task, v8Config = null) {
+export function publicV8(task, v8Config = null, projects = []) {
   const v8 = task.v8 ?? sanitizeV8Card(null, task)
   const position = v8PositionOf(task)
   const job = v8Config === null ? null : resolveJob(v8Config, task)
@@ -449,6 +493,8 @@ export function publicV8(task, v8Config = null) {
     current_job_id: v8.current_job_id || job?.id || defaultJobId(task),
     execution_lane: v8.execution_lane || job?.lane || 'Slow Lane',
     dod_status: dodStatusOf(task),
+    security_required: securityReason(task, v8Config === null ? {} : { v8: v8Config, projects }) !== '',
+    security_passed: securityPassed(task),
     retry_budget_left: Math.max(0, RETRY_CAP - v8.retry_count),
     isolated: job === null ? false : (job.isolated === true || isReviewJob(job)),
   }

@@ -64,7 +64,7 @@ Then, in **Jobs & Agents**, set each profile's `gateway` (`openrouter` or `aiber
 
 1. **GitHub**: add `owner/name`, the token, protected branches (default `main`, `master`), and turn on branch protection on GitHub itself. For CI-driven gates add the webhook `https://<board>/studio-api/v8/webhook/github` (pull requests, check runs, workflow runs) with a secret, set the repository's **E2E workflow** name, and choose a **TEST deployment** mode (`workflow_dispatch` or `webhook`; always `environment: test`).
 2. **Human Alerts**: add a Slack-style or generic webhook and press *Send test alert*.
-3. **Auto-dispatch**: off by default. Turn it on only after reading the safety notes below.
+3. **Auto-dispatch**: off by default. Turn it on only after reading the safety notes below. Flagged Slow Lane cards (PHI / HIPAA / security / database migration, or a regulated project) get an extra **security / HIPAA review** (`JOB-SEC-HIPAA`) before testing.
 4. Leave **Regulated Projects (PHI)** off unless a project really handles patient data.
 
 ## Safety: run it in an isolated workspace
@@ -72,7 +72,7 @@ Then, in **Jobs & Agents**, set each profile's `gateway` (`openrouter` or `aiber
 Dispatched agents execute real commands. Treat the machine as untrusted-by-design:
 
 * **Use a disposable VM or container**, not your daily laptop profile, and never put production credentials in it. This repository's rule (`AGENTS.md`): *never connect live production credentials while running inside preview `dsh` outside an isolated VM/container.*
-* **Know the default sandbox.** `agents.sandbox` is `workspace-write`, but `agents.escalation` defaults to `allow`, which the dispatcher turns into `danger-full-access` (no per-command approval). Set *Settings → Auto-dispatch → Escalation approval for dispatch sessions* to **Auto-deny** (the UI labels Auto-approve "recommended"; that is the upstream default, not a recommendation for an untrusted workspace) to keep `workspace-write`; denied actions are then written to the card comments instead of running. Note that `isolation: worktree` also raises a session to full access so it can write the main repository's `.git`.
+* **The default sandbox is hardened.** Dispatched agents run in `workspace-write` with **Auto-deny** for escalation (`agents.escalation = deny`): anything outside the sandbox is refused and written to the card comments. Full access (`danger-full-access`, Auto-approve) is an **explicit opt-in** under *Settings → Auto-dispatch → Escalation approval for dispatch sessions*; turn it on only inside an isolated container or VM. Databases created before this change are reset to Auto-deny once (schema 11, recorded in the audit log). **Trade-off:** `isolation: worktree` can no longer commit to the main repository's `.git` under the default, because that needs write access outside the sandbox. It no longer silently widens the sandbox; use it only together with the opt-in above, or keep `isolation: none`.
 * **Scope the GitHub token.** No merge or admin permission, one repository, short expiry. The control plane also refuses merge, branch-protection, protected-ref and non-TEST deploy requests in code (`src/host/github.js`, `guardRequest`), but branch protection on GitHub is the real backstop.
 * **Secrets stay out of the board.** Tokens, webhook secrets and alert URLs live in a `0600` secrets file, never in SQLite or the browser state.
 * **Card text, PR diffs and files are untrusted data.** Agent prompts say so; do not paste secrets into cards.

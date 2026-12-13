@@ -26,7 +26,7 @@ Short records of *why* the control plane behaves the way it does. Each entry say
 
 **Code.** `routeLane`, `exemptFromDesignGate`, `laneContextPct` in `src/host/v8-card.js`; stored at `preflight.passed` in `src/host/v8-events.js`; `designGate` in `src/host/design.js`; importer in `src/host/spec-import.js`.
 
-**Open.** The Full-lane Security/HIPAA job (`JOB-SEC-HIPAA`) exists in the registry but is not yet dispatched after review; routing a Slow Lane, high-risk card through it is the natural next use of the lane. The 7-criteria / 30-minute thresholds should be tuned against real boards.
+**Security routing.** A Slow Lane card that is flagged (regulated project, or PHI / HIPAA / security / database migration) is held for `JOB-SEC-HIPAA` after the code review (see D7). The 7-criteria / 30-minute thresholds should still be tuned against real boards. **Open:** a card explicitly forced to Fast Lane skips the security review even when flagged, by design of the lane rule; a regulated project may want that overridden.
 
 ---
 
@@ -99,3 +99,15 @@ Agents emit structured events (16 KB or less). The control plane validates them 
 **Status:** Accepted.
 
 A human is asked once, in **Pending Acceptance**, after GitHub CI and the Test-Environment E2E pass on the verified commit and TEST is deployed. Done requires that human's approval; the merge to `main` and any production release stay manual, and the code has no merge or production-deploy path. *Why:* asking earlier spends human attention on work that may still fail; asking later (or never) removes the control. **Code:** `ci.e2e_result`, `test.deployed`, `human.release_approved` in `src/host/v8-events.js`; `guardRequest` in `src/host/github.js`.
+
+## D7. Security / HIPAA review is a gate before the Human Gate, not an option
+
+**Status:** Accepted.
+
+Flagged Slow Lane cards (regulated project, or PHI / HIPAA / security / database migration in the title, tags or context tags) owe a security review of the *exact head commit* by `JOB-SEC-HIPAA`, after the code review and before testing. It is enforced at three points (review PASS routing, CI result, TEST deploy), so a flag added late cannot slip a card through to a human who assumes it was checked. *Why:* these are the changes where a missed finding costs the most, and a human at the final gate should not be the first reviewer who looks specifically for them. It is a separate Job, a separate (cross-family) agent and a separate fresh session so that the code reviewer's conclusions cannot anchor it. **Code:** `securityReason`, `securityPassed` (`src/host/v8-card.js`); `security.verdict`, `routeToSecurity` (`src/host/v8-events.js`). **Open:** the keyword match is a heuristic (`securityReason` is a regex over title and tags), so unflagged-but-sensitive work still depends on the `project_regulated` flag.
+
+## D8. Dispatch sandbox: deny by default, full access by explicit opt-in
+
+**Status:** Accepted.
+
+Dispatched agents run in `workspace-write` and every escalation request is auto-denied and written to the card. `danger-full-access` requires an explicit admin choice and is meant for isolated containers / VMs. Missing or unrecognised settings resolve to *deny*, never *allow*. Worktree isolation no longer raises the sandbox on its own. *Why:* the previous default ran unattended agents with full filesystem and command access, and the worktree rule widened it again regardless of the setting; both silently undid the isolation the rest of the control plane assumes. *Cost:* the old behaviour existed because auto-denied approvals stalled unattended runs and worktree commits need the main repository's `.git`; some workflows will need the opt-in, and the settings page and run log now say so. Existing databases are reset once (schema 11, audited). **Code:** `src/host/escalation.js`, `src/host/dispatcher.js`, `src/host/store.js`.

@@ -8,6 +8,7 @@
 import { client } from '../context.js'
 import { Button } from '../../boardui/index'
 import { EmptyState } from '../../boardui/empty-state'
+import { Disclosure } from '../disclosure.js'
 
 const PANE = 'flex min-w-0 flex-col gap-3'
 const SECTION = 'flex min-w-0 flex-col gap-3 rounded-xl border border-separator-border bg-background-primary-default p-4'
@@ -26,6 +27,9 @@ const TABLE = 'w-full min-w-[720px] border-collapse text-left text-caption-1-reg
 const TH = 'whitespace-nowrap border-b border-separator-border px-2 py-2 text-caption-1-medium text-text-tertiary'
 const TD = 'border-b border-separator-border px-2 py-2 align-top text-text-primary'
 const MONO = 'font-mono text-caption-1-regular'
+const ROW_CARD = 'rounded-lg border border-separator-border bg-background-primary-default px-3 py-2'
+const DETAILS_GRID = 'grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2'
+const SUMMARY_TITLE = 'text-body-2-medium text-text-primary'
 
 export const JOB_TOOL_MIN = 3
 export const JOB_TOOL_MAX = 5
@@ -132,35 +136,76 @@ export function V8RegistryPanel({ state, config, onChanged, onOpenSection }) {
     }, 'Saved the control plane settings')
   }
 
-  const agentRows = agents.map(agent => h('tr', { key: agent.id, 'data-agent-row': agent.id },
-    h('td', { className: TD }, h('code', { className: MONO }, agent.id)),
-    h('td', { className: TD }, agent.persona),
-    h('td', { className: TD }, agent.gateway),
-    h('td', { className: TD }, h('code', { className: MONO }, agent.primary)),
-    h('td', { className: TD }, h('code', { className: MONO }, agent.fallback || '—')),
-    h('td', { className: TD, 'data-memory-enabled': agent.memory?.enabled === true ? 'true' : 'false' },
-      agent.role === 'reviewer' ? h(ChipField, { variant: 'gray', title: 'Reviewers are always stateless: zero builder history' }, 'false (locked)') : (agent.memory?.enabled === true ? 'true' : 'false')),
-    h('td', { className: TD }, `${pctOf(agent.maxContextPct)}%`),
-    h('td', { className: TD }, agent.role),
-    h('td', { className: TD }, h(SwitchToggle, { checked: agent.enabled !== false, 'aria-label': `Enable ${agent.id}`, disabled: busy, onChange: () => void toggleAgent(agent) })),
-    h('td', { className: TD }, h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => { setError(null); setAgentDraft({ ...agent, gateway: agent.gateway ?? '', fallback: agent.fallback ?? '', temperature: String(agent.temperature ?? 0) }) } }, 'Edit')),
-  ))
-
   const agentName = id => agents.find(agent => agent.id === id)?.persona ?? id
-  const jobRows = jobs.map(job => h('tr', { key: job.id, 'data-job-row': job.id },
-    h('td', { className: TD }, h('code', { className: MONO }, job.id)),
-    h('td', { className: TD }, job.name),
-    h('td', { className: TD }, job.lane),
-    h('td', { className: TD, title: agentName(job.agent) }, h('code', { className: MONO }, job.agent)),
-    h('td', { className: TD }, h('div', { className: 'flex flex-wrap gap-1' }, (job.tools ?? []).map(id => h(ChipField, { variant: 'gray', key: id }, id.replace('TOOL-', 'T'))))),
-    h('td', { className: `${TD} max-w-[240px]`, title: job.slice }, h('span', { className: 'line-clamp-2' }, job.slice)),
-    h('td', { className: TD }, isReviewJob(job, agents) ? h(ChipField, { variant: 'gray', title: 'Review / QA jobs are always isolated' }, 'isolated (locked)') : (job.isolated === false ? 'no' : 'yes')),
-    h('td', { className: TD }, `${pctOf(job.maxContextPct)}%`),
-    h('td', { className: `${TD} max-w-[200px]` }, job.onFirstFailure),
-    h('td', { className: `${TD} max-w-[200px]` }, job.onSecondFailure),
-    h('td', { className: TD }, h(SwitchToggle, { checked: job.enabled !== false, 'aria-label': `Enable ${job.id}`, disabled: busy, onChange: () => void toggleJob(job) })),
-    h('td', { className: TD }, h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => { setError(null); editJob(job) } }, 'Edit')),
-  ))
+  /* label + value pair for the expanded bodies */
+  const detail = (label, node, attrs = {}) => h('div', { className: C1, ...attrs }, h('div', { className: LABEL }, label), h('div', { className: 'min-w-0 break-words text-body-2-regular text-text-primary' }, node))
+  const toolChips = ids => h('div', { className: 'flex flex-wrap gap-1' }, (ids ?? []).map(id => h(ChipField, { variant: 'gray', key: id, title: tools.find(tool => tool.id === id)?.key ?? id }, id.replace('TOOL-', 'T'))))
+  const disabledChip = enabled => (enabled ? null : h(ChipField, { variant: 'gray' }, 'Disabled'))
+
+  const agentRows = agents.map(agent => {
+    const reviewer = agent.role === 'reviewer'
+    return h(Disclosure, {
+      key: agent.id, id: `v8-agent:${agent.id}`, className: ROW_CARD, 'data-agent-row': agent.id,
+      summary: [
+        h('code', { key: 'id', className: MONO }, agent.id),
+        h('span', { key: 'persona', className: SUMMARY_TITLE }, agent.persona),
+        h(ChipField, { key: 'role', variant: 'gray' }, agent.role),
+        h('span', { key: 'gw', className: HINT }, agent.gateway || 'no gateway'),
+        disabledChip(agent.enabled !== false),
+      ],
+      actions: [
+        h(SwitchToggle, { key: 'enabled', checked: agent.enabled !== false, 'aria-label': `Enable ${agent.id}`, disabled: busy, onChange: () => void toggleAgent(agent) }),
+        h(Button, { key: 'edit', variant: 'secondary', size: 'sm', disabled: busy, onClick: () => { setError(null); setAgentDraft({ ...agent, gateway: agent.gateway ?? '', fallback: agent.fallback ?? '', temperature: String(agent.temperature ?? 0) }) } }, 'Edit'),
+      ],
+    },
+      h('div', { className: DETAILS_GRID },
+        detail('Primary model', h('code', { className: MONO }, agent.primary)),
+        detail('Fallback model', h('code', { className: MONO }, agent.fallback || '—')),
+        detail('Temperature', String(agent.temperature ?? 0)),
+        detail('Max context', `${pctOf(agent.maxContextPct)}%`),
+        h('div', { className: C1, 'data-memory-enabled': agent.memory?.enabled === true ? 'true' : 'false' },
+          h('div', { className: LABEL }, 'memory.enabled'),
+          reviewer ? h(ChipField, { variant: 'gray', title: 'Reviewers are always stateless: zero builder history' }, 'false (locked)') : h('div', { className: 'text-body-2-regular text-text-primary' }, agent.memory?.enabled === true ? 'true' : 'false')),
+        detail('Jobs it may mount', (agent.jobs ?? []).length === 0 ? '—' : (agent.jobs ?? []).join(', ')),
+      ))
+  })
+
+  const jobRows = jobs.map(job => {
+    const agent = agents.find(item => item.id === job.agent)
+    const reviewJob = isReviewJob(job, agents)
+    return h(Disclosure, {
+      key: job.id, id: `v8-job:${job.id}`, className: ROW_CARD, 'data-job-row': job.id,
+      summary: [
+        h('code', { key: 'id', className: MONO }, job.id),
+        h('span', { key: 'name', className: SUMMARY_TITLE }, job.name),
+        h(ChipField, { key: 'lane', variant: job.lane === 'Slow Lane' ? 'purple' : 'cyan' }, job.lane),
+        h('code', { key: 'agent', className: MONO, title: agentName(job.agent) }, job.agent),
+        disabledChip(job.enabled !== false),
+      ],
+      actions: [
+        h(SwitchToggle, { key: 'enabled', checked: job.enabled !== false, 'aria-label': `Enable ${job.id}`, disabled: busy, onChange: () => void toggleJob(job) }),
+        h(Button, { key: 'edit', variant: 'secondary', size: 'sm', disabled: busy, onClick: () => { setError(null); editJob(job) } }, 'Edit'),
+      ],
+    },
+      h('div', { className: 'flex min-w-0 flex-col gap-3' },
+        detail('Skill instructions', job.skill || '—'),
+        h('div', { className: DETAILS_GRID },
+          detail(`Mounted tools (${(job.tools ?? []).length}; ${JOB_TOOL_MIN}–${JOB_TOOL_MAX} required)`, toolChips(job.tools)),
+          detail('Context slice', job.slice || '—', { title: job.slice }),
+          detail('Max context', `${pctOf(job.maxContextPct)}%`),
+          h('div', { className: C1 },
+            h('div', { className: LABEL }, 'Isolated'),
+            reviewJob ? h(ChipField, { variant: 'gray', title: 'Review / QA jobs are always isolated' }, 'isolated (locked)') : h('div', { className: 'text-body-2-regular text-text-primary' }, job.isolated === false ? 'no' : 'yes')),
+          detail('Memory policy', `${agent?.memory?.enabled === true ? 'memory on' : 'memory off'}${job.lessons ? ` · loads lessons at the ${job.lessons} phase` : ''}`),
+          detail('1st failure', job.onFirstFailure || '—'),
+          detail('2nd failure', job.onSecondFailure || '—'),
+          detail('Primary model', h('code', { className: MONO }, agent?.primary ?? '—')),
+          detail('Fallback model', h('code', { className: MONO }, agent?.fallback || '—')),
+          detail('Temperature', agent === undefined ? '—' : String(agent.temperature ?? 0)),
+        )))
+  })
+
+  const sectionHead = (title, desc) => h('div', { className: C1 }, h('div', { className: SECTION_TITLE }, title), desc === undefined ? null : h('div', { className: DESC }, desc))
 
   return h('div', { className: PANE, 'data-panel': 'v8-registry' },
     note !== null ? h('div', { className: OK, role: 'status' }, note) : null,
@@ -173,24 +218,19 @@ export function V8RegistryPanel({ state, config, onChanged, onOpenSection }) {
     h('div', { className: SECTION, 'data-section': 'agents' },
       h('div', { className: C1 }, h('div', { className: SECTION_TITLE }, 'Agent / Model profiles'),
         h('div', { className: DESC }, 'Each job runs under one profile: a PRIMARY model, a FALLBACK model used on the first failure, and a gateway. Reviewers are always stateless (memory off) and use a different model family from the builder.')),
-      agents.length === 0 ? h(EmptyState, { title: 'No agent profiles.' }) : h('div', { className: TABLE_WRAP },
-        h('table', { className: TABLE },
-          h('thead', null, h('tr', null, ['ID', 'Persona', 'Gateway', 'Primary model', 'Fallback model', 'memory.enabled', 'Max context', 'Role', 'Enabled', ''].map(label => h('th', { className: TH, key: label || 'x' }, label)))),
-          h('tbody', null, agentRows))),
+      agents.length === 0 ? h(EmptyState, { title: 'No agent profiles.' }) : h('div', { className: 'flex min-w-0 flex-col gap-2' }, agentRows),
     ),
 
     h('div', { className: SECTION, 'data-section': 'jobs' },
       h('div', { className: C1 }, h('div', { className: SECTION_TITLE }, 'Jobs'),
         h('div', { className: DESC }, `Each job gets ${JOB_TOOL_MIN}–${JOB_TOOL_MAX} tools and only the context slice it needs (at most ${MAX_CONTEXT_PCT}% of the model window). A first failure retries per the 1st-failure action; the second failure goes to the 2nd-failure action.`)),
-      jobs.length === 0 ? h(EmptyState, { title: 'No jobs.' }) : h('div', { className: TABLE_WRAP },
-        h('table', { className: `${TABLE} min-w-[1100px]` },
-          h('thead', null, h('tr', null, ['ID', 'Name', 'Lane', 'Agent', 'Tools', 'Context slice', 'Isolated', 'Max context', '1st failure', '2nd failure', 'Enabled', ''].map(label => h('th', { className: TH, key: label || 'x' }, label)))),
-          h('tbody', null, jobRows))),
+      jobs.length === 0 ? h(EmptyState, { title: 'No jobs.' }) : h('div', { className: 'flex min-w-0 flex-col gap-2' }, jobRows),
     ),
 
-    h('div', { className: SECTION, 'data-section': 'tools' },
-      h('div', { className: C1 }, h('div', { className: SECTION_TITLE }, 'Tools'),
-        h('div', { className: DESC }, 'The tool catalogue is read-only here. Tools marked "Disabled by default" need explicit human enablement and tightly scoped credentials.')),
+    h('div', { className: SECTION, 'data-section': 'tools' }, h(Disclosure, {
+      id: 'v8-tools', defaultOpen: false,
+      summary: sectionHead('Tools', `${tools.length} read-only ${tools.length === 1 ? 'tool' : 'tools'}. Tools marked "Disabled by default" need explicit human enablement and tightly scoped credentials.`),
+    },
       tools.length === 0 ? h(EmptyState, { title: 'No tools.' }) : h('div', { className: TABLE_WRAP },
         h('table', { className: TABLE },
           h('thead', null, h('tr', null, ['ID', 'Key', 'Category', 'Transport', 'Gate', ''].map(label => h('th', { className: TH, key: label || 'x' }, label)))),
@@ -202,11 +242,12 @@ export function V8RegistryPanel({ state, config, onChanged, onOpenSection }) {
             h('td', { className: TD }, tool.gate),
             h('td', { className: TD }, toolDisabled(tool) ? h(ChipField, { variant: 'rose', 'data-tool-disabled': '' }, 'Disabled by default') : null),
           ))))),
-    ),
+    )),
 
-    h('div', { className: SECTION, 'data-section': 'control-plane' },
-      h('div', { className: C1 }, h('div', { className: SECTION_TITLE }, 'Control plane'),
-        h('div', { className: DESC }, 'Switches for how agents and the board interact.')),
+    h('div', { className: SECTION, 'data-section': 'control-plane' }, h(Disclosure, {
+      id: 'v8-control-plane', defaultOpen: true,
+      summary: sectionHead('Control plane', 'Switches for how agents and the board interact.'),
+    },
       h(SwitchToggle, { checked: cp.enforceEvents, label: 'Enforce events: agents emit events, only the control plane writes the board', onChange: e => setCp({ ...cp, enforceEvents: e.target.checked }) }),
       h('div', { className: HINT }, 'On (default): an agent cannot move a card or edit its status directly; it emits a structured event and the control plane validates it and applies the change.'),
       h(SwitchToggle, { checked: cp.autoAccept, label: 'Auto-accept (off by default)', onChange: e => setCp({ ...cp, autoAccept: e.target.checked }) }),
@@ -237,7 +278,7 @@ export function V8RegistryPanel({ state, config, onChanged, onOpenSection }) {
       h('div', { className: ROW },
         h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void saveControl(), 'data-control-save': '' }, busy ? 'Saving…' : 'Save control plane'),
       ),
-    ),
+    )),
 
     agentDraft === null ? null : h(SideDrawer, {
       title: `Edit agent profile: ${agentDraft.id}`,

@@ -126,9 +126,10 @@ export function AutoDispatchPane({ form, setForm, saveBar }) {
       ]),
       h('div', { className: HINT }, 'Enforced by the DSH permission preset: read-only / workspace-write are isolated via bwrap or Landlock. An individual Expert can override this under "Experts".'),
       selectOf('Escalation approval for dispatch sessions', 'agentsEscalation', [
-        ['allow', 'Auto-approve (recommended): the session runs with full permissions (no sandbox, no per-request approval)'],
-        ['deny', 'Auto-deny: only do what the sandbox allows; denied actions are written to the card comments'],
+        ['deny', 'Auto-deny (default, recommended): only do what the sandbox allows; denied actions are written to the card comments'],
+        ['allow', 'Auto-approve (opt-in, DANGEROUS): the session runs with full permissions (no sandbox, no per-request approval). Only inside an isolated container / VM'],
       ]),
+      h('div', { className: HINT, 'data-escalation-warning': form.agentsEscalation === 'allow' ? '1' : '0' }, form.agentsEscalation === 'allow' ? 'Full access is ON: dispatched agents can write anywhere on this machine and run any command. Use only inside an isolated container / VM with no production credentials.' : 'Hardened default: dispatched agents stay inside the sandbox. Worktree isolation cannot commit to the main repository .git under this setting.'),
       h('div', { className: HINT }, 'Choosing "Auto-approve" gives the session full permissions from the start (DSH danger-full-access) and out-of-bounds writes are no longer prompted; choosing "Auto-deny" treats the sandbox level as the boundary, so out-of-bounds actions are always denied and written to the card comments. An Expert whose own sandbox is "Read-only" stays read-only.'),
       selectOf('Where to write the run feed', 'agentsBroadcast', [
         ['feed', 'The "run feed" on the card (recommended): the discussion area keeps only human and Expert messages'],
