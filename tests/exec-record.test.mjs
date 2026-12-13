@@ -82,10 +82,10 @@ test('primary actions sit next to the conclusion: approve/request changes always
   assert.match(s, /const \[noteOpen, setNoteOpen\] = React\.useState\(false\)/)
 })
 
-test('"Verify from GitLab" is disabled when no MR is linked (no longer errors only after clicking)', () => {
+test('"Verify against GitHub" is disabled when no pull request is linked (no longer errors only after clicking)', () => {
   const s = drawer()
-  assert.match(s, /disabled: busy \|\| !\(Number\(task\.gitlabMR\?\.iid\) > 0\)/, '前置条件要进 disabled')
-  assert.match(s, /This card is not linked to an MR yet/, 'disabled 时要说清原因')
+  assert.match(s, /disabled: busy \|\| !hasPr/, '前置条件要进 disabled')
+  assert.match(s, /This card has no GitHub pull request yet/, 'disabled 时要说清原因')
 })
 
 test('feed and skill-mining sections render conditionally on content/state', () => {
@@ -94,9 +94,9 @@ test('feed and skill-mining sections render conditionally on content/state', () 
   assert.match(s, /renderSkillSection = \(\) => \(task\.status !== 'accept' && task\.status !== 'done' \? null : \(/, '技能沉淀只对验收/完成列')
 })
 
-test('conclusion row differs by whether an MR exists (without an MR, do not tell people to click a button that must fail)', () => {
+test('conclusion row differs by whether a pull request exists (without one, do not tell people to click a button that must fail)', () => {
   const s = drawer()
-  assert.match(s, /Merge gate: no MR linked yet/, '没 MR 要单独一句')
-  assert.match(s, /Merge gate: not synced \(sync it once under "Merge gate" below\)/, '有 MR 才说去同步')
-  assert.match(s, /disabled: busy \|\| mergeRun\.busy \|\| !\(Number\(task\.gitlabMR\?\.iid \?\? 0\) > 0\)/, '同步按钮要前置 disabled')
+  assert.match(s, /Merge gate: no pull request linked yet/, '没 PR 要单独一句')
+  assert.match(s, /Merge gate: not synced \(publish it once under "GitHub pull request" below\)/, '有 PR 才说去发布')
+  assert.match(s, /disabled: busy \|\| mergeRun\.busy \|\| !hasPr/, '发布按钮要前置 disabled')
 })

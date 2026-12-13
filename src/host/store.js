@@ -28,6 +28,7 @@ import { migrateRequirementTaskCodes, nextCodeForTask } from './task-code.js'
 import { sanitizeMergeGate } from './merge-gate.js'
 import { sanitizeDesign } from './design.js'
 import { sanitizeTestPlan } from './test-plan.js'
+import { sanitizeV8Card, syncLegacyFields } from './v8-card.js'
 import { looksHashed, sessionTokenHash } from './sessions.js'
 
 /** 持久化层：SQLite 台账（单写者 + 快照）与 0600 密钥文件。 */
@@ -49,6 +50,8 @@ export class SecretStore {
       this.cache = {
         gitlab: typeof parsed.gitlab === 'object' && parsed.gitlab !== null ? parsed.gitlab : {},
         feishu: typeof parsed.feishu === 'object' && parsed.feishu !== null ? parsed.feishu : {},
+        github: typeof parsed.github === 'object' && parsed.github !== null ? parsed.github : {},
+        alerts: typeof parsed.alerts === 'object' && parsed.alerts !== null ? parsed.alerts : {},
         ldap: typeof parsed.ldap === 'object' && parsed.ldap !== null ? parsed.ldap : {},
         legacy: typeof parsed.legacy === 'object' && parsed.legacy !== null ? parsed.legacy : {},
         localAuth: typeof parsed.localAuth === 'object' && parsed.localAuth !== null ? parsed.localAuth : null,
@@ -58,7 +61,7 @@ export class SecretStore {
       }
     } catch (error) {
       if (error?.code !== 'ENOENT') console.warn('[dsh-studio] could not read secrets file:', error?.message ?? error)
-      this.cache = { gitlab: {}, feishu: {}, ldap: {}, legacy: {}, localAuth: null, docs: {} }
+      this.cache = { gitlab: {}, feishu: {}, github: {}, alerts: {}, ldap: {}, legacy: {}, localAuth: null, docs: {} }
     }
     return this.cache
   }
@@ -67,6 +70,8 @@ export class SecretStore {
     this.cache = {
       gitlab: next?.gitlab ?? {},
       feishu: next?.feishu ?? {},
+      github: next?.github ?? {},
+      alerts: next?.alerts ?? {},
       ldap: next?.ldap ?? {},
       legacy: next?.legacy ?? {},
       localAuth: next?.localAuth ?? null,
@@ -307,6 +312,11 @@ export class StudioStore {
       task.design = sanitizeDesign(task.design)
       // 合并门禁结果（发布到 GitLab 的提交状态）：老库没有，补 null。
       task.mergeGate = sanitizeMergeGate(task.mergeGate)
+      // v8 card block (parent_card_id, current_job_id, execution_lane, card_goal, retry_count ...): older boards get safe defaults.
+      task.v8 = sanitizeV8Card(task.v8, task)
+      syncLegacyFields(task)
+      if (task.githubPr === undefined) task.githubPr = null
+      if (typeof task.githubProject !== 'string') task.githubProject = ''
       if (task.bugSource === undefined) task.bugSource = null
       else task.bugSource = sanitizeBugSource(task.bugSource)
       if (task.reqBaseline === undefined) task.reqBaseline = null
@@ -435,6 +445,13 @@ export class StudioStore {
       migrateRequirementTaskCodes(this.state.tasks, this.state.requirements)
       this.state.config.schema = 9
     }
+    if (Number(this.state.config.schema ?? 1) < 10) {
+      /* v8: the Design Gate is OFF by default (small / low-risk work flows straight to build; high-risk cards are still
+         gated by the pre-flight). Older databases stored the old default (on) explicitly, so reset it once here; an admin
+         who wants the gate can switch it back on and it will stay. */
+      if (this.state.config.design !== null && typeof this.state.config.design === 'object') this.state.config.design.enabled = false
+      this.state.config.schema = 10
+    }
   }
 
   snapshot() {
@@ -505,6 +522,18 @@ export class StudioStore {
     for (const bot of Array.isArray(feishu.bots) ? feishu.bots : []) {
       if (typeof bot.webhook === 'string') bot.webhook = ''
     }
+    // GitHub tokens, the webhook secret, TEST-deploy secrets and alert endpoint URLs (a Slack webhook URL is a secret) stay out of the ledger.
+    const github = plain.config.github ?? {}
+    if (typeof github.token === 'string') github.token = ''
+    if (typeof github.webhookSecret === 'string') github.webhookSecret = ''
+    for (const project of Array.isArray(github.projects) ? github.projects : []) {
+      if (typeof project.token === 'string') project.token = ''
+      if (project.testDeploy !== null && typeof project.testDeploy === 'object' && typeof project.testDeploy.webhookSecret === 'string') project.testDeploy.webhookSecret = ''
+    }
+    for (const endpoint of Array.isArray(plain.config.alerts?.endpoints) ? plain.config.alerts.endpoints : []) {
+      if (typeof endpoint.url === 'string') endpoint.url = ''
+      if (typeof endpoint.secret === 'string') endpoint.secret = ''
+    }
     const ldap = plain.config.ldap ?? {}
     if (typeof ldap.bindPassword === 'string') ldap.bindPassword = ''
     /* WeKnora apiKey（BUG-002 B 段）：与 GitLab token 同一套路。只在确认密钥文件里已经写成功
@@ -540,6 +569,19 @@ export class StudioStore {
       const webhook = String(bot.webhook ?? '').trim()
       if (webhook !== '') feishu[bot.id] = webhook
     }
+    const githubConfig = this.state.config.github ?? {}
+    const github = { token: String(githubConfig.token ?? '').trim(), webhookSecret: String(githubConfig.webhookSecret ?? '').trim(), projects: {} }
+    for (const project of Array.isArray(githubConfig.projects) ? githubConfig.projects : []) {
+      const token = String(project.token ?? '').trim()
+      const deploySecret = String(project.testDeploy?.webhookSecret ?? '').trim()
+      if (token !== '' || deploySecret !== '') github.projects[project.id] = { token, deploySecret }
+    }
+    const alerts = {}
+    for (const endpoint of Array.isArray(this.state.config.alerts?.endpoints) ? this.state.config.alerts.endpoints : []) {
+      const url = String(endpoint.url ?? '').trim()
+      const secret = String(endpoint.secret ?? '').trim()
+      if (url !== '' || secret !== '') alerts[endpoint.id] = { url, secret }
+    }
     const password = this.state.config.localAuth?.password
     const localAuth = password !== null && typeof password === 'object' && typeof password.hash === 'string'
       ? { salt: String(password.salt ?? ''), hash: String(password.hash), at: Number(password.at) || 0 }
@@ -549,6 +591,8 @@ export class StudioStore {
     await this.secrets.replace({
       gitlab,
       feishu,
+      github,
+      alerts,
       ldap: (() => {
         const password = String(this.state.config.ldap?.bindPassword ?? '').trim()
         return password === '' ? {} : { bindPassword: password }
@@ -577,6 +621,23 @@ export class StudioStore {
     for (const bot of Array.isArray(feishuConfig.bots) ? feishuConfig.bots : []) {
       const webhook = String(bot.webhook ?? '').trim()
       if (webhook === '' && typeof vault.feishu?.[bot.id] === 'string') bot.webhook = vault.feishu[bot.id]
+    }
+    const githubCfg = this.state.config.github
+    if (githubCfg !== undefined && githubCfg !== null) {
+      if (String(githubCfg.token ?? '').trim() === '' && typeof vault.github?.token === 'string') githubCfg.token = vault.github.token
+      if (String(githubCfg.webhookSecret ?? '').trim() === '' && typeof vault.github?.webhookSecret === 'string') githubCfg.webhookSecret = vault.github.webhookSecret
+      for (const project of Array.isArray(githubCfg.projects) ? githubCfg.projects : []) {
+        const saved = vault.github?.projects?.[project.id]
+        if (saved === undefined) continue
+        if (String(project.token ?? '').trim() === '' && typeof saved.token === 'string') project.token = saved.token
+        if (project.testDeploy !== null && typeof project.testDeploy === 'object' && String(project.testDeploy.webhookSecret ?? '').trim() === '' && typeof saved.deploySecret === 'string') project.testDeploy.webhookSecret = saved.deploySecret
+      }
+    }
+    for (const endpoint of Array.isArray(this.state.config.alerts?.endpoints) ? this.state.config.alerts.endpoints : []) {
+      const saved = vault.alerts?.[endpoint.id]
+      if (saved === undefined) continue
+      if (String(endpoint.url ?? '').trim() === '' && typeof saved.url === 'string') endpoint.url = saved.url
+      if (String(endpoint.secret ?? '').trim() === '' && typeof saved.secret === 'string') endpoint.secret = saved.secret
     }
     const ldapConfig = this.state.config.ldap ?? (this.state.config.ldap = sanitizeLdap({}))
     if (String(ldapConfig.bindPassword ?? '').trim() === '' && typeof vault.ldap?.bindPassword === 'string') {

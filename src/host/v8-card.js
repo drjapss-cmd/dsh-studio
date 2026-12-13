@@ -126,10 +126,37 @@ export function sanitizeV8Card(raw, task = {}) {
     approval: input.approval !== null && typeof input.approval === 'object'
       ? { reviewed_by: str(input.approval.reviewed_by, 80), note: str(input.approval.note, 400), merge_commit_sha: str(input.approval.merge_commit_sha, 64), at: Number(input.approval.at) || 0 }
       : null,
+    // TEST deployment (the only environment the control plane may deploy to).
+    deploy: input.deploy !== null && typeof input.deploy === 'object'
+      ? { state: ['requested', 'deployed', 'failed'].includes(input.deploy.state) ? input.deploy.state : 'requested', at: Number(input.deploy.at) || 0, url: str(input.deploy.url, 400), sha: str(input.deploy.sha, 64), error: str(input.deploy.error, 300) }
+      : null,
     cancelled,
     // Idempotency: event ids already applied to this card (bounded).
     applied_events: idList(input.applied_events, 50),
   }
+}
+
+/**
+ * Fields a caller may set through the normal card API (create / update). Everything else in task.v8 is owned
+ * by the control plane (retry_count, run_state, run_id, head_commit_sha, review, ci, deploy, evidence_ref,
+ * reviewed_by, revision_count, card_sha256, builder_agent...) and can only change through gateway events.
+ */
+export const V8_PATCH_KEYS = [
+  'parent_card_id', 'work_type', 'epic_id', 'initiative_id', 'wave_id', 'current_job_id', 'execution_lane', 'card_goal',
+  'context_index_ref', 'context_tags', 'boundaries', 'acceptance_criteria', 'dod_gate', 'dependency_type', 'related_links',
+  'est_duration_min', 'review_owner', 'risk',
+]
+
+/** Brief-level fields a human or planner may set. Returns null when the input carries none. */
+export function pickV8Fields(input) {
+  if (input === null || typeof input !== 'object') return null
+  const nested = input.v8 !== null && typeof input.v8 === 'object' ? input.v8 : {}
+  const merged = { ...nested }
+  for (const key of V8_PATCH_KEYS) if (input[key] !== undefined) merged[key] = input[key]
+  const present = V8_PATCH_KEYS.filter(key => merged[key] !== undefined)
+  if (present.length === 0) return null
+  const clean = sanitizeV8Card(merged)
+  return Object.fromEntries(present.map(key => [key, clean[key]]))
 }
 
 /** Keep v8's `parent_card_id` and the legacy `parent` field aligned. v8 wins when both are set. */

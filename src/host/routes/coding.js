@@ -1,4 +1,5 @@
 import { CODING_REVIEW_STATUS, cleanId, mergeCoding, sanitizeCoding } from '../domain.js'
+import { changeRequestOf } from '../change-request.js'
 import { CODING_REVIEW_VERDICT, isSelfReview, reviewDecision } from '../quality.js'
 import { clearAgentFailure, noteAgentFailure } from '../dispatcher.js'
 import { codingVerifyLine, qualitySummary, runCommand, runTaskQuality, taskExitGate, verifyCodingRecord } from '../executor.js'
@@ -10,14 +11,14 @@ import { mergeGateFor } from '../merge-gate.js'
 import { rejectUnknownFields } from '../route-contract.js'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
-const INJECTED = ["applyConfig","commentTask","deleteProjectFolder","ensureWorktree","getDispatcher","mergeMergeRequest","publicState","publishMergeGate","readJsonBody","recordAudit","removeWorktree","sendJson","serviceOf","upsertById","workProjectOf"]
+const INJECTED = ["applyConfig","commentTask","deleteProjectFolder","ensureWorktree","getDispatcher","mergePullRequest","publicState","publishMergeGate","readJsonBody","recordAudit","removeWorktree","sendJson","serviceOf","upsertById","workProjectOf"]
 let host = {
   applyConfig: () => {},
   commentTask: undefined,
   getDispatcher: () => undefined,
   deleteProjectFolder: async () => ({}),
   ensureWorktree: () => {},
-  mergeMergeRequest: async () => ({}),
+  mergePullRequest: async () => ({}),
   publicState: () => {},
   publishMergeGate: async () => ({}),
   readJsonBody: () => {},
@@ -33,22 +34,20 @@ export function configureCodingRoutes(services) {
 }
 
 export async function handleCodingRoute({ method, route, req, res, store, url }) {
-if (method === 'POST' && route === '/coding/gitlab') {
-  // Verify against GitLab: fetch the MR + changes, compare with the file/commit counts the card self-reports, and record the result in coding.gitlab.
+if (method === 'POST' && route === '/coding/github') {
+  // Verify against GitHub: fetch the PR + files + commits + CI, compare with the file/commit counts the card self-reports, and record the result in coding.gitlab (legacy key name, now GitHub facts).
   const body = await host.readJsonBody(req)
   const id = String(body.id ?? '')
   const snapshot = store.snapshot()
   const task = snapshot.tasks.find(t => t.id === id)
   if (task === undefined) throw new Error(`no task ${id}`)
-  const iid = Number(task.gitlabMR?.iid ?? 0)
-  if (iid <= 0) throw new Error('This card is not linked to an MR yet: open an MR first, then fill !iid into the card\'s GitLab section')
+  const request = changeRequestOf(task)
+  if (request === null || request.kind !== 'github' || request.number <= 0) throw new Error('This card is not linked to a GitHub pull request yet: open the PR from the card (or sync pull requests) first')
   const config = snapshot.config
-  const projects = config.gitlab?.projects ?? []
-  const project = projects.find(item => item.id === task.gitlabProject) ?? projects[0]
-  if (project === undefined) throw new Error('No GitLab project configured (Settings → Code repositories)')
-  const mr = await host.gitlabRequest(config, project, `/merge_requests/${iid}`)
-  const detail = await host.gitlabMergeRequestDetail(config, project, iid)
-  const facts = compareCodingFacts(task.coding, mr, detail)
+  const project = (config.github?.projects ?? []).find(item => item.id === task.githubProject) ?? (config.github?.projects ?? [])[0]
+  if (project === undefined) throw new Error('No GitHub repository configured (Settings → Integrations → GitHub)')
+  const detail = await host.githubPullRequestDetail(config, project, request.number)
+  const facts = compareCodingFacts(task.coding, { state: request.state, title: request.title }, detail)
   await store.mutate(state => {
     const target = state.tasks.find(t => t.id === id)
     if (target === undefined) return
@@ -58,9 +57,9 @@ if (method === 'POST' && route === '/coding/gitlab') {
   host.sendJson(res, 200, { ok: true, facts, state: host.publicState(store) })
   return true
 }
-/* Re-verify code facts: runs automatically when a card enters "In Review", but it must be re-runnable after someone fixes the baseline / run record.
+/* Re-verify code facts: runs automatically when a card enters "Pending Review", but it must be re-runnable after someone fixes the baseline / run record.
    Real-device case 2026-11-26: REQ-001's worktree.base was empty, causing a false report of "4 files not changed";
-   previously the only way to re-trigger verification was to send the card back to "In Review" and push it again. */
+   previously the only way to re-trigger verification was to send the card back to "Pending Review" and push it again. */
 if (method === 'POST' && route === '/task/verify-coding') {
   const body = await host.readJsonBody(req)
   rejectUnknownFields('/task/verify-coding', body)
@@ -395,12 +394,12 @@ if (method === 'POST' && route === '/task/worktree') {
   return true
 }
 if (method === 'POST' && route === '/task/merge') {
-  /* Really merge on GitLab: the gate is judged server-side and rejected if it has not passed.
+  /* This route no longer merges: the control plane never merges a pull request (merging into the protected branch is a human step after TEST verification). It answers with the reason.
      GitLab CE has no "external status checks"; a commit status is only a visible record — for the gate to take effect, the merge must be performed by the platform. */
   const body = await host.readJsonBody(req)
   rejectUnknownFields('/task/merge', body)
   try {
-    const merged = await host.mergeMergeRequest(store, String(body.id ?? ''), { by: String(body.by ?? 'User').slice(0, 40) })
+    const merged = await host.mergePullRequest(store, String(body.id ?? ''), { by: String(body.by ?? 'User').slice(0, 40) })
     host.sendJson(res, 200, { ok: true, merge: merged, state: host.publicState(store) })
   } catch (error) {
     host.sendJson(res, 400, { ok: false, error: String(error?.message ?? error).slice(0, 300) })
@@ -408,7 +407,7 @@ if (method === 'POST' && route === '/task/merge') {
   return true
 }
 if (method === 'POST' && route === '/task/merge-gate') {
-  // Merge gate: compute "can it be merged" once and publish the verdict as a GitLab commit status (with "status checks must pass" enabled on the repo, this acts as the merge button).
+  // Merge gate: compute "can it be merged" once and publish the verdict as a GitHub commit status (with "status checks must pass" enabled on the repo, this acts as the merge button).
   const body = await host.readJsonBody(req)
   rejectUnknownFields('/task/merge-gate', body)
   const id = String(body.id ?? '')

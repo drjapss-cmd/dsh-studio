@@ -6,12 +6,13 @@ import test from 'node:test'
 
 const source = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
 
-test('integration health: Feishu retry reads the results array (it used to read the singular result and always showed "No Feishu bot configured")', () => {
+test('integration health: the alerts retry tests every configured endpoint and reports each failure; an empty list says so', () => {
   const panel = source('web/src/studio/panels/governance.js')
-  assert.match(panel, /const rows = Array\.isArray\(out\.results\) \? out\.results : \[\]/, '要读 results')
-  assert.ok(!/out\.result\?\.error \?\? 'No Feishu bot configured'/.test(panel), 'must no longer fall back to "No Feishu bot configured" on the singular result')
-  assert.match(panel, /No Feishu bot configured/, '一台都没配时要说清')
-  assert.match(panel, /channel === 'webhook'/, 'webhook 要有自己的分支，不能落到「代码隔离」文案')
+  assert.match(panel, /channel === 'alerts'/, 'alerts has its own retry branch')
+  assert.match(panel, /api\('\/alerts\/test', \{ id: endpoint\.id \}\)/, 'every endpoint is tested, not just the first')
+  assert.match(panel, /No alert endpoint configured/, 'say it clearly when none is configured')
+  assert.ok(!/No Feishu bot configured/.test(panel), 'the Feishu bot wording is gone')
+  assert.match(panel, /channel === 'webhook'/, 'the outbound webhook channel keeps its own branch (it must not fall through to the code-isolation text)')
 })
 
 test('发布准入：保存失败用错误色，不当成功显示', () => {

@@ -1,3 +1,19 @@
+# DSH Studio — English / GitHub fork (v8 control plane)
+
+> **This fork** translates the UI and defaults to English, replaces GitLab and Feishu with **GitHub** (branches, draft PRs, Actions CI, `head_commit_sha`) and
+> **webhook alerts**, and aligns the board with the v8 workbook (`docs/agentic_pm_board_template-v8.xlsx`): agents emit events and never write the board,
+> Jobs mount 3-5 tools, reviewers run in a fresh isolated context, a circuit breaker (`retry_count < 3`) escalates to a Delivery Manager before a human,
+> and the single Human Gate sits after GitHub CI + Test-Env E2E. It never merges to a protected branch and never deploys to production.
+>
+> * Operator guide: [`docs/V8.md`](docs/V8.md) · Spec: [`docs/SPEC.md`](docs/SPEC.md) · Spec importer format: [`docs/spec-import.md`](docs/spec-import.md)
+> * Contributor rules: [`AGENTS.md`](AGENTS.md) · host compatibility: [`docs/compatibility.md`](docs/compatibility.md)
+> * Tests: `npm test` · build: `cd web && pnpm install --frozen-lockfile && pnpm build`
+> * Mount locally: `dsh plugin --profile web add link:/absolute/path/to/dsh-studio`, verify with `dsh web --dump-config | grep dsh-studio`
+>
+> The rest of this README is the upstream Chinese documentation and is partly outdated (GitLab / Feishu sections no longer apply).
+
+---
+
 # dsh-studio
 
 [![ci](https://github.com/marsken88/dsh-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/marsken88/dsh-studio/actions/workflows/ci.yml)

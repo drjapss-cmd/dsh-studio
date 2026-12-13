@@ -27,7 +27,7 @@ export const inject = ['tools', 'systemPrompt']
 
 // ------------------------------------------------------------------ domain
 
-import { assertConfigKeys, sanitizeProjectFolders, ACCESS_ROLE_LABEL, ACCESS_ROLES, ADMIN_ROUTES, ARTIFACT_KINDS, ARTIFACT_STATUS, CASE_HTTP_METHODS, CASE_PRIORITIES, CASE_RESULTS, CASE_TYPE_LABEL, CASE_TYPES, cleanId, CODING_FILE_CHANGES, CODING_REVIEW_STATUS, codingSummary, COLUMN_STRATEGIES, DEFAULT_ROLES, defaultColumns, defaultConfig, defaultDeployEnvs, defaultTemplates, DEPLOY_ENV_KINDS, FALLBACK_AGENT_MODEL, hashLocalPassword, ISOLATION_MODES, LEGACY_BLOCKED_STATUS, LEVEL_RANK, LOCAL_DEFAULT_PASSWORD, mergeCoding, mergeConfig, mergeSection, nextRequirementCode, normalizePatch, normalizeStrategy, publicArtifact, publicCases, publicChecklist, publicComments, PRIORITIES, ROLE_LABELS, roleIdsOf, rolesInColumns, canonicalAuthor, RELEASE_STATUSES, RELEASE_STATUS_LABEL, REQ_DOC_KIND_LABEL, REQ_DOC_KINDS, REQ_DOC_STATUS, REQ_REVIEW_LABEL, REQ_REVIEW_STATUS, REQ_STATUS_LABEL, REQ_STATUSES, ROLE_IDS, ROLE_LEVEL, SANDBOX_MODES, sanitizeAccess, sanitizeAllowHosts, sanitizeArtifact, sanitizeArtifacts, sanitizeBaseline, sanitizeBots, sanitizeBugSource, sanitizeCase, sanitizeCaseHttp, sanitizeCaseRun, sanitizeCases, sanitizeChangedFile, sanitizeChangedFiles, sanitizeChecklist, sanitizeChecklistItem, sanitizeCaseGate, sanitizeCoding, sanitizeColumns, sanitizeCommit, sanitizeCommits, sanitizeCosts, sanitizeDeployEnvs, sanitizeEnvs, sanitizeExperts, sanitizeIterations, sanitizeLdap, sanitizeLocalAuth, sanitizeProjects, sanitizeReqDoc, sanitizeReqDocs, sanitizeRelease, sanitizeRequirement, sanitizeRequirementChange, sanitizeRequirementGate, sanitizeRequirementHistory, sanitizeRequirementPoint, sanitizeRequirementPoints, sanitizeRequirementPool, sanitizeRequirementQuestions, sanitizeRequirementReview, sanitizeRequirements, sanitizeReviewGate, sanitizeServices, sanitizeSla, sanitizeRoles, sanitizeTeams, sanitizeTemplates, sanitizeTesting, sanitizeTestRun, sanitizeTestRuns, sanitizeUsers, sanitizeWorkProjects, seedExperts, SEVERITIES, STATUS_IDS, STATUS_SET, STATUSES, TASK_TYPES, text, verifyLocalPassword, worktreeRoot } from './src/host/domain.js'
+import { assertConfigKeys, sanitizeProjectFolders, ACCESS_ROLE_LABEL, ACCESS_ROLES, ADMIN_ROUTES, ARTIFACT_KINDS, ARTIFACT_STATUS, CASE_HTTP_METHODS, CASE_PRIORITIES, CASE_RESULTS, CASE_TYPE_LABEL, CASE_TYPES, cleanId, CODING_FILE_CHANGES, CODING_REVIEW_STATUS, codingSummary, COLUMN_STRATEGIES, DEFAULT_ROLES, defaultColumns, defaultConfig, defaultDeployEnvs, defaultTemplates, DEPLOY_ENV_KINDS, FALLBACK_AGENT_MODEL, hashLocalPassword, ISOLATION_MODES, LEGACY_BLOCKED_STATUS, LEVEL_RANK, LOCAL_DEFAULT_PASSWORD, mergeCoding, mergeConfig, mergeSection, nextRequirementCode, normalizePatch, normalizeStrategy, publicArtifact, publicCases, publicChecklist, publicComments, PRIORITIES, ROLE_LABELS, roleIdsOf, rolesInColumns, canonicalAuthor, RELEASE_STATUSES, RELEASE_STATUS_LABEL, REQ_DOC_KIND_LABEL, REQ_DOC_KINDS, REQ_DOC_STATUS, REQ_REVIEW_LABEL, REQ_REVIEW_STATUS, REQ_STATUS_LABEL, REQ_STATUSES, ROLE_IDS, ROLE_LEVEL, SANDBOX_MODES, sanitizeAccess, sanitizeAllowHosts, sanitizeArtifact, sanitizeArtifacts, sanitizeBaseline, sanitizeBots, sanitizeBugSource, sanitizeCase, sanitizeCaseHttp, sanitizeCaseRun, sanitizeCases, sanitizeChangedFile, sanitizeChangedFiles, sanitizeChecklist, sanitizeChecklistItem, sanitizeCaseGate, sanitizeCoding, sanitizeColumns, sanitizeCommit, sanitizeCommits, sanitizeCosts, sanitizeDeployEnvs, sanitizeEnvs, sanitizeExperts, sanitizeIterations, sanitizeLdap, sanitizeLocalAuth, sanitizeReqDoc, sanitizeReqDocs, sanitizeRelease, sanitizeRequirement, sanitizeRequirementChange, sanitizeRequirementGate, sanitizeRequirementHistory, sanitizeRequirementPoint, sanitizeRequirementPoints, sanitizeRequirementPool, sanitizeRequirementQuestions, sanitizeRequirementReview, sanitizeRequirements, sanitizeReviewGate, sanitizeServices, sanitizeSla, sanitizeRoles, sanitizeTeams, sanitizeTemplates, sanitizeTesting, sanitizeTestRun, sanitizeTestRuns, sanitizeUsers, sanitizeWorkProjects, seedExperts, SEVERITIES, STATUS_IDS, STATUS_SET, STATUSES, TASK_TYPES, text, verifyLocalPassword, worktreeRoot } from './src/host/domain.js'
 import { withClarifyHistoryItem } from './src/host/acceptance.js'
 import { auditSummary, sanitizeAuditEntry } from './src/host/audit.js'
 import { workloadOf } from './src/host/workload.js'
@@ -83,7 +83,12 @@ import { configureStateRoutes, handleStateRoute } from './src/host/routes/state.
 import { configureAdminRoutes, handleAdminRoute } from './src/host/routes/admin.js'
 import { configureSkillsRoutes, handleSkillsRoute } from './src/host/routes/skills.js'
 import { applySeedAtBoot } from './src/host/seed.js'
-import { INTEGRATION, markHealth, escalateHealth, healthReport, restoreHealth, projectReady, gitlabReady, gitlabMergeRequestDetail, gitlabRequest, gitlabSync, mergeMergeRequest, publishMergeGate, feishuPush, feishuBroadcast, broadcastChange, configureIntegrations } from './src/host/integrations.js'
+import { INTEGRATION, markHealth, escalateHealth, healthReport, restoreHealth, projectReady, githubConfigured, githubSync, githubPullRequestDetail, publishMergeGate, mergePullRequest, notifyHumans, broadcastChange, configureIntegrations, runEffects, openCardPullRequest, changeRequestOf } from './src/host/integrations.js'
+import { configureV8Routes, handleV8Route } from './src/host/routes/v8.js'
+import { submitEvent } from './src/host/v8-gateway.js'
+import { applyIntegrationsPatch } from './src/host/config-integrations.js'
+import { screenIntake } from './src/host/regulated.js'
+import { publicV8, sanitizeV8Card } from './src/host/v8-card.js'
 import { SecretStore, StudioStore } from './src/host/store.js'
 
 function upsertById(list, incoming) {
@@ -359,7 +364,9 @@ async function readJsonBody(req) {
     chunks.push(chunk)
   }
   if (chunks.length === 0) return {}
-  const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  // Signed webhooks (GitHub, CI) need the exact bytes for HMAC verification.
+  req.__studioRawBody = Buffer.concat(chunks)
+  const parsed = JSON.parse(req.__studioRawBody.toString('utf8'))
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('body must be a JSON object')
   return parsed
 }
@@ -373,53 +380,47 @@ function publicConfig(config) {
     experts: config.experts,
     teams: config.teams,
     columns: config.columns,
-    gitlab: {
-      url: config.gitlab.url,
-      group: config.gitlab.group,
-      project: config.gitlab.project,
-      tokenSet: config.gitlab.token.length > 0,
-      syncEnabled: config.gitlab.syncEnabled,
-      syncLabel: config.gitlab.syncLabel,
-      lastSyncAt: config.gitlab.lastSyncAt,
-      lastSyncError: config.gitlab.lastSyncError,
-      projects: config.gitlab.projects.map(project => ({
+    github: {
+      apiUrl: config.github.apiUrl,
+      tokenSet: config.github.token.length > 0,
+      webhookSecretSet: config.github.webhookSecret.length > 0,
+      protectedBranches: config.github.protectedBranches,
+      syncEnabled: config.github.syncEnabled,
+      lastSyncAt: config.github.lastSyncAt,
+      lastSyncError: config.github.lastSyncError,
+      projects: config.github.projects.map(project => ({
         id: project.id,
         name: project.name,
-        url: project.url,
-        project: project.project,
-        group: project.group,
+        repo: project.repo,
+        baseBranch: project.baseBranch,
+        prMode: project.prMode,
+        e2eWorkflow: project.e2eWorkflow,
         tokenSet: project.token.length > 0,
-        syncEnabled: project.syncEnabled,
-        syncLabel: project.syncLabel,
-        lastSyncAt: project.lastSyncAt,
-        lastSyncError: project.lastSyncError,
+        testDeploy: { mode: project.testDeploy.mode, workflow: project.testDeploy.workflow, ref: project.testDeploy.ref, webhookUrl: project.testDeploy.webhookUrl, webhookSecretSet: project.testDeploy.webhookSecret.length > 0, environment: 'test' },
       })),
     },
+    alerts: {
+      enabled: config.alerts.enabled,
+      baseUrl: config.alerts.baseUrl,
+      endpoints: config.alerts.endpoints.map(endpoint => ({
+        id: endpoint.id,
+        name: endpoint.name,
+        format: endpoint.format,
+        kinds: endpoint.kinds,
+        enabled: endpoint.enabled,
+        urlSet: endpoint.url.length > 0,
+        urlHint: endpoint.url.length > 12 ? `…${endpoint.url.slice(-6)}` : '',
+        secretSet: endpoint.secret.length > 0,
+      })),
+    },
+    regulated: config.regulated,
+    v8: config.v8,
+    /** Dormant document-archive settings (Feishu Drive). Off unless an admin configures lark-cli; no bots or webhooks any more. */
     feishu: {
-      appId: config.feishu.appId,
-      chatId: config.feishu.chatId,
-      baseToken: config.feishu.baseToken,
-      tableId: config.feishu.tableId,
-      appSecretSet: config.feishu.appSecret.length > 0,
-      webhookSet: config.feishu.webhook.length > 0,
-      notifyOnChange: config.feishu.notifyOnChange,
       driveFolder: config.feishu.driveFolder,
       autoSyncArtifacts: config.feishu.autoSyncArtifacts,
-      // 项目级云盘文件夹（只读缓存，供面板显示「项目 / 需求」路径）
       projectFolders: config.feishu.projectFolders ?? {},
-      escalateWebhookSet: String(config.feishu.escalateWebhook ?? '').length > 0,
-      escalateAfter: config.feishu.escalateAfter,
       larkReady: larkProbeCache.ok,
-      bots: config.feishu.bots.map(bot => ({
-        id: bot.id,
-        name: bot.name,
-        chatId: bot.chatId,
-        webhookSet: bot.webhook.length > 0,
-        webhookHint: bot.webhook.length > 8 ? `…${bot.webhook.slice(-6)}` : '',
-        events: bot.events,
-        notifyOnChange: bot.notifyOnChange,
-        enabled: bot.enabled,
-      })),
     },
     projects: config.projects,
     templates: config.templates,
@@ -974,6 +975,8 @@ function publicState(store) {
       const exitGate = exitGateSummary(state, task, taskExitGate)
       return {
         ...rest,
+        /* v8: derived Stage / Status, the resolved Job + Lane, DoD status and the retry budget left (see v8-card.js publicV8). */
+        v8view: publicV8(task, state.config.v8),
         ...publicComments(task),
         ...publicCases(task),
         ...publicChecklist(task),
@@ -1093,33 +1096,7 @@ async function applyConfig(store, patch) {
       if (Array.isArray(a.members)) config.access.members = sanitizeAccess({ ...config.access, members: a.members }).members
       if (typeof a.enabled === 'boolean') config.access.enabled = a.enabled
     }
-    if (patch.gitlab !== undefined && typeof patch.gitlab === 'object') {
-      const g = patch.gitlab
-      if (Array.isArray(g.projects)) config.gitlab.projects = sanitizeProjects(g.projects)
-      if (typeof g.url === 'string') config.gitlab.url = g.url.trim().slice(0, 500)
-      if (typeof g.group === 'string') config.gitlab.group = g.group.trim().slice(0, 300)
-      if (typeof g.project === 'string') config.gitlab.project = g.project.trim().slice(0, 300)
-      if (typeof g.token === 'string' && g.token.trim().length > 0) config.gitlab.token = g.token.trim()
-      if (g.clearToken === true) config.gitlab.token = ''
-      if (typeof g.syncEnabled === 'boolean') config.gitlab.syncEnabled = g.syncEnabled
-      if (typeof g.syncLabel === 'string') config.gitlab.syncLabel = g.syncLabel.trim().slice(0, 100)
-    }
-    if (patch.feishu !== undefined && typeof patch.feishu === 'object') {
-      const f = patch.feishu
-      if (Array.isArray(f.bots)) config.feishu.bots = sanitizeBots(f.bots)
-      for (const key of ['appId', 'chatId', 'baseToken', 'tableId', 'webhook']) {
-        if (typeof f[key] === 'string') config.feishu[key] = f[key].trim().slice(0, 500)
-      }
-      if (typeof f.appSecret === 'string' && f.appSecret.trim().length > 0) config.feishu.appSecret = f.appSecret.trim()
-      if (f.clearAppSecret === true) config.feishu.appSecret = ''
-      if (typeof f.notifyOnChange === 'boolean') config.feishu.notifyOnChange = f.notifyOnChange
-      if (typeof f.driveFolder === 'string') config.feishu.driveFolder = f.driveFolder.trim().slice(0, 200)
-      if (typeof f.autoSyncArtifacts === 'boolean') config.feishu.autoSyncArtifacts = f.autoSyncArtifacts
-      // 项目级云盘目录缓存：允许显式清空/修正（删项目后目录没了，缓存也要能跟着清）
-      if (f.projectFolders !== undefined) config.feishu.projectFolders = sanitizeProjectFolders(f.projectFolders)
-      if (typeof f.escalateWebhook === 'string') config.feishu.escalateWebhook = f.escalateWebhook.trim().slice(0, 500)
-      if (Number.isFinite(Number(f.escalateAfter))) config.feishu.escalateAfter = Math.max(1, Math.min(Math.round(Number(f.escalateAfter)), 20))
-    }
+    applyIntegrationsPatch(config, patch)
     if (patch.limits !== undefined) config.limits = sanitizeLimits({ ...config.limits, ...(patch.limits ?? {}) })
     if (patch.webhooks !== undefined) config.webhooks = sanitizeWebhooks(patch.webhooks)
     if (patch.design !== undefined) {
@@ -1234,6 +1211,11 @@ async function createTask(store, input) {
   if (title === undefined) throw new Error('title is required')
   // 角色位白名单来自配置：自定义岗位（运营 / 财务…）在 config.roles 里登记后卡上也能用。
   const patch = normalizePatch(input, roleIdsOf(store.snapshot().config))
+  /* PHI boundary: ONE screen at the intake door, and only for projects flagged project_regulated (default false).
+     Cards derived from a requirement or a parent card were already covered by that intake, so they are not screened again. */
+  if ((patch.requirementId ?? '') === '' && (patch.parent ?? '') === '' && input.screened !== true) {
+    await screenIntake(store.snapshot().config, String(patch.project ?? ''), `${title}\n${patch.requirement ?? ''}`)
+  }
   const now = Date.now()
   // 缺陷默认直接进「待开发」，需求默认从「待澄清」开始。
   const initialStatus = patch.status ?? (patch.type === 'bug' ? 'dev_ready' : 'clarify')
@@ -1292,6 +1274,11 @@ async function createTask(store, input) {
     dueAt: patch.dueAt ?? 0,
     gitlabIssue: patch.gitlabIssue ?? '',
     gitlabMR: patch.gitlabMR ?? { iid: 0, url: '', title: '', state: '' },
+    /* v8 card fields (parent_card_id, current_job_id, execution_lane, card_goal, acceptance_criteria, dod_gate,
+       context_index_ref, context_tags, retry_count, head_commit_sha ...). See src/host/v8-card.js. */
+    v8: sanitizeV8Card({ ...(patch.v8Fields ?? {}), parent_card_id: patch.parent ?? patch.v8Fields?.parent_card_id ?? '' }),
+    githubProject: '',
+    githubPr: null,
     feishuThread: patch.feishuThread ?? '',
     owner: patch.owner ?? '',
     blockedReason: patch.blockedReason ?? '',
@@ -1445,10 +1432,10 @@ async function autoBugFromCase(store, task, item, by) {
     item.note === '' ? '' : `Actual result: ${item.note}`,
   ].filter(line => line !== '').join('\n'), 'System', 'agent')
   // 自动开出来的缺陷要有人看见：群里推一条，别让它躺在待开发列里没人领。
-  feishuBroadcast(
+  notifyHumans(
     store.snapshot().config,
-    `[New bug] ${bug.code || bug.id} ${bug.title}\nSource test case: ${item.title}\nOpened automatically from "${task.code === '' ? task.id : task.code} ${task.title}"; take a look in "Ready for Dev".`,
-    'bug',
+    `[New bug] ${bug.code || bug.id} ${bug.title}\nSource test case: ${item.title}\nOpened automatically from "${task.code === '' ? task.id : task.code} ${task.title}"; take a look in "Pending Development".`,
+    'notice',
   ).catch(() => undefined)
   return { bug, created: true }
 }
@@ -1469,7 +1456,7 @@ async function resetOriginCase(store, bug) {
     if (changed) task.updatedAt = Date.now()
   })
   if (changed) {
-    await commentTask(store, source.taskId, `${bug.code === '' ? bug.id : bug.code} has entered In Test; the original test case "${source.caseTitle}" was reset to pending, please rerun to confirm.`, 'System', 'agent')
+    await commentTask(store, source.taskId, `${bug.code === '' ? bug.id : bug.code} has entered Pending Testing; the original test case "${source.caseTitle}" was reset to pending, please rerun to confirm.`, 'System', 'agent')
     await commentTask(store, bug.id, `The source test case "${source.caseTitle}" was reset to pending; once the rerun passes, this card can be closed.`, 'System', 'agent')
   }
   return changed ? source : null
@@ -1665,7 +1652,8 @@ function taskLine(task) {
     const bad = cases.filter(item => item.result === 'fail').length
     flags.push(`Cases ${cases.filter(item => item.result === 'pass').length}/${cases.length}${bad > 0 ? ` (${bad} not passed)` : ''}`)
   }
-  if ((task.gitlabMR?.iid ?? 0) > 0) flags.push(`MR !${task.gitlabMR.iid}${task.gitlabMR.state === 'merged' ? ' merged' : ''}`)
+  const changeRequest = changeRequestOf(task)
+  if (changeRequest !== null && changeRequest.number > 0) flags.push(`PR #${changeRequest.number}${changeRequest.state === 'merged' ? ' merged' : ''}`)
   const coding = task.coding ?? null
   if (coding !== null && (coding.files.length > 0 || coding.commits.length > 0)) {
     const ut = coding.unitTests
@@ -2062,7 +2050,8 @@ function operatorFromSessionId(sessionId, config) {
   const chat = /^studio-chat-(.+?)-[0-9a-f]{6,}$/.exec(text)
   const match = chat === null ? /^studio-(t-[0-9a-z]+)-(.+)$/.exec(text) : null
   if (chat === null && match === null) return null
-  const expertId = chat === null ? match[2] : chat[1]
+  // Rotated / fresh-context sessions carry a `-g<N>` generation suffix; it is not part of the expert id.
+  const expertId = (chat === null ? match[2] : chat[1]).replace(/-g\d+$/, '')
   const expert = (config?.experts ?? []).find(item => item.id === expertId)
   return { id: expertId, name: String(expert?.name ?? expertId) }
 }
@@ -2217,7 +2206,7 @@ function registerRoutes(webCtx, store, ctx, getDispatcher = () => undefined) {
         /* /auth/ldap/test 从常开名单里拿掉：它会用**已存储的 LDAP 服务账号口令**
            向调用方给的地址做 simple bind，匿名可调等于把域口令明文送到任意主机。
            导出的两个 CSV 也拿掉（handler 自己已有会话校验，留着这层等于白名单绕过）。 */
-        const openRoutes = new Set(['/intake', '/intake/requirement', '/intake/status', '/intake/query', '/intake/mine', '/intake/mine/query', '/auth/login', '/auth/me', '/auth/logout', '/auth/password', '/health', '/state', '/'])
+        const openRoutes = new Set(['/intake', '/intake/requirement', '/intake/status', '/intake/query', '/intake/mine', '/intake/mine/query', '/auth/login', '/auth/me', '/auth/logout', '/auth/password', '/health', '/state', '/', '/v8/webhook/github', '/v8/events/ci'])
         const session = sessionOf(req, configNow)
         if (session !== null) {
           req.studioActor = String(session.user.name ?? session.user.id ?? '').slice(0, 40)
@@ -2274,6 +2263,7 @@ function registerRoutes(webCtx, store, ctx, getDispatcher = () => undefined) {
         sendJson(res, 200, { ok: true, task, state: publicState(store) })
         return
       }
+      if (await handleV8Route({ method, route, req, res, store, url })) return
       if (await handleAgentsRoute({ method, route, req, res, store, url })) return
       if (await handleConnectRoute({ method, route, req, res, store, url })) return
       sendJson(res, 404, { ok: false, error: `no route ${method} ${route}` })
@@ -2454,16 +2444,16 @@ This environment has a cross-role work board (tool prefix studio_). Experts (Pro
 - Before taking work, use studio_task_list to find cards assigned to you or pending, then studio_task_get to read the full card and its comments. When several projects run in parallel, check the card's project field first and do not mix up the work of two projects.
 - **A requirement is the anchor of the chain**: every card should hang under a requirement (REQ-YYYY-NNN), and cards carry a code (DEV-001 / TEST-001 / BUG-001). When opening a new card, attach it to the right requirement with requirementId; studio_requirement_get shows all cards, deliverables, test cases and MRs under that requirement. If no matching requirement exists, create one with studio_requirement_save first; do not leave a card dangling.
 - **A requirement counts as delivered only when it is fully done**: once all of its cards are done, every feature point is covered by a passing test case, and there are no blockers or open bugs, sign it off with studio_requirement_signoff and write the acceptance conclusion. Before signing, progress.gate.blockers in the requirement_get result lists what is still missing.
-- Status flow: Clarify → Design → Ready for Dev → In Development → In Review → In Test → Awaiting Acceptance → Done. When stuck, use studio_task_block to set a Blocked flag (the card stays in its column and is not auto-dispatched further until a human decides how to proceed); a human clears it once work can continue.
-- When a developer opens an MR it is synced onto the card (gitlabMR) and the card automatically enters "In Review"; it is released to "In Test" only after the Architect approves the review, and if not approved, @ the developer to send it back to "In Development".
-- **Developers must leave a run record**: after changing code, call studio_task_coding to register agent/model, branch, commits, changed files and unit-test results; the reviewer writes the conclusion on the same card with action=review. This record answers who changed what, against which version of the requirement.
-- In the test stage, use studio_task_case to register test cases on the card (what to do, what is expected). **For a test case that can be written as an API call, also write method/url/expectStatus/expectContains**, then run it for real with studio_test_run -- the platform sends the request, compares the result, writes back the status and leaves a run record; only cases that cannot be run that way (manual operation, UI checks, device connection) are executed by you, with the result filled in afterwards. **When a case is judged fail the platform opens a bug card automatically (its parent task points to the test card); do not create a duplicate Bug by hand**; when a bug card is fixed and enters "In Test", the platform automatically resets the source test case to pending, and once the rerun passes the bug can be closed.
-- After each step, leave evidence with studio_task_comment (solution key points, changed files, test commands and results, MR link); do not just change the status.
-- **Deliverables must land on the card and be archived to the Drive**: each time you finish something a human can look at (requirement description, design document, MR, test case set, test report, release notes), register it with studio_task_artifact (kind + title + ref + **content body**). By default, registering writes it as a Markdown document under "that requirement's folder" in the Feishu Drive (a document with the same name is overwritten). Merely saying "done" in a comment does not count as delivery. Use studio_requirement_folder to view or create the requirement folder.
+- Status flow: Pending Clarification → Pending Design → Pending Development → In Development → Pending Review → Pending Testing → Pending Acceptance → Done. **You never move cards or set status yourself.** You report outcomes with studio_emit_event (spec.ready, preflight.passed, build.submitted, review.verdict, delivery.resolved, run.heartbeat_or_fail); the control plane validates each event deterministically and then updates the board. Pending Acceptance is the single Human Gate: it opens only after GitHub CI and the Test-Env E2E pass on the verified commit and TEST is deployed, and Done needs a human approval. If you are stuck, emit run.heartbeat_or_fail with a blocker_note.
+- When a developer opens a draft pull request (studio_github_pr) it is synced onto the card (githubPr) together with its head_commit_sha; every review verdict and CI result is bound to that exact commit, and a new head commit voids them. Merging into the protected branch is always a human step: the control plane never merges and never deploys to production.
+- **Developers must leave a run record**: after changing code, call studio_task_coding to register agent/model, branch, commits, changed files and unit-test results; the reviewer (a different model family, fresh context, memory off) writes the conclusion with review.verdict. This record answers who changed what, against which version of the requirement.
+- In the test stage, use studio_task_case to register test cases on the card (what to do, what is expected). **For a test case that can be written as an API call, also write method/url/expectStatus/expectContains**, then run it for real with studio_test_run -- the platform sends the request, compares the result, writes back the status and leaves a run record; only cases that cannot be run that way (manual operation, UI checks, device connection) are executed by you, with the result filled in afterwards. **When a case is judged fail the platform opens a bug card automatically (its parent task points to the test card); do not create a duplicate Bug by hand**; when a bug card is fixed and enters "Pending Testing", the platform automatically resets the source test case to pending, and once the rerun passes the bug can be closed.
+- After each step, leave evidence with studio_task_comment (solution key points, changed files, test commands and results, PR link); do not just change the status.
+- **Deliverables must land on the card and be archived to the Drive**: each time you finish something a human can look at (requirement description, design document, pull request, test case set, test report, release notes), register it with studio_task_artifact (kind + title + ref + **content body**). By default, registering writes it as a Markdown document under "that requirement's folder" in the document archive (when one is configured) (a document with the same name is overwritten). Merely saying "done" in a comment does not count as delivery. Use studio_requirement_folder to view or create the requirement folder.
 - **The acceptance checklist is the definition of "done"**: use studio_task_check to tick the items you actually finished, with evidence (command output, file paths, test results). Do not tick anything you did not finish.
 - In a comment, use @expert-name or @team-name to call on a specific expert to continue -- the @-mentioned expert receives the comment and starts work. When you need another role's help, @ them in a comment instead of doing it on their behalf.
 - When a team collaborates, the team lead breaks down the work, dispatches it to members and summarizes conclusions; members hand off to each other with @.
-- When a review fails, send the card back to the previous status and explain why; do not create a duplicate card. When you find a bug, open a new card with type=bug and point parent back to the requirement card it came from.
+- When a review fails the reviewer emits review.verdict REVISE with numbered fixes (the first failure retries on the agent's fallback model, the second goes to the Delivery Manager, and the budget is spent after that). Do not create a duplicate card. When you find a bug, open a new card with type=bug and point parent back to the requirement card it came from.
 - Advance only one card at a time; do not stuff unrelated work into the same card.
 - Skill library: use studio_skill_list to see the skills the company has accumulated, studio_skill_get to read the full text, and load the skill with the skill tool and follow it. When this task yields a reusable approach (commands, pitfalls, checklists), write it up as a skill with studio_skill_save so other experts can use it next time -- do not let it stay in this conversation.`
 
@@ -2529,7 +2519,9 @@ export function apply(ctx) {
 
   configureToolHost({
     addAssertedCases, addDraftCases, applyConfig, auditSummary, autoVerifyCoding, buildAnalytics, buildMetrics, burndownReport, checkToolAccess, createTask, markDuplicate, recordAudit,
-    mergeMergeRequest,
+    mergePullRequest,
+    submitEvent,
+    openCardPullRequest,
     publicConfig,
     publishMergeGate,
     releaseGate, releaseNotes, skillsRoot, taskLine, toolLevel, toolOperator, upsertById, workloadReport,
@@ -2544,16 +2536,11 @@ export function apply(ctx) {
   ctx.effect(() => {
     syncTimer = setInterval(() => {
       const config = store.snapshot().config
-      const due = (config.gitlab.projects ?? []).filter(project => project.syncEnabled === true && projectReady(config, project))
+      const due = (config.github?.projects ?? []).filter(project => config.github.syncEnabled === true && projectReady(config, project))
       if (due.length === 0) return
       for (const project of due) {
-        gitlabSync(store, project.id).catch(error => {
-          const message = String(error?.message ?? error).slice(0, 300)
-          INTEGRATION.lastSyncError = message
-          store.mutate(state => {
-            const row = state.config.gitlab.projects.find(entry => entry.id === project.id)
-            if (row !== undefined) row.lastSyncError = message
-          }).catch(() => {})
+        githubSync(store, project.id).catch(error => {
+          INTEGRATION.lastSyncError = String(error?.message ?? error).slice(0, 300)
         })
       }
     }, 60_000)
@@ -2562,7 +2549,7 @@ export function apply(ctx) {
       if (syncTimer !== undefined) clearInterval(syncTimer)
       syncTimer = undefined
     }
-  }, 'dsh-studio: gitlab sync timer')
+  }, 'dsh-studio: github sync timer')
 
   /** Set once the host services the dispatcher needs are available. */
   let dispatcher
@@ -2591,8 +2578,9 @@ export function apply(ctx) {
   })
 
   ctx.inject(['agents', 'sessionController', 'workspaceRegistry', 'permissionPresets', 'agentDefaultModel', 'sessionProjections'], dispatcherCtx => {
-    configureDispatcher({ getActiveSkills: () => activeSkills, sessionProjections: dispatcherCtx.sessionProjections, commentTask, feishuBroadcast, INTEGRATION, bugSla, taskExitGate, removeWorktree, ensureWorktree, ensureRequirementWorktree, listWorkspaces: () => ctx.get?.('workspaceRegistry')?.list?.() ?? [], serviceOf, workProjectOf, serviceConflicts })
-    configureIntegrations({ newTaskId, serviceOf, getStore: () => activeStore })
+    configureDispatcher({ getActiveSkills: () => activeSkills, sessionProjections: dispatcherCtx.sessionProjections, commentTask, notifyHumans, submitEvent, memoryProvider: undefined, INTEGRATION, bugSla, taskExitGate, removeWorktree, ensureWorktree, ensureRequirementWorktree, listWorkspaces: () => ctx.get?.('workspaceRegistry')?.list?.() ?? [], serviceOf, workProjectOf, serviceConflicts })
+    configureIntegrations({ newTaskId, serviceOf, getStore: () => activeStore, createTask, submitEvent })
+    configureV8Routes({ applyConfig, createTask, publicState, readJsonBody, recordAudit, sendJson, upsertById, getSyncTimer: () => syncTimer })
   // 集成健康是旁路数据，启动时读回来，重启后不再显示成「还没用过」。
   restoreHealth()
     configureExportRoutes({ sendCsv, requirementProgress, sessions: SESSIONS, sessionKeyFor })
@@ -2600,8 +2588,7 @@ export function apply(ctx) {
     configureCodingRoutes({
   commentTask,
   getDispatcher: () => activeDispatcher,
-  gitlabRequest,
-  gitlabMergeRequestDetail, applyConfig, autoVerifyCoding, ensureWorktree, mergeMergeRequest, publicState, publishMergeGate, readJsonBody, removeWorktree, recordAudit, sendJson, serviceOf, upsertById, workProjectOf,
+  githubPullRequestDetail, applyConfig, autoVerifyCoding, ensureWorktree, mergePullRequest, publicState, publishMergeGate, readJsonBody, removeWorktree, recordAudit, sendJson, serviceOf, upsertById, workProjectOf,
   deleteProjectFolder: (store, projectId) => deleteProjectFolder(store, projectId, larkJson) })
     configureAgentsRoutes({ publicState, readJsonBody, sendJson, getDispatcher: () => activeDispatcher, compactSession: (id, options) => { if (activeDispatcher === undefined) throw new Error('dispatcher not available yet'); return compactStoredSession(dispatcherDeps(activeDispatcher), id, options) } })
     configureConnectRoutes({ mirrorCardsToBitable, applyConfig, installedPackages, publicState, readJsonBody, resolvePackageName, runPluginCli, sendJson, upsertById, getSyncTimer: () => syncTimer })

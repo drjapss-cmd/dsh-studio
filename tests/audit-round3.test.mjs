@@ -28,7 +28,7 @@ test('脚本专用路由写进了手册 §8.1（含 /task/verify-coding、/suite
 })
 
 test('前端调用的每个 /xxx 在后端都有对应路由（改名/删路由会在这里红）', () => {
-  const routeFiles = ['src/host/routes/agents.js', 'src/host/routes/admin.js', 'src/host/routes/coding.js', 'src/host/routes/connect.js', 'src/host/routes/exports.js', 'src/host/routes/insights.js', 'src/host/routes/releases.js', 'src/host/routes/requirements.js', 'src/host/routes/skills.js', 'src/host/routes/state.js', 'src/host/routes/tasks.js', 'src/host/routes/auth.js', 'index.js']
+  const routeFiles = ['src/host/routes/agents.js', 'src/host/routes/admin.js', 'src/host/routes/coding.js', 'src/host/routes/connect.js', 'src/host/routes/exports.js', 'src/host/routes/insights.js', 'src/host/routes/releases.js', 'src/host/routes/requirements.js', 'src/host/routes/skills.js', 'src/host/routes/state.js', 'src/host/routes/tasks.js', 'src/host/routes/auth.js', 'src/host/routes/v8.js', 'index.js']
   const backend = routeFiles.map(source).join('\n')
   const routes = new Set([...backend.matchAll(/route === '(\/[a-zA-Z0-9/_.-]+)'/g)].map(m => m[1]))
   const front = [

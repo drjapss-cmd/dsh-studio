@@ -82,6 +82,9 @@ function Card({ task, onOpen, config, requirements, onPickRequirement, onPickPro
   const reviewTitle = reviewStatus === 'approved'
     ? `Code review approved${coding?.review?.by ? ` · ${coding.review.by}` : ''}${reviewNote === '' ? '' : `: ${reviewNote.slice(0, 120)}`}`
     : `Code review requested changes${coding?.review?.by ? ` · ${coding.review.by}` : ''}${reviewNote === '' ? '' : `: ${reviewNote.slice(0, 120)}`}`
+  const v8JobId = String(task.v8view?.current_job_id ?? task.v8?.current_job_id ?? '')
+  const v8Lane = String(task.v8view?.execution_lane ?? task.v8?.execution_lane ?? '')
+  const v8Retry = Number(task.v8?.retry_count) || 0
   const overdue = task.dueAt > 0 && task.dueAt < Date.now() && task.status !== 'done'
   return h('div', {
     className: CARD,
@@ -218,6 +221,11 @@ function Card({ task, onOpen, config, requirements, onPickRequirement, onPickPro
       }, owner.label),
       task.domain ? h(ChipField, { variant: 'neutral' }, task.domain) : null,
       running ? h(ChipField, { variant: 'purple', 'data-ai': '1' }, 'AI working') : null,
+      /* v8 chips: current job (short), lane, retry count, Human Gate */
+      v8JobId !== '' ? h(ChipField, { variant: 'soft', 'data-v8-job': v8JobId, title: `Current job ${v8JobId}` }, v8JobId.length > 14 ? `${v8JobId.slice(0, 13)}…` : v8JobId) : null,
+      v8Lane !== '' ? h(ChipField, { variant: v8Lane === 'Slow Lane' ? 'purple' : 'cyan', 'data-v8-lane': v8Lane, title: `Execution lane: ${v8Lane}` }, v8Lane === 'Slow Lane' ? 'Slow' : v8Lane === 'Fast Lane' ? 'Fast' : v8Lane) : null,
+      v8Retry > 0 ? h(ChipField, { variant: v8Retry >= 2 ? 'rose' : 'yellow', 'data-v8-retry': v8Retry, title: `Retry ${v8Retry} (budget: 2 retries; 1st failure: fallback model + /revise, 2nd: Delivery Manager, then a human)` }, `retry ${v8Retry}`) : null,
+      task.status === 'accept' ? h(ChipField, { variant: 'yellow', 'data-human-gate': '1', title: 'Waiting for a human: verify on TEST, then approve or reject' }, 'Human Gate') : null,
 
     ),
     blocked !== null ? h('div', { className: 'line-clamp-2 text-caption-1-regular text-text-error-primary', 'data-blocked-line': '' }, blocked.reason || 'No reason given') : null,

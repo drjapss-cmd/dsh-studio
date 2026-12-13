@@ -108,7 +108,7 @@ export async function saveTaskDesign(store, taskId, incoming, by = 'User') {
     const chosenBefore = String(task.design?.chosenId ?? '')
     design = merged
     task.design = design
-    if (rejected) task.history.push({ at: Date.now(), by: actor, status: task.status, note: `Design review rejected (sent back to In Review): ${String(design?.note ?? '').slice(0, 120) || 'changes requested'}` })
+    if (rejected) task.history.push({ at: Date.now(), by: actor, status: task.status, note: `Design review rejected (sent back to Pending Review): ${String(design?.note ?? '').slice(0, 120) || 'changes requested'}` })
     // 还原度顺手写进验收清单：验收时不用再回抽屉里找数字。
     if (design !== null && design.diff !== null) task.checklist = applyFidelityItem(task.checklist, design.diff.percent)
     if (design !== null && design.spec !== null) task.checklist = applySpecItem(task.checklist, design.spec)

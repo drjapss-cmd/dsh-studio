@@ -1,6 +1,6 @@
 /* Merge rules for deliverables (pure functions).
  *
- * 2026-12-01 on a real machine: cards in In Review / In Test / Awaiting Acceptance showed "missing body" everywhere -
+ * 2026-12-01 on a real machine: cards in Pending Review / Pending Testing / Pending Acceptance showed "missing body" everywhere -
  * because /task/update passes artifacts as a **full replacement**: one "push card" overwrote deliverables others had registered, with bodies,
  * into empty shells with only a title (sanitizeArtifact gives only title for strings). This now merges:
  *   · with the same id or the same title, if the new entry has no body it inherits the old body (ref / doc / docs inherited together);

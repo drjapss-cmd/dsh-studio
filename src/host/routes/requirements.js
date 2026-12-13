@@ -452,7 +452,7 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
       if (item === undefined) throw new Error('No such requirement')
       item.review = { status: 'pending', by, at: now, note: String(body.note ?? '').trim().slice(0, 600) || 'Business submission: waiting for Product to add the PRD' }
       if (item.status === 'draft') item.status = 'review'
-      item.history = [...(item.history ?? []), { at: now, by, field: 'review', from: '', to: 'Requested Product to add the PRD (In Review)' }].slice(-100)
+      item.history = [...(item.history ?? []), { at: now, by, field: 'review', from: '', to: 'Requested Product to add the PRD (Pending Review)' }].slice(-100)
       item.updatedAt = now
     })
     const fresh = store.snapshot()

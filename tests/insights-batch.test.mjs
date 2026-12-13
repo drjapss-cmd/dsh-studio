@@ -76,15 +76,6 @@ test('效能页：四个次接口分开收（一个挂了不拖空其它）、�
   assert.match(page, /data-analytics-scope/, '筛了项目要说明对所有分区生效')
 })
 
-test('飞书面板：多维表格有 baseToken / tableId 与「演练 / 镜像」入口', () => {
-  const panel = source('web/src/studio/panels/integrations.js')
-  assert.match(panel, /data-section': 'bitable'/, '要有独立分节')
-  assert.match(panel, /setBaseToken/, 'baseToken 要能填')
-  assert.match(panel, /setTableId/, 'tableId 要能填')
-  assert.match(panel, /api\('\/feishu\/mirror', \{ dryRun: dryRun === true \}\)/, '要能触发镜像（含演练）')
-  assert.match(panel, /if \(dryRun !== true\) await onChanged\(\)/, '真写后刷新')
-})
-
 test('自动派单：重试三件套有输入并能落库（秒 → 毫秒）', () => {
   const pane = source('web/src/studio/panels/settings-panes.js')
   const client = source('client.src.js')
@@ -158,7 +149,7 @@ test('其余问题筛选：每条都要和工作台的风险数字对上（口�
     { ...base, id: 't3', status: 'test', blocked: { reason: 'x' } },
     { ...base, id: 't4', status: 'accept', blocked: null, type: 'bug', sla: { state: 'overdue' } },
     { ...base, id: 't5', status: 'dev', blocked: null, type: 'requirement', sla: { state: 'ok' } },
-    { ...base, id: 't6', status: 'review', blocked: null, gitlabMR: { pipeline: { status: 'failed' } } },
+    { ...base, id: 't6', status: 'review', blocked: null, githubPr: { number: 7, url: 'https://github.com/acme/app/pull/7', ci: { state: 'red', url: '' } } },
   ]
   tasks[3].sla = { state: 'overdue' }
   const dash = dashOf(tasks)

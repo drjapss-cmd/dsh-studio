@@ -2,7 +2,7 @@ import {
   RELEASE_STATUSES,
   sanitizeRelease,
 } from '../domain.js'
-import { feishuBroadcast } from '../integrations.js'
+import { notifyHumans } from '../integrations.js'
 const INJECTED = ["publicState","readJsonBody","releaseDeploys","releaseGate","releaseNotes","releaseRequirements","releaseRuleViolations","sendJson"]
 let host = {
   publicState: () => {},
@@ -247,7 +247,7 @@ export async function handleReleasesRoute({ method, route, req, res, store, url 
     })
     if (release !== null) {
       const count = (release.taskIds ?? []).length
-      feishuBroadcast(
+      notifyHumans(
         store.snapshot().config,
         `[Release] ${release.name} ${release.tagName} · ${count} cards${forcedNote === '' ? '' : `\nForced release (${forcedNote})`}`,
         'release',

@@ -363,9 +363,39 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   const quality = task.quality ?? null
   // 技能沉淀：把这张卡的证据汇总成一条技能草稿（默认停用，人看过再启用）。
   const [mine, setMine] = React.useState({ busy: false, line: '' })
-  // 合并门禁：把「能不能合」发布成 GitLab 提交状态。
+  // 合并门禁：把「能不能合」发布成 GitHub 提交状态（控制面从不合并，合并永远由人在受保护分支上完成）。
   const [mergeRun, setMergeRun] = React.useState({ busy: false, line: '' })
   const mergeGate = task.mergeGate ?? null
+  // GitHub PR：task.githubPr 驱动；task.gitlabMR 只是旧卡的只读遗留。
+  const githubPr = task.githubPr ?? null
+  const hasPr = Number(githubPr?.number) > 0
+  const [prRun, setPrRun] = React.useState({ busy: false, line: '' })
+  // v8 交付视图：task.v8（事实）+ task.v8view（解析后的阶段/状态）。简报字段只在 clarify / design 可编辑（之后由 SHA-256 卡片锁定）。
+  const v8 = task.v8 ?? {}
+  const v8view = task.v8view ?? {}
+  const v8Editable = task.status === 'clarify' || task.status === 'design'
+  const v8Source = () => ({
+    card_goal: String(v8.card_goal ?? ''),
+    acceptance: (v8.acceptance_criteria ?? []).map(item => String(item?.text ?? item ?? '')).join('\n'),
+    always: (v8.boundaries?.always ?? []).join('\n'),
+    ask: (v8.boundaries?.ask ?? []).join('\n'),
+    never: (v8.boundaries?.never ?? []).join('\n'),
+    context_index_ref: String(v8.context_index_ref ?? ''),
+    context_tags: (v8.context_tags ?? []).join(', '),
+    execution_lane: String(v8.execution_lane ?? ''),
+    current_job_id: String(v8.current_job_id ?? ''),
+    work_type: String(v8.work_type ?? ''),
+  })
+  const [v8Draft, setV8Draft] = React.useState(v8Source)
+  const [v8Dirty, setV8Dirty] = React.useState(false)
+  const v8Signature = JSON.stringify(v8Source())
+  React.useEffect(() => { setV8Dirty(false) }, [task.id])
+  React.useEffect(() => { if (!v8Dirty) setV8Draft(v8Source()) }, [task.id, v8Signature, v8Dirty])
+  const editV8 = patch => { setV8Draft(previous => ({ ...previous, ...patch })); setV8Dirty(true) }
+  // 人工闸门（待验收）：批准发布 / 带反馈驳回。
+  const [gateForm, setGateForm] = React.useState({ note: '', sha: '', feedback: '' })
+  const [gateRun, setGateRun] = React.useState({ busy: false, error: '', line: '' })
+  React.useEffect(() => { setGateForm({ note: '', sha: '', feedback: '' }); setGateRun({ busy: false, error: '', line: '' }) }, [task.id])
   const caseSum = caseSummaryOf(task)
   const checkSum = checkSummaryOf(task)
   const cases = parts !== null && Array.isArray(parts.cases) ? parts.cases : (Array.isArray(task.cases) ? task.cases : [])
@@ -458,7 +488,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     return () => { alive = false }
   }, [task.id, task.updatedAt, caseSum.total, caseSum.pass, caseSum.fail, checkSum.total, checkSum.done])
   /* 打开卡默认落在最该干活的页：待测试 → 测试，待评审 → 执行记录，其余回概览。 */
-  const initialPaneFor = status => status === 'test' ? 'test' : status === 'review' ? 'coding' : status === 'accept' ? 'test' : 'overview'
+  const initialPaneFor = status => status === 'test' ? 'test' : status === 'review' ? 'coding' : status === 'accept' ? 'delivery' : 'overview'
   const [pane, setPane] = React.useState(() => initialPaneFor(task.status))
   React.useEffect(() => { setPane(initialPaneFor(task.status)) }, [task.id])
   /* 换一张卡就把评审意见换成那张卡自己的（抽屉是 key 重建的兜底之外的保险）。 */
@@ -478,6 +508,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   const tabs = [
     { id: 'overview', label: 'Overview', hint: 'Title, status, owner, blocked reason and key dates' },
     { id: 'content', label: 'Content', hint: 'Requirement body and acceptance criteria, Markdown supported' },
+    { id: 'delivery', label: 'Delivery (v8)', count: task.status === 'accept' ? 'Gate' : '', hint: 'v8 delivery view: stage, job, lane, retry budget, card goal, acceptance criteria, boundaries, review verdict, CI / TEST evidence and the Human Gate' },
     { id: 'plan', label: 'Plan', hint: 'Project, iteration, service, linked requirement, priority' },
     { id: 'handoff', label: 'Handoff', count: task.handoff !== null && task.handoff !== undefined ? '✓' : '', hint: 'Decision / assumptions / open questions / risks / impact scope; the dispatch prompt reads it first' },
     { id: 'design', label: 'Design', count: designDrafts.length > 0 ? designDrafts.length : '', hint: 'Compare multiple drafts and pick the final one' },
@@ -486,7 +517,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     { id: 'coding', label: 'Run records', count: coding === null ? '' : (coding.review?.status === 'approved' ? '✓ Reviewed' : ''), hint: 'Code changes (line-by-line diff), the AI branch and commits, changed files and review verdict; you can "Verify code facts"' },
     { id: 'discuss', label: 'Discussion', count: commentTotal > 0 ? commentTotal : '', hint: 'Comments; @-mention an expert or team in a comment to dispatch' },
   ]
-  const [draft, setDraft] = React.useState({ title: task.title, requirement: task.requirement, gitlabIssue: task.gitlabIssue, gitlabMR: task.gitlabMR?.url ?? '', pointId: task.pointId ?? '' })
+  const [draft, setDraft] = React.useState({ title: task.title, requirement: task.requirement, gitlabIssue: task.gitlabIssue, pointId: task.pointId ?? '' })
   /* 交接契约：从卡上已有的五段初始化；清空全部字段保存 = 删除契约（后端把全空归一成 null）。 */
   const [handoff, setHandoff] = React.useState(() => {
     const saved = task.handoff ?? {}
@@ -875,7 +906,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       const made = (out?.bugs ?? []).filter(item => item.created === true).length
       const parts = [`Ran ${run.total ?? 0}: ${run.passed ?? 0} passed, ${run.failed ?? 0} failed`]
       if (made > 0) parts.push(`${made} bug(s) opened automatically`)
-      setCaseRun({ busy: false, note: parts.join('，') })
+      setCaseRun({ busy: false, note: parts.join(', ') })
       await onChanged()
     } catch (cause) {
       setCaseRun({ busy: false, note: cause instanceof Error ? cause.message : String(cause) })
@@ -1109,7 +1140,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       setMine({ busy: false, line: cause instanceof Error ? cause.message : String(cause) })
     }
   }
-  // 合并门禁：算一次「能不能合」，并把这个结论发布成 GitLab 提交状态。
+  // 合并门禁：算一次「能不能合」，并把这个结论发布成 GitHub 提交状态（studio/merge-gate）。
   const syncMergeGate = async () => {
     setMergeRun({ busy: true, line: '' })
     try {
@@ -1123,6 +1154,63 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     } catch (cause) {
       setMergeRun({ busy: false, line: cause instanceof Error ? cause.message : String(cause) })
     }
+  }
+  // 开草稿 PR：由控制面在配置的仓库里打开（永远是 draft 起步，合并仍由人完成）。
+  const openDraftPr = async () => {
+    setPrRun({ busy: true, line: '' })
+    try {
+      const result = await api('/github/pr/open', { id: task.id })
+      const pr = result.pr ?? result.githubPr ?? {}
+      setPrRun({ busy: false, line: `Opened pull request${pr.number ? ` #${pr.number}` : ''}${pr.url ? ` · ${pr.url}` : ''}` })
+      await onChanged()
+    } catch (cause) {
+      setPrRun({ busy: false, line: cause instanceof Error ? cause.message : String(cause) })
+    }
+  }
+  // 简报字段保存：只有 clarify / design 可写；服务端会拒绝其它列。
+  const saveV8Brief = async () => {
+    const lines = text => String(text ?? '').split('\n').map(item => item.trim()).filter(Boolean)
+    const patch = {
+      card_goal: v8Draft.card_goal.trim(),
+      acceptance_criteria: lines(v8Draft.acceptance),
+      boundaries: { always: lines(v8Draft.always), ask: lines(v8Draft.ask), never: lines(v8Draft.never) },
+      context_index_ref: v8Draft.context_index_ref.trim(),
+      context_tags: v8Draft.context_tags.split(',').map(item => item.trim()).filter(Boolean),
+      execution_lane: v8Draft.execution_lane,
+      current_job_id: v8Draft.current_job_id,
+      work_type: v8Draft.work_type,
+    }
+    setBusy(true); setError(null); setNotice(null)
+    try {
+      await api('/task/update', { id: task.id, patch, ...(Number.isInteger(Number(task.version)) ? { ifVersion: Number(task.version) } : {}) })
+      setV8Dirty(false)
+      setNotice('Delivery brief saved')
+      await onChanged()
+    } catch (cause) {
+      if (cause?.code === 'version_conflict') {
+        setError('This card was just changed (you were looking at an old version): refreshed, please redo this change')
+        setV8Dirty(false)
+        await onChanged()
+        return
+      }
+      setError(cause?.payload?.message ?? (cause instanceof Error ? cause.message : String(cause)))
+    } finally { setBusy(false) }
+  }
+  // 人工闸门：只有人能批准发布（→ Done）或带反馈驳回（→ In Development）。服务端拒绝时 message 原样展示。
+  const sendGateEvent = async (event, payload) => {
+    setGateRun({ busy: true, error: '', line: '' })
+    try {
+      await api('/v8/events', { event, payload: { card_id: task.id, ...payload } })
+      setGateRun({ busy: false, error: '', line: event === 'human.release_approved' ? 'Release approved' : 'Rejected with feedback: the card goes back to In Development' })
+      await onChanged()
+    } catch (cause) {
+      setGateRun({ busy: false, error: String(cause?.payload?.message ?? (cause instanceof Error ? cause.message : cause)), line: '' })
+    }
+  }
+  const approveRelease = () => sendGateEvent('human.release_approved', { approval_note: gateForm.note.trim(), merge_commit_sha: gateForm.sha.trim() })
+  const rejectWithFeedback = () => {
+    if (gateForm.feedback.trim() === '') { setGateRun({ busy: false, error: 'Feedback is required when rejecting: say what has to change', line: '' }); return }
+    return sendGateEvent('human.rejected', { feedback: gateForm.feedback.trim() })
   }
   // 设计多稿的读写（定案与评审的变量在文件上方、tabs 之前定义）
   const saveDesignPatch = async patch => {
@@ -1202,29 +1290,15 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     if (Object.keys(patch).length === 0) return
     await saveDesignPatch(patch)
   }
-  // 真的去 GitLab 合并：GitLab CE 没有外部状态检查，合并按钮拦不住人，
-  // 所以「让门禁生效」的方式是——合并由平台执行，门禁没过就不发这个请求。
-  const mergeNow = async () => {
-    if (!(await confirmDialog('Really merge this MR in GitLab? The source branch is deleted after merging and this cannot be undone.', { title: 'Merge MR', danger: true, okText: 'Merge' }))) return
-    setMergeRun({ busy: true, line: '' })
-    try {
-      const result = await api('/task/merge', { id: task.id, by: currentUser() })
-      const merge = result.merge ?? {}
-      setMergeRun({ busy: false, line: `Merged MR !${merge.iid}${merge.sha ? ` (merge commit ${String(merge.sha).slice(0, 8)})` : ''}` })
-      await onChanged()
-    } catch (cause) {
-      setMergeRun({ busy: false, line: cause instanceof Error ? cause.message : String(cause) })
-    }
-  }
-  // 从 GitLab 核对：拉 MR 的 changes 与流水线，和卡上自报的值比一遍（没配 GitLab 会直接提示）。
-  const verifyGitlab = async () => {
+  // 对 GitHub 核对：拉 PR 的文件 / 提交 / CI，和卡上自报的值比一遍（没配 GitHub 仓库会直接提示）。结果仍写在 coding.gitlab（旧键名，现在装的是 GitHub 事实）。
+  const verifyGithub = async () => {
     setBusy(true); setError(null); setNotice(null)
     try {
-      const out = await api('/coding/gitlab', { id: task.id })
+      const out = await api('/coding/github', { id: task.id })
       const facts = out?.facts ?? null
       setNotice(facts === null
         ? 'Verification finished, but no result was returned'
-        : `GitLab check: files ${facts.files.declared}→${facts.files.actual} · commits ${facts.commits.declared}→${facts.commits.actual}${(facts.commitList ?? []).length > 0 ? ` (${facts.commitList.length} details received)` : ''}${facts.pipeline ? ` · pipeline ${facts.pipeline}` : ''}${facts.ci ? ` · CI ${facts.ci.passed}/${facts.ci.total}` : ''}${(facts.mismatches ?? []).length > 0 ? ` · mismatches: ${facts.mismatches.join('; ')}` : ' · consistent'}`)
+        : `GitHub check: files ${facts.files.declared}→${facts.files.actual} · commits ${facts.commits.declared}→${facts.commits.actual}${(facts.commitList ?? []).length > 0 ? ` (${facts.commitList.length} details received)` : ''}${facts.pipeline ? ` · CI ${facts.pipeline}` : ''}${facts.ci ? ` · CI checks ${facts.ci.passed}/${facts.ci.total}` : ''}${(facts.mismatches ?? []).length > 0 ? ` · mismatches: ${facts.mismatches.join('; ')}` : ' · consistent'}`)
       await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
@@ -1447,15 +1521,15 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                     onClick: () => void verifyCoding(),
                   }, verify.busy ? 'Verifying…' : (verify.line === '' ? 'Verify code facts' : 'Verify again')),
                 ),
-                /* 没关联 MR 时直接 disabled：以前点下去才报错，等于让人白点一次。 */
+                /* 没关联 PR 时直接 disabled：以前点下去才报错，等于让人白点一次。 */
                 h(Button, {
                   variant: 'ghost', size: 'sm',
-                  disabled: busy || !(Number(task.gitlabMR?.iid) > 0),
-                  title: Number(task.gitlabMR?.iid) > 0
-                    ? 'Fetch the MR changes, each commit, the pipeline and CI unit-test results, and compare them with the self-reported file / commit / unit-test counts'
-                    : 'This card is not linked to an MR yet (enter the MR number under "Plan" or in the run record); nothing to verify',
-                  onClick: () => void verifyGitlab(),
-                }, 'Verify from GitLab'),
+                  disabled: busy || !hasPr,
+                  title: hasPr
+                    ? 'Fetch the pull request files, each commit and the CI result from GitHub, and compare them with the self-reported file / commit / unit-test counts'
+                    : 'This card has no GitHub pull request yet (use "Open draft PR" under "GitHub pull request"); nothing to verify',
+                  onClick: () => void verifyGithub(),
+                }, 'Verify against GitHub'),
               /* 结论行（独占一行，不参与头部宽度竞争）。四态：未同步 / 不适用 / 还差 N 项 / 已通过。
                  以前 mergeGate===null 时 blockers 兜成空数组 → 直接写「已通过」，而这卡的门禁从未算过。 */
               (() => {
@@ -1463,15 +1537,14 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                 const who = coding.review.by === '' ? 'Reviewer not recorded' : coding.review.by
                 const when = coding.review.at > 0 ? fmtTime(coding.review.at) : '—'
                 const blockers = Array.isArray(gate?.blockers) ? gate.blockers : []
-                const hasMr = Number(task.gitlabMR?.iid ?? 0) > 0
-                let gateText = hasMr
-                  ? 'Merge gate: not synced (sync it once under "Merge gate" below)'
-                  : 'Merge gate: no MR linked yet (enter the MR number, then sync)'
+                let gateText = hasPr
+                  ? 'Merge gate: not synced (publish it once under "GitHub pull request" below)'
+                  : 'Merge gate: no pull request linked yet (open a draft PR, then publish)'
                 if (gate !== null && gate !== undefined) {
                   if (gate.applicable === false) gateText = 'Merge gate: not applicable (this card has no code changes)'
                   else if (blockers.length > 0) gateText = `Merge gate: ${blockers.length} item(s) remaining: ${blockers.slice(0, 2).join('; ')}${blockers.length > 2 ? ' and more' : ''}`
                   else if (gate.state === 'success') gateText = 'Merge gate: passed'
-                  else if (gate.state === 'failed') gateText = 'Merge gate: failed (see the gate section below)'
+                  else if (gate.state === 'failed') gateText = 'Merge gate: failed (see the GitHub pull request section below)'
                   else gateText = 'Merge gate: pending check'
                 }
                 return h('div', { className: HINT, 'data-review-conclusion': coding.review.status, 'data-gate-state': gate === null || gate === undefined ? 'unsynced' : (gate.applicable === false ? 'n/a' : gate.state) },
@@ -1504,9 +1577,9 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                 ? null
                 : h('div', null,
                   h('div', { className: HINT, 'data-gitlab-facts': coding.gitlab.state },
-                    'Last GitLab check ' + fmtTime(coding.gitlab.at) + ': files ' + coding.gitlab.files.declared + '→' + coding.gitlab.files.actual +
+                    'Last GitHub check ' + fmtTime(coding.gitlab.at) + ': files ' + coding.gitlab.files.declared + '→' + coding.gitlab.files.actual +
                     ' · commits ' + coding.gitlab.commits.declared + '→' + coding.gitlab.commits.actual +
-                    (coding.gitlab.pipeline === null ? '' : ' · pipeline ' + coding.gitlab.pipeline) +
+                    (coding.gitlab.pipeline === null ? '' : ' · CI ' + coding.gitlab.pipeline) +
                     (coding.gitlab.ci === null || coding.gitlab.ci === undefined
                       ? ''
                       : coding.gitlab.ci.source === 'test_report'
@@ -1514,17 +1587,17 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                         : ' · CI jobs ' + coding.gitlab.ci.passed + '/' + coding.gitlab.ci.total + ' succeeded' + (coding.gitlab.ci.failed > 0 ? ` (${coding.gitlab.ci.failed} failed)` : '')) +
                     ((coding.gitlab.mismatches ?? []).length === 0 ? ' · consistent' : ' · ' + coding.gitlab.mismatches.join('; '))),
                   (coding.gitlab.commitList ?? []).length === 0 ? null : h('details', { 'data-gitlab-commits': '' },
-                    h('summary', { className: 'cursor-pointer text-caption-1-regular text-text-secondary' }, `${coding.gitlab.commitList.length} commit(s) in the MR`),
+                    h('summary', { className: 'cursor-pointer text-caption-1-regular text-text-secondary' }, `${coding.gitlab.commitList.length} commit(s) in the pull request`),
                     h('div', { className: 'mt-1 flex max-h-56 min-w-0 flex-col gap-1 overflow-auto pr-1' },
                       coding.gitlab.commitList.slice(0, 20).map(item => h('div', { key: 'gl-' + item.id, className: LIST_LINE },
                         h('code', { className: CODE_CHIP }, String(item.sha ?? '').slice(0, 8)),
                         h('span', { className: GROW }, item.title || '(no commit message)'),
-                        h('span', { className: HINT }, item.author || 'GitLab'),
+                        h('span', { className: HINT }, item.author || 'GitHub'),
                       )),
-                      coding.gitlab.commitList.length > 20 ? h('div', { className: HINT }, `${coding.gitlab.commitList.length - 20} more commit(s) in the MR`) : null,
+                      coding.gitlab.commitList.length > 20 ? h('div', { className: HINT }, `${coding.gitlab.commitList.length - 20} more commit(s) in the pull request`) : null,
                     )),
                   (coding.gitlab.missingCommits ?? []).length === 0 ? null : h('div', { className: HINT, 'data-warn': '1' },
-                    'These self-reported commits were not found in the MR: ' + coding.gitlab.missingCommits.map(sha => String(sha).slice(0, 8)).join(', ')),
+                    'These self-reported commits were not found in the pull request: ' + coding.gitlab.missingCommits.map(sha => String(sha).slice(0, 8)).join(', ')),
                 ),
               /* 提交明细默认折叠：有数据时能再叠 400px 上下，而「几次提交」在统计行里已经有了。 */
               (coding.commits ?? []).length === 0 ? null : h('details', { 'data-coding-commits': '' },
@@ -1741,9 +1814,9 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                     } }))
                   : null,
                 h(Button, { variant: 'ghost', size: 'sm', disabled: diffBusy, onClick: () => void loadDiff() }, 'Refresh'),
-                (task.gitlabMR?.url ?? '') === ''
+                (githubPr?.url ?? '') === ''
                   ? null
-                  : h('a', { className: LINK, href: String(task.gitlabMR.url).replace(/\/$/, '') + '/diffs', target: '_blank', rel: 'noreferrer' }, 'View diff in GitLab')),
+                  : h('a', { className: LINK, href: String(githubPr.url).replace(/\/$/, '') + '/files', target: '_blank', rel: 'noreferrer' }, 'View diff on GitHub')),
               h('div', { className: HINT }, `Repository: ${diffView.dir}`),
               uncommitted.total > 0
                 ? h('div', { className: 'text-caption-1-regular text-status-yellow-text', 'data-diff-dirty': uncommitted.total },
@@ -1807,12 +1880,50 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       )
   )
 
-  /* 执行记录页的六个区块：抽成具名函数后，顺序在调用处一眼可见（以前是 470 行内联 JSX）。 */
+  /* GitHub 变更请求（pull request）：task.githubPr 驱动。控制面从不合并 —— 这里只有「开草稿 PR / 对 GitHub 核对 / 发布合并门禁」，
+     合并到受保护分支与生产发布永远由人手动完成。 */
+  const CI_VARIANT = { green: 'lime', red: 'rose', pending: 'yellow' }
+  const CI_LABEL = { green: 'CI green', red: 'CI red', pending: 'CI pending' }
+  const prStateChip = pr => {
+    if (pr.merged === true) return h(ChipField, { variant: 'purple', 'data-pr-state': 'merged' }, 'Merged')
+    if (pr.state === 'closed') return h(ChipField, { variant: 'neutral', 'data-pr-state': 'closed' }, 'Closed')
+    if (pr.draft === true) return h(ChipField, { variant: 'neutral', 'data-pr-state': 'draft' }, 'Draft')
+    return h(ChipField, { variant: 'lime', 'data-pr-state': 'open' }, 'Open')
+  }
+  const ciChip = ci => (ci === null || ci === undefined || ci.state === undefined || ci.state === ''
+    ? h(ChipField, { variant: 'neutral', 'data-ci-state': 'none' }, 'CI: no result yet')
+    : (ci.url ?? '') !== ''
+      ? h('a', { href: ci.url, target: '_blank', rel: 'noreferrer', 'data-ci-state': ci.state, title: 'Open the CI run on GitHub' }, h(ChipField, { variant: CI_VARIANT[ci.state] ?? 'neutral' }, CI_LABEL[ci.state] ?? `CI ${ci.state}`))
+      : h(ChipField, { variant: CI_VARIANT[ci.state] ?? 'neutral', 'data-ci-state': ci.state }, CI_LABEL[ci.state] ?? `CI ${ci.state}`))
+  const shaCopy = sha => (String(sha ?? '') === ''
+    ? h('span', { className: HINT }, '—')
+    : h('button', { type: 'button', className: CODE_CHIP + ' cursor-pointer hover:underline', title: `${sha} (click to copy)`, 'data-copy-sha': String(sha), onClick: () => void copyPlain(sha, 'commit SHA') }, String(sha).slice(0, 8)))
   const renderMergeGateSection = () => (
-      h(Section, { pane: 'coding', current: pane, id: 'merge-gate' },
-        h(SectionHead, null, 'Merge gate',
-          h('span', { className: HINT }, 'Publishes "can this be merged" as the GitLab studio/merge-gate commit status; when the repo requires status checks it must pass before the merge button is enabled')),
+      h(Section, { pane: 'coding', current: pane, id: 'github-pr' },
+        h(SectionHead, null, 'GitHub pull request',
+          h('span', { className: HINT }, 'The control plane opens a draft PR and publishes the studio/merge-gate status; it never merges. Merging to the protected branch stays manual.')),
         h('div', { className: SECTION_BODY },
+          !hasPr
+            ? h('div', { className: HINT }, 'No pull request linked yet. "Open draft PR" creates one from this card\'s branch in the configured repository.')
+            : h('div', { className: PANEL, 'data-drawer-pr': '' },
+              h('div', { className: PANEL_HEAD },
+                prStateChip(githubPr),
+                h('div', { className: GROW },
+                  h('div', { className: PANEL_LINE }, `#${githubPr.number}${githubPr.title ? ` · ${githubPr.title}` : ''}`),
+                  (githubPr.url ?? '') === '' ? null : h('a', { className: LINK, href: githubPr.url, target: '_blank', rel: 'noreferrer' }, githubPr.url),
+                  (githubPr.head_ref ?? '') === '' ? null : h('div', { className: ART_REF }, `Branch ${githubPr.head_ref}${githubPr.repo ? ` · ${githubPr.repo}` : ''}`),
+                ),
+              ),
+              h('div', { className: C1, style: { marginTop: 8 } },
+                h('span', { className: HINT }, 'Head commit'),
+                shaCopy(githubPr.head_commit_sha),
+                ciChip(githubPr.ci),
+                githubPr.merged === true && (githubPr.merge_commit_sha ?? '') !== '' ? h('span', { className: HINT }, ['Merge commit ', shaCopy(githubPr.merge_commit_sha)]) : null,
+              ),
+            ),
+          (task.gitlabMR?.iid ?? 0) > 0 || (task.gitlabMR?.url ?? '') !== ''
+            ? h('div', { className: HINT, 'data-legacy-mr': '' }, `Legacy MR: !${task.gitlabMR.iid ?? '?'}${task.gitlabMR.state ? ` · ${task.gitlabMR.state}` : ''}${task.gitlabMR.url ? ` · ${task.gitlabMR.url}` : ''} (read-only, from before the GitHub move)`)
+            : null,
           mergeGate === null
             ? null
             : h('div', { className: PANEL },
@@ -1820,12 +1931,11 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                 h(ChipField, {
                   variant: 'gray',
                   'data-review': mergeGate.state === 'success' ? 'approved' : 'changes_requested',
-                }, mergeGate.state === 'success' ? 'Passed' : 'Failed'),
+                }, mergeGate.state === 'success' ? 'Gate passed' : 'Gate failed'),
                 h('div', { className: GROW },
                   h('div', { className: PANEL_LINE }, `${mergeGate.name} @ ${String(mergeGate.sha ?? '').slice(0, 8)}`),
-                  h('div', { className: HINT }, `${fmtTime(mergeGate.at)} · ${mergeGate.by || 'User'}${mergeGate.error === '' ? '' : ` · ${mergeGate.error}`}`),
+                  h('div', { className: HINT }, `${fmtTime(mergeGate.at)} · ${mergeGate.by || 'User'}${mergeGate.error === '' || mergeGate.error === undefined ? '' : ` · ${mergeGate.error}`}`),
                 ),
-                h('span', { className: HINT }, `MR !${mergeGate.iid}`),
               ),
               (mergeGate.blockers ?? []).length === 0
                 ? null
@@ -1834,19 +1944,26 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
             ),
           h('div', { className: ROW, style: { gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' } },
             h(Button, {
-              variant: 'ghost', size: 'sm',
-              disabled: busy || mergeRun.busy || !(Number(task.gitlabMR?.iid ?? 0) > 0),
-              title: Number(task.gitlabMR?.iid ?? 0) > 0 ? 'Evaluate "can this be merged" and publish it as a GitLab commit status' : 'This card is not linked to an MR yet; enter the MR number first',
-              onClick: () => void syncMergeGate(),
-            }, mergeRun.busy ? 'Publishing…' : 'Sync merge gate'),
-            h(Button, {
               variant: 'secondary', size: 'sm',
-              disabled: busy || mergeRun.busy || mergeGate === null || mergeGate.state !== 'success',
-              title: 'After the gate passes, the platform calls the GitLab merge API. GitLab CE cannot stop a manual merge (it has no external status checks), so merging through here is the governed path',
-              onClick: () => void mergeNow(),
-            }, 'Merge MR'),
-            h('span', { className: HINT }, 'Requires the card to be linked to an MR and a GitLab project to be configured.'),
+              disabled: busy || prRun.busy || hasPr,
+              title: hasPr ? 'This card already has a pull request' : 'Open a draft pull request for this card in the configured GitHub repository',
+              onClick: () => void openDraftPr(),
+            }, prRun.busy ? 'Opening…' : 'Open draft PR'),
+            h(Button, {
+              variant: 'ghost', size: 'sm',
+              disabled: busy || !hasPr,
+              title: hasPr ? 'Fetch the PR files, commits and CI from GitHub and compare them with what the card reports' : 'Open a pull request first',
+              onClick: () => void verifyGithub(),
+            }, 'Verify against GitHub'),
+            h(Button, {
+              variant: 'ghost', size: 'sm',
+              disabled: busy || mergeRun.busy || !hasPr,
+              title: hasPr ? 'Evaluate "can this be merged" and publish it as the studio/merge-gate commit status on the PR head commit' : 'Open a pull request first',
+              onClick: () => void syncMergeGate(),
+            }, mergeRun.busy ? 'Publishing…' : 'Publish merge gate'),
+            h('span', { className: HINT }, 'Requires a configured GitHub repository (Settings → Integrations → GitHub).'),
           ),
+          prRun.line === '' ? null : h('div', { className: HINT, style: { marginTop: 8 } }, prRun.line),
           mergeRun.line === '' ? null : h('div', { className: HINT, style: { marginTop: 8 } }, mergeRun.line),
         ),
       )
@@ -1944,6 +2061,184 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   )
 )
 
+  /* ───────── v8 Delivery tab + Human Gate ───────── */
+  const V8_WORK_TYPES = ['Feature', 'Requirement / Subtask', 'Bug', 'Task', 'Subtask', 'Research', 'Marketing']
+  const RESULT_VARIANT = { pass: 'lime', fail: 'rose', pending: 'yellow' }
+  const RESULT_LABEL = { pass: 'Pass', fail: 'Fail', pending: 'Pending' }
+  const STATUS_VARIANT = { Backlog: 'neutral', Ready: 'blue', 'In Progress': 'purple', Blocked: 'rose', 'Waiting for Human': 'yellow', Done: 'lime', Cancelled: 'neutral' }
+  const retryCount = Number(v8.retry_count) || 0
+  const budgetSpent = retryCount >= 3 || v8view.retry_budget_left === 0
+  const retryRed = retryCount >= 2 || budgetSpent
+  const jobId = String(v8view.current_job_id ?? v8.current_job_id ?? '')
+  const lane = String(v8view.execution_lane ?? v8.execution_lane ?? '')
+  const v8Jobs = Array.isArray(state.config?.v8?.jobs) ? state.config.v8.jobs : []
+  const parentCard = (v8.parent_card_id ?? '') === '' ? null : ((state.tasks ?? []).find(item => item.id === v8.parent_card_id || item.code === v8.parent_card_id) ?? null)
+  const linkLine = (url, label) => ((url ?? '') === '' ? h('span', { className: HINT }, '—') : h('a', { className: LINK, href: url, target: '_blank', rel: 'noreferrer' }, label ?? url))
+  const kv = (label, node, key) => h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2', key: key ?? label },
+    h('div', { className: LABEL, style: { minWidth: 140 } }, label), node)
+  const listLines = items => (items ?? []).length === 0
+    ? h('div', { className: HINT }, '—')
+    : h('ul', { className: 'm-0 flex min-w-0 list-disc flex-col gap-1 pl-5 text-body-2-regular text-text-primary' }, items.map((item, index) => h('li', { key: index, className: 'break-words' }, String(item))))
+  const ciInfo = v8.ci ?? null
+  const e2eState = ciInfo === null || ciInfo === undefined ? null : (ciInfo.e2e_passed === true ? 'pass' : (ciInfo.e2e_passed === false && ciInfo.e2e_report_uri ? 'fail' : 'pending'))
+  const testUrl = String(ciInfo?.test_deploy_url ?? v8.deploy?.url ?? '')
+  const gateSha = String(v8.head_commit_sha ?? githubPr?.head_commit_sha ?? '')
+
+  const renderHumanGate = () => (task.status !== 'accept' ? null : h('div', {
+    key: 'human-gate',
+    'data-human-gate': '',
+    style: pane === 'overview' || pane === 'delivery' ? undefined : { display: 'none' },
+    className: 'flex min-w-0 flex-col gap-3 rounded-xl border-2 border-status-yellow-text bg-status-yellow-background p-4',
+  },
+    h('div', { className: C1 },
+      h('div', { className: SECTION_TITLE }, 'Human Gate - verify on TEST'),
+      h(ChipField, { variant: 'yellow' }, 'Waiting for Human')),
+    h('div', { className: HINT }, 'Only a human can release this card. Check the TEST deployment, the pull request and the CI / E2E evidence below, then approve the release or reject it with feedback.'),
+    kv('TEST URL', linkLine(testUrl)),
+    kv('Pull request', hasPr ? linkLine(githubPr.url, `#${githubPr.number}${githubPr.title ? ` · ${githubPr.title}` : ''}`) : h('span', { className: HINT }, 'No pull request linked')),
+    kv('Commit', shaCopy(gateSha)),
+    kv('GitHub CI', ciChip(githubPr?.ci ?? (ciInfo === null ? null : { state: ciInfo.status === 'green' ? 'green' : ciInfo.status === 'red' ? 'red' : 'pending', url: ciInfo.url })), 'ci'),
+    kv('Test-Env E2E', h('div', { className: C1 },
+      h(ChipField, { variant: RESULT_VARIANT[e2eState] ?? 'neutral' }, e2eState === null ? 'No E2E result' : `E2E ${RESULT_LABEL[e2eState]}`),
+      (ciInfo?.e2e_report_uri ?? '') === '' ? null : linkLine(ciInfo.e2e_report_uri, 'E2E report')), 'e2e'),
+    h('div', { className: FIELD },
+      h('div', { className: LABEL }, 'Approval note (optional)'),
+      h(TextField, { value: gateForm.note, placeholder: 'e.g. Verified checkout flow on TEST', disabled: gateRun.busy, 'aria-label': 'Approval note', onChange: e => setGateForm({ ...gateForm, note: e.target.value }) })),
+    h('div', { className: FIELD },
+      h('div', { className: LABEL }, 'Merge commit SHA (optional)'),
+      h(TextField, { value: gateForm.sha, placeholder: 'Merge commit on the protected branch, once you have merged', disabled: gateRun.busy, 'aria-label': 'Merge commit SHA', onChange: e => setGateForm({ ...gateForm, sha: e.target.value }) })),
+    h('div', { className: ACTIONS },
+      h(Button, { variant: 'primary', size: 'sm', disabled: gateRun.busy || busy, 'data-human-approve': '', onClick: () => void approveRelease() }, gateRun.busy ? 'Sending…' : 'Approve release')),
+    h('div', { className: FIELD },
+      h('div', { className: LABEL }, 'Feedback (required to reject)'),
+      h(TextAreaField, { rows: 3, value: gateForm.feedback, placeholder: 'What is wrong on TEST / what has to change', disabled: gateRun.busy, 'aria-label': 'Rejection feedback', onChange: e => setGateForm({ ...gateForm, feedback: e.target.value }) })),
+    h('div', { className: ACTIONS },
+      h(Button, { variant: 'danger', size: 'sm', disabled: gateRun.busy || busy, 'data-danger': '1', 'data-human-reject': '', onClick: () => void rejectWithFeedback() }, 'Reject with feedback')),
+    gateRun.error === '' ? null : h('div', { className: ERR_TEXT, role: 'alert', 'data-human-gate-error': '' }, gateRun.error),
+    gateRun.line === '' ? null : h('div', { className: OK_TEXT }, gateRun.line),
+    h('div', { className: HINT }, 'Merging to the protected branch and production release stay manual.'),
+  ))
+
+  const renderDeliverySections = () => {
+    const criteria = Array.isArray(v8.acceptance_criteria) ? v8.acceptance_criteria : []
+    const boundaries = v8.boundaries ?? {}
+    const review = v8.review ?? null
+    const dod = v8.dod_gate ?? {}
+    const dodStatus = String(v8view.dod_status ?? dod.status ?? 'Not Checked')
+    const lockNote = h('div', { className: HINT, 'data-v8-locked': '' }, 'Locked by the SHA-256 card lock: the brief can only be edited while the card is in Pending Clarification or Pending Design.')
+    const lineField = (label, key, rows, placeholder) => h('div', { className: FIELD, key },
+      h('div', { className: LABEL }, label),
+      h(TextAreaField, { rows, value: v8Draft[key], placeholder, 'aria-label': label, onChange: e => editV8({ [key]: e.target.value }) }))
+    return [
+      h(Section, { key: 'dv-status', pane: 'delivery', current: pane, id: 'delivery-status' },
+        h(SectionHead, null, 'Delivery status', h('span', { className: HINT }, 'Where this card is in the v8 pipeline')),
+        h('div', { className: SECTION_BODY },
+          kv('Stage / Status', h('div', { className: C1 },
+            h(ChipField, { variant: 'blue', 'data-v8-stage': v8view.stage ?? '' }, v8view.stage || '—'),
+            h(ChipField, { variant: STATUS_VARIANT[v8view.v8_status] ?? 'neutral', 'data-v8-status': v8view.v8_status ?? '' }, v8view.v8_status || '—'))),
+          kv('Current job', jobId === '' ? h('span', { className: HINT }, '—') : h(ChipField, { variant: 'soft', 'data-v8-job': jobId }, jobId)),
+          kv('Execution lane', lane === '' ? h('span', { className: HINT }, '—') : h(ChipField, { variant: lane === 'Slow Lane' ? 'purple' : 'cyan' }, lane)),
+          kv('Run state', h(ChipField, { variant: v8.run_state === 'Failed' ? 'rose' : v8.run_state === 'Running' ? 'purple' : v8.run_state === 'Succeeded' ? 'lime' : 'neutral', 'data-v8-run': v8.run_state ?? 'Idle' }, v8.run_state || 'Idle')),
+          kv('Retry budget', h('div', { className: C1 },
+            h(ChipField, { variant: retryRed ? 'rose' : retryCount > 0 ? 'yellow' : 'neutral', 'data-v8-retry': retryCount },
+              budgetSpent ? 'Retry budget spent' : `attempt ${Math.min(retryCount, 2)} of 2`),
+            h('span', { className: retryRed ? ERR_TEXT : HINT }, '1st failure: fallback model + /revise; 2nd: Delivery Manager; then a human.'))),
+          kv('Parent card', parentCard !== null && typeof onOpenTask === 'function'
+            ? h('button', { type: 'button', className: LINK, onClick: () => onOpenTask(parentCard.id) }, `${parentCard.code || parentCard.id} · ${parentCard.title}`)
+            : h('span', { className: HINT }, (v8.parent_card_id ?? '') === '' ? '—' : String(v8.parent_card_id))),
+          kv('Head commit', shaCopy(v8.head_commit_sha)),
+          kv('Evidence ref', (v8.evidence_ref ?? '') === '' ? h('span', { className: HINT }, '—') : (/^https?:/.test(v8.evidence_ref) ? linkLine(v8.evidence_ref) : h('code', { className: CODE_CHIP }, String(v8.evidence_ref)))),
+          kv('Reviewed by', h('span', { className: 'text-body-2-regular text-text-primary' }, v8.reviewed_by || '—')),
+          kv('Revision count', h('span', { className: 'text-body-2-regular text-text-primary tabular-nums' }, String(Number(v8.revision_count) || 0))),
+          (v8.cancelled ?? null) === null ? null : kv('Cancelled', h('span', { className: ERR_TEXT }, `${v8.cancelled.by || 'someone'}: ${v8.cancelled.reason || 'no reason'} · ${fmtTime(v8.cancelled.at)}`)),
+        )),
+      h(Section, { key: 'dv-brief', pane: 'delivery', current: pane, id: 'delivery-brief' },
+        h(SectionHead, null, 'Card brief', h('span', { className: HINT }, v8Editable ? 'Editable until the card is locked' : 'Read-only')),
+        h('div', { className: SECTION_BODY },
+          v8Editable ? null : lockNote,
+          v8Editable
+            ? h('div', { className: C2 },
+              lineField('Card goal', 'card_goal', 3, 'One sentence: what this card delivers'),
+              lineField('Acceptance criteria (one per line)', 'acceptance', 5, 'Each line is one verifiable criterion'),
+              h('div', { className: HINT }, 'Saving rewrites the criteria; existing pass/fail marks are reset by the control plane when the text changes.'),
+              lineField('Always (one per line)', 'always', 3, 'Boundaries: always do'),
+              lineField('Ask first (one per line)', 'ask', 3, 'Boundaries: ask a human first'),
+              lineField('Never (one per line)', 'never', 3, 'Boundaries: never do'),
+              h('div', { className: ROW },
+                h('div', { className: FIELD, style: { flex: 1 } }, h('div', { className: LABEL }, 'Context index ref'),
+                  h(TextField, { value: v8Draft.context_index_ref, placeholder: 'file.md#§anchor', 'aria-label': 'Context index ref', onChange: e => editV8({ context_index_ref: e.target.value }) })),
+                h('div', { className: FIELD, style: { flex: 1 } }, h('div', { className: LABEL }, 'Context tags (comma separated)'),
+                  h(TextField, { value: v8Draft.context_tags, placeholder: 'safety, payments', 'aria-label': 'Context tags', onChange: e => editV8({ context_tags: e.target.value }) }))),
+              h('div', { className: ROW },
+                h('div', { className: FIELD, style: { flex: 1 } }, h('div', { className: LABEL }, 'Execution lane'),
+                  h(SelectField, { value: v8Draft.execution_lane, 'aria-label': 'Execution lane', onChange: e => editV8({ execution_lane: e.target.value }) },
+                    h('option', { value: '' }, 'Auto'), h('option', { value: 'Fast Lane' }, 'Fast Lane'), h('option', { value: 'Slow Lane' }, 'Slow Lane'))),
+                h('div', { className: FIELD, style: { flex: 1 } }, h('div', { className: LABEL }, 'Current job'),
+                  h(SelectField, { value: v8Draft.current_job_id, 'aria-label': 'Current job', onChange: e => editV8({ current_job_id: e.target.value }) },
+                    h('option', { value: '' }, 'Auto (by column)'),
+                    v8Jobs.map(job => h('option', { key: job.id, value: job.id }, `${job.id}${job.name ? ` · ${job.name}` : ''}`)),
+                    v8Draft.current_job_id !== '' && !v8Jobs.some(job => job.id === v8Draft.current_job_id) ? h('option', { value: v8Draft.current_job_id }, v8Draft.current_job_id) : null)),
+                h('div', { className: FIELD, style: { flex: 1 } }, h('div', { className: LABEL }, 'Work type'),
+                  h(SelectField, { value: v8Draft.work_type, 'aria-label': 'Work type', onChange: e => editV8({ work_type: e.target.value }) },
+                    h('option', { value: '' }, 'Not set'), V8_WORK_TYPES.map(type => h('option', { key: type, value: type }, type))))),
+              h('div', { className: ACTIONS },
+                h(Button, { variant: 'primary', size: 'sm', disabled: busy || !v8Dirty, onClick: () => void saveV8Brief() }, 'Save brief'),
+                v8Dirty ? h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => { setV8Draft(v8Source()); setV8Dirty(false) } }, 'Discard edits') : null))
+            : null,
+          h('div', { className: FIELD },
+            h('div', { className: LABEL }, 'Card goal'),
+            (v8.card_goal ?? '') === '' ? h('div', { className: HINT }, 'No goal written yet') : h('div', { className: 'whitespace-pre-wrap break-words text-body-2-regular text-text-primary' }, v8.card_goal)),
+          h('div', { className: FIELD, 'data-v8-acceptance': '' },
+            h('div', { className: LABEL }, 'Acceptance criteria'),
+            criteria.length === 0
+              ? h('div', { className: HINT }, 'No acceptance criteria yet')
+              : h('ol', { className: 'm-0 flex min-w-0 list-none flex-col p-0' }, criteria.map((item, index) => h('li', { key: item.id ?? index, className: LIST_LINE, 'data-ac-result': item.result ?? 'pending' },
+                h('span', { className: 'w-6 shrink-0 text-caption-1-medium text-text-secondary tabular-nums' }, `${index + 1}.`),
+                h('span', { className: GROW + ' break-words text-body-2-regular text-text-primary' }, item.text ?? String(item)),
+                h(ChipField, { variant: RESULT_VARIANT[item.result] ?? 'yellow' }, RESULT_LABEL[item.result] ?? 'Pending'))))),
+          h('div', { className: FIELD, 'data-v8-dod': '' },
+            h('div', { className: LABEL }, 'DoD gate (separate from the acceptance criteria)'),
+            h('div', { className: C1 },
+              h(ChipField, { variant: dodStatus === 'Passed' ? 'lime' : dodStatus === 'Failed' ? 'rose' : 'neutral' }, `DoD: ${dodStatus}`),
+              (dod.ref ?? '') === '' ? null : h('code', { className: CODE_CHIP }, String(dod.ref)))),
+          h('div', { className: FIELD },
+            h('div', { className: LABEL }, 'Boundaries'),
+            h('div', { className: C2 },
+              [['Always', boundaries.always], ['Ask first', boundaries.ask], ['Never', boundaries.never]].map(([label, items]) => h('div', { key: label, className: C4 },
+                h('div', { className: 'text-caption-1-semibold text-text-secondary' }, label), listLines(items))))),
+          h('div', { className: FIELD, 'data-v8-context': '' },
+            h('div', { className: LABEL }, 'Context index ref · Progressive disclosure slice'),
+            h('div', { className: C1 },
+              (v8.context_index_ref ?? '') === '' ? h('span', { className: HINT }, 'No context index ref') : h('code', { className: CODE_CHIP }, String(v8.context_index_ref)),
+              (v8.context_tags ?? []).map(tag => h(ChipField, { key: tag, variant: 'soft' }, tag))),
+            h('div', { className: HINT }, 'Agents load only this slice of the context index, not the whole knowledge base.')),
+        )),
+      h(Section, { key: 'dv-evidence', pane: 'delivery', current: pane, id: 'delivery-evidence' },
+        h(SectionHead, null, 'Review, CI and TEST', h('span', { className: HINT }, 'Evidence collected by the control plane')),
+        h('div', { className: SECTION_BODY },
+          review === null
+            ? kv('Last review verdict', h('span', { className: HINT }, 'No review yet'))
+            : h('div', { className: PANEL, 'data-v8-review': review.verdict },
+              h('div', { className: C1 },
+                h(ChipField, { variant: review.verdict === 'PASS' ? 'lime' : 'rose' }, review.verdict === 'PASS' ? 'PASS' : 'REVISE'),
+                review.voided === true ? h(ChipField, { variant: 'yellow', title: 'The head commit changed after this verdict: it no longer counts' }, 'Voided') : null,
+                h('span', { className: HINT }, `${review.reviewer_agent || 'reviewer not recorded'} · commit`), shaCopy(review.head_commit_sha)),
+              (review.fixes ?? []).length === 0 ? null : h('div', { className: C4, style: { marginTop: 8 } },
+                h('div', { className: 'text-caption-1-semibold text-text-secondary' }, 'Fixes requested'),
+                review.fixes.map((fix, index) => h('div', { key: index, className: HINT }, `· ${fix.loc ? fix.loc + ': ' : ''}${fix.msg ?? ''}`)))),
+          kv('GitHub CI', ciChip(githubPr?.ci ?? (ciInfo === null ? null : { state: ciInfo.status === 'green' ? 'green' : ciInfo.status === 'red' ? 'red' : 'pending', url: ciInfo.url })), 'ci'),
+          kv('Test-Env E2E', h('div', { className: C1 },
+            h(ChipField, { variant: RESULT_VARIANT[e2eState] ?? 'neutral' }, e2eState === null ? 'No E2E result' : `E2E ${RESULT_LABEL[e2eState]}`),
+            (ciInfo?.e2e_report_uri ?? '') === '' ? null : linkLine(ciInfo.e2e_report_uri, 'E2E report')), 'e2e'),
+          kv('TEST deploy', h('div', { className: C1 },
+            v8.deploy === null || v8.deploy === undefined ? h(ChipField, { variant: 'neutral' }, 'Not requested') : h(ChipField, { variant: v8.deploy.state === 'deployed' ? 'lime' : v8.deploy.state === 'failed' ? 'rose' : 'yellow', 'data-v8-deploy': v8.deploy.state }, `Deploy ${v8.deploy.state}`),
+            linkLine(testUrl),
+            v8.deploy?.error ? h('span', { className: ERR_TEXT }, String(v8.deploy.error)) : null)),
+          (v8.approval ?? null) === null ? null : kv('Approval', h('span', { className: HINT }, `${v8.approval.reviewed_by || 'human'}${v8.approval.note ? ` · ${v8.approval.note}` : ''}${v8.approval.merge_commit_sha ? ` · merge ${String(v8.approval.merge_commit_sha).slice(0, 8)}` : ''} · ${fmtTime(v8.approval.at)}`)),
+        )),
+    ]
+  }
+
   const columnLabel = (state.statuses.find(item => item.id === task.status) ?? {}).label ?? task.status
   const assignee = task.dispatch?.expert ? ownerLabel(state.config ?? {}, { kind: 'expert', id: task.dispatch.expert }) : ''
   return h('div', {
@@ -2034,6 +2329,8 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       ),
       h('div', { className: 'flex min-w-0 flex-col gap-4' },
         h('div', { className: 'flex min-w-0 flex-col gap-4' },
+      renderHumanGate(),
+      ...renderDeliverySections(),
       h(Section, { pane: 'overview', current: pane, id: 'advance' },
         h(SectionHead, null, 'Advance to', h('span', { className: HINT }, 'One click moves the card and triggers the AI of the target column')),
         h('div', { className: ACTIONS }, (() => {
@@ -2300,32 +2597,17 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
           )
         })(),
       ),
-      h('div', { className: ROW },
-        h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, 'GitLab Issue'),
-          h(TextField, { value: draft.gitlabIssue, onChange: e => setDraft({ ...draft, gitlabIssue: e.target.value }) }),
-        ),
-        h('div', { className: FIELD, style: { flex: 1 } },
-          h('div', { className: LABEL }, 'GitLab MR'),
-          (task.gitlabMR?.iid ?? 0) > 0
-            ? h('div', { className: 'flex min-w-0 items-center gap-2', 'data-drawer-mr': '' },
-                h(ChipField, { variant: 'gray', 'data-on': task.gitlabMR.state === 'opened' ? '1' : undefined }, `MR !${task.gitlabMR.iid} · ${task.gitlabMR.state}`),
-                h('div', { className: GROW },
-                  h('div', { className: ART_TITLE }, task.gitlabMR.title || `MR !${task.gitlabMR.iid}`),
-                  task.gitlabMR.url === '' ? null : h('div', { className: ART_REF }, task.gitlabMR.url),
-                  (task.gitlabMR.sourceBranch ?? '') === '' ? null : h('div', { className: ART_REF }, `Branch ${task.gitlabMR.sourceBranch} → ${task.gitlabMR.targetBranch || '—'}`),
-                  task.gitlabMR.pipeline === null || task.gitlabMR.pipeline === undefined ? null : h('div', { className: ART_REF },
-                    h(ChipField, { variant: 'gray', 'data-sla': task.gitlabMR.pipeline.status === 'failed' ? 'overdue' : undefined }, `Pipeline ${task.gitlabMR.pipeline.status}`),
-                    ' ',
-                    task.gitlabMR.pipeline.url === '' ? null : h('a', { className: LINK, href: task.gitlabMR.pipeline.url, target: '_blank', rel: 'noreferrer' }, `#${task.gitlabMR.pipeline.id}`),
-                  ),
-                ),
-              )
-            : h(TextField, { placeholder: 'No MR linked yet; it syncs automatically once an MR is opened', value: draft.gitlabMR, onChange: e => setDraft({ ...draft, gitlabMR: e.target.value }) }),
-        ),
+      h('div', { className: FIELD },
+        h('div', { className: LABEL }, 'GitHub issue'),
+        h(TextField, { placeholder: 'Issue URL or #number (label only)', value: draft.gitlabIssue, onChange: e => setDraft({ ...draft, gitlabIssue: e.target.value }) }),
       ),
+      (task.gitlabMR?.iid ?? 0) > 0 || (task.gitlabMR?.url ?? '') !== ''
+        ? h('div', { className: FIELD, 'data-drawer-mr': '' },
+          h('div', { className: LABEL }, 'Legacy MR'),
+          h('div', { className: HINT }, `!${task.gitlabMR.iid ?? '?'}${task.gitlabMR.state ? ` · ${task.gitlabMR.state}` : ''}${task.gitlabMR.title ? ` · ${task.gitlabMR.title}` : ''}${task.gitlabMR.url ? ` · ${task.gitlabMR.url}` : ''} (read-only; pull requests are now tracked under "GitHub pull request" on the Run records tab)`))
+        : null,
       h('div', { className: ROW },
-        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void push((task.gitlabMR?.iid ?? 0) > 0 ? { ...draft, gitlabMR: undefined } : draft) }, 'Save changes'),
+        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void push(draft) }, 'Save changes'),
         h(Button, { variant: 'danger', size: 'sm', disabled: busy, 'data-danger': '1', onClick: remove }, 'Delete card only'),
       ),
       ),
@@ -2814,8 +3096,8 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                     + (item.browser.expectSelector ? ` → exists ${item.browser.expectSelector}` : '')
                     + ((item.browser.steps ?? []).length > 0 ? ` · ${item.browser.steps.length} step(s)` : ''))
                 }
-                if (item.shell != null) return h('div', { className: ART_REF }, 'shell：' + item.shell.command)
-                if (item.db != null) return h('div', { className: ART_REF }, 'db：' + item.db.sql)
+                if (item.shell != null) return h('div', { className: ART_REF }, 'shell: ' + item.shell.command)
+                if (item.db != null) return h('div', { className: ART_REF }, 'db: ' + item.db.sql)
                 if (item.http != null) return h('div', { className: ART_REF }, `API: ${item.http.method} ${item.http.url} → expected ${item.http.expectStatus}${item.http.expectContains ? ` and contains «${item.http.expectContains}»` : ''}`)
                 return null
               })(),
@@ -2901,7 +3183,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
                 onChange: event => setNewCase({ ...newCase, pointId: event.target.value }),
               },
                 h('option', { value: '' }, 'Not tied to a feature point'),
-                points.map(point => h('option', { key: point.id, value: point.id }, point.id + '｜' + point.title)),
+                points.map(point => h('option', { key: point.id, value: point.id }, point.id + ' | ' + point.title)),
               ),
               h('span', { className: HINT }, 'Defaults to the card feature point; changing it here only affects the newly added one'),
             )
@@ -2958,7 +3240,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
         h('dt', {}, 'Requirement'), h('dd', {}, (() => {
           const req = (state.requirements ?? []).find(item => item.id === task.requirementId)
           if (req === undefined) return 'No requirement'
-          const label = `${req.code || req.id}｜${req.title}`
+          const label = `${req.code || req.id} | ${req.title}`
           /* 卡 → 需求以前没有入口（纯文本），这里点开需求详情。 */
           return typeof onOpenRequirement === 'function' ? h('button', { className: 'hover:underline', onClick: () => onOpenRequirement(req.id) }, label) : label
         })()),
@@ -2978,7 +3260,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
         h('dt', {}, 'Parent task'), h('dd', {}, (() => {
           if (task.parent === '' || task.parent === undefined) return 'None'
           const parent = (state.tasks ?? []).find(item => item.id === task.parent)
-          return parent === undefined ? task.parent : `${parent.code || parent.id}｜${parent.title}`
+          return parent === undefined ? task.parent : `${parent.code || parent.id} | ${parent.title}`
         })()),
         h('dt', {}, 'Source test case'), h('dd', {}, task.bugSource == null
           ? 'None (not a bug opened automatically from a test case)'
@@ -2987,7 +3269,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
           const bugs = (state.tasks ?? []).filter(item => item.bugSource != null && item.bugSource.taskId === task.id)
           return bugs.length === 0
             ? 'None'
-            : bugs.map(item => `${item.code || item.id}（${(state.statuses ?? []).find(entry => entry.id === item.status)?.label ?? item.status}）`).join('、')
+            : bugs.map(item => `${item.code || item.id} (${(state.statuses ?? []).find(entry => entry.id === item.status)?.label ?? item.status})`).join(', ')
         })()),
         h('dt', {}, 'Feishu thread'), h('dd', {}, task.feishuThread === '' || task.feishuThread === undefined ? 'Not linked' : task.feishuThread),
       ),

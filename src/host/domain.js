@@ -29,18 +29,23 @@ import { sanitizeWebhooks } from './webhooks.js'
 import { sanitizeCaseShell } from './shell-case.js'
 import { sanitizeCaseBrowser } from './browser-runner.js'
 import { LIMIT_DEFAULTS, sanitizeLimits } from './limits.js'
+import { sanitizeGithub, defaultGithubConfig } from './github.js'
+import { sanitizeAlerts, defaultAlertsConfig } from './alerts.js'
+import { sanitizeRegulated, sanitizeProjectRegulated } from './regulated.js'
+import { defaultV8Config, sanitizeV8Config } from './v8-contract.js'
+import { pickV8Fields, sanitizeV8Card } from './v8-card.js'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 /** Board columns, in render order. */
 export const STATUSES = [
-  { id: 'clarify', label: 'Clarify', role: 'product' },
-  { id: 'design', label: 'Design', role: 'architect' },
-  { id: 'dev_ready', label: 'Ready for Dev', role: 'dev' },
+  { id: 'clarify', label: 'Pending Clarification', role: 'product' },
+  { id: 'design', label: 'Pending Design', role: 'architect' },
+  { id: 'dev_ready', label: 'Pending Development', role: 'dev' },
   { id: 'dev', label: 'In Development', role: 'dev' },
-  { id: 'review', label: 'In Review', role: 'architect' },
-  { id: 'test', label: 'In Test', role: 'qa' },
-  { id: 'accept', label: 'Awaiting Acceptance', role: 'product' },
+  { id: 'review', label: 'Pending Review', role: 'architect' },
+  { id: 'test', label: 'Pending Testing', role: 'qa' },
+  { id: 'accept', label: 'Pending Acceptance', role: 'product' },
   { id: 'done', label: 'Done', role: 'product' },
 ]
 
@@ -93,8 +98,8 @@ export const ADMIN_ROUTES = new Set([
   '/seed/import',
   /* 凭证与可执行内容：普通成员改仓库地址（空 token 会沿用旧值）等于能把服务端令牌发到别的域名；
      技能正文会落盘并注入派单提示词；团记忆/共享套件是公共资产。 */
-  '/repos/save', '/bots/save', '/skills/save', '/skills/sync', '/team/memory/clear', '/suite/delete',
-  '/projects/delete', '/repos/delete', '/bots/delete', '/requirement/delete', '/projects/save',
+  '/github/save', '/github/repo/save', '/alerts/save', '/alerts/endpoint/save', '/regulated/save', '/v8/registry/save', '/skills/save', '/skills/sync', '/team/memory/clear', '/suite/delete',
+  '/projects/delete', '/github/repo/delete', '/alerts/endpoint/delete', '/requirement/delete', '/projects/save',
   '/release/delete', '/release/approve', '/release/publish', '/release/rollback', '/release/gray', '/workspace/delete', '/workspace/detach',
   '/market/install', '/market/uninstall', '/audit/clear', '/snapshot/restore', '/task/merge', '/reset',
 ])
@@ -104,10 +109,10 @@ export const ADMIN_ROUTES = new Set([
  * 需求一旦「active」，下游每小时都在拿它当唯一真相，所以它自己也要有状态机。
  */
 export const REQ_STATUSES = ['draft', 'review', 'active', 'delivered', 'closed']
-export const REQ_STATUS_LABEL = { draft: 'Draft', review: 'In Review', active: 'In Progress', delivered: 'Delivered', closed: 'Closed' }
+export const REQ_STATUS_LABEL = { draft: 'Draft', review: 'Pending Review', active: 'In Progress', delivered: 'Delivered', closed: 'Closed' }
 /** 需求评审结论：提交评审 → 通过 / 打回。 */
 export const REQ_REVIEW_STATUS = ['pending', 'approved', 'changes_requested']
-export const REQ_REVIEW_LABEL = { pending: 'In Review', approved: 'Approved', changes_requested: 'Changes requested' }
+export const REQ_REVIEW_LABEL = { pending: 'Pending Review', approved: 'Approved', changes_requested: 'Changes requested' }
 /** 卡片编号前缀：同一需求下 DEV-001、TEST-001、BUG-001 各自递增。
     需求卡（拆卡产物，type=requirement）不用这里的前缀，而是「需求编号-NN」（`REQ-2026-003-01`），
     见 nextRequirementTaskCode()：卡号自带需求归属，也不会和需求编号本身混成一个。 */
@@ -180,7 +185,7 @@ export function seedExperts() {
 /** Fresh default settings. */
 export function defaultConfig() {
   return {
-    schema: 9,
+    schema: 10,
     board: { title: 'Requirements & Delivery Workspace' },
     /** 角色位白名单：defaultColumns 之外的自定义岗位（运营 / 财务 / 支持…）在这里登记后，列负责人和专家都能选（issue #150）。 */
     roles: [...ROLE_IDS],
@@ -191,8 +196,15 @@ export function defaultConfig() {
     projects: [],
     /** 每种卡片的默认验收清单模板。 */
     templates: defaultTemplates(),
-    gitlab: { url: '', token: '', group: '', project: '', syncEnabled: false, syncLabel: '', lastSyncAt: 0, lastSyncError: '', projects: [] },
-    feishu: { appId: '', appSecret: '', chatId: '', baseToken: '', tableId: '', webhook: '', notifyOnChange: true, bots: [], driveFolder: 'IuJPfTCtWlDrzwdCFmLc71aynbg', autoSyncArtifacts: true,
+    /** GitHub (branches, draft/open PRs, Actions CI status, head_commit_sha). Never merges. */
+    github: defaultGithubConfig(),
+    /** Human alerts over generic / Slack-style webhooks (Waiting for Human, Blocked, circuit-breaker escalations). */
+    alerts: defaultAlertsConfig(),
+    /** PHI boundary screen settings; only used by projects flagged project_regulated (default false). */
+    regulated: sanitizeRegulated({}),
+    /** v8 control plane: Jobs, Agent/Model profiles, tool registry, memory and circuit-breaker settings. */
+    v8: defaultV8Config(),
+    feishu: { appId: '', appSecret: '', chatId: '', baseToken: '', tableId: '', webhook: '', notifyOnChange: true, bots: [], driveFolder: '', autoSyncArtifacts: true,
     /** 项目级云盘文件夹缓存：{ [项目 id 或 __unassigned__]: { token, url, name, at } }。 */
     projectFolders: {}, escalateWebhook: '', escalateAfter: 3 },
     /** 文档出口：artifact 永远是真源，飞书 / WeKnora 只是投影（判据全在 doc-sink.js）。 */
@@ -202,7 +214,7 @@ export function defaultConfig() {
     /** 数量上限：以前是硬编码在路由里的 60/60/40，超了静默丢。 */
     limits: { ...LIMIT_DEFAULTS },
     /** 设计评审闸门：打开后，卡进 columns 里的列之前设计必须 approved。**默认开**（显式 enabled:false 才关）。 */
-    design: { enabled: true, columns: ['dev'] },
+    design: { enabled: false, columns: ['dev'] },
     /** 代码评审闸门：进 columns（默认「待测试」）之前 coding.review 必须 approved。**默认开**。 */
     reviewGate: { enabled: true, columns: ['test'] },
     /**
@@ -384,24 +396,9 @@ export function mergeConfig(saved) {
   const experts = sanitizeExperts(saved.experts, roles)
   const roster = experts.length > 0 ? experts : base.experts
   const teams = sanitizeTeams(saved.teams, roster)
-  const gitlab = { ...mergeSection(base.gitlab, saved.gitlab), projects: sanitizeProjects(saved.gitlab?.projects) }
   const feishu = { ...mergeSection(base.feishu, saved.feishu), bots: sanitizeBots(saved.feishu?.bots), projectFolders: sanitizeProjectFolders(saved.feishu?.projectFolders) }
   // A settings file written before multi-project/multi-bot support carries the
   // single connection in the legacy fields; fold it into the new lists once.
-  if (gitlab.projects.length === 0 && gitlab.project.length > 0) {
-    gitlab.projects.push({
-      id: 'default',
-      name: gitlab.project.split('/').pop() ?? gitlab.project,
-      url: gitlab.url,
-      project: gitlab.project,
-      token: '',
-      group: gitlab.group,
-      syncEnabled: gitlab.syncEnabled,
-      syncLabel: gitlab.syncLabel,
-      lastSyncAt: gitlab.lastSyncAt,
-      lastSyncError: gitlab.lastSyncError,
-    })
-  }
   if (feishu.bots.length === 0 && feishu.webhook.length > 0) {
     feishu.bots.push({ id: 'default', name: 'Default group', webhook: feishu.webhook, chatId: feishu.chatId, notifyOnChange: feishu.notifyOnChange, enabled: true })
   }
@@ -414,7 +411,10 @@ export function mergeConfig(saved) {
     columns: sanitizeColumns(saved.columns, roster, teams, roles),
     projects: sanitizeWorkProjects(saved.projects),
     templates: sanitizeTemplates(saved.templates),
-    gitlab,
+    github: sanitizeGithub(saved.github),
+    alerts: sanitizeAlerts(saved.alerts),
+    regulated: sanitizeRegulated(saved.regulated),
+    v8: sanitizeV8Config(saved.v8),
     feishu,
     docs: sanitizeDocsConfig(saved.docs, base.docs),
     market: mergeSection(base.market, saved.market),
@@ -640,32 +640,6 @@ export function normalizeStrategy(value) {
   return COLUMN_STRATEGIES.includes(value) ? value : 'round_robin'
 }
 
-/** GitLab connections: one per repository the board watches. */
-export function sanitizeProjects(input) {
-  if (!Array.isArray(input)) return []
-  const seen = new Set()
-  const out = []
-  for (const raw of input.slice(0, 40)) {
-    if (raw === null || typeof raw !== 'object') continue
-    const id = cleanId(raw.id ?? raw.project ?? raw.name, 'repo')
-    if (seen.has(id)) continue
-    seen.add(id)
-    out.push({
-      id,
-      name: String(raw.name ?? raw.project ?? id).trim().slice(0, 80) || id,
-      url: String(raw.url ?? '').trim().slice(0, 500),
-      project: String(raw.project ?? '').trim().slice(0, 300),
-      group: String(raw.group ?? '').trim().slice(0, 300),
-      token: String(raw.token ?? '').trim().slice(0, 400),
-      syncEnabled: raw.syncEnabled === true,
-      syncLabel: String(raw.syncLabel ?? '').trim().slice(0, 100),
-      lastSyncAt: Number(raw.lastSyncAt) || 0,
-      lastSyncError: String(raw.lastSyncError ?? '').slice(0, 300),
-    })
-  }
-  return out
-}
-
 /** Feishu custom-bot webhooks: one card change can notify several groups. */
 export function sanitizeBots(input) {
   if (!Array.isArray(input)) return []
@@ -799,6 +773,8 @@ export function sanitizeWorkProjects(input) {
       /** 这个项目的代码在本机哪个目录（worktree 隔离从这里切分支）。 */
       repoPath: String(raw.repoPath ?? '').trim().slice(0, 400),
       baseBranch: String(raw.baseBranch ?? '').trim().slice(0, 120) || 'main',
+      /** PHI boundary screening (one screen at intake). Default false: clean software / marketing work is never screened. */
+      project_regulated: sanitizeProjectRegulated(raw.project_regulated ?? raw.projectRegulated),
       // 项目级兜底：服务没配时用这条（单仓库项目一般只配这一个）。
       ...qualityFields(raw),
     })
@@ -1727,6 +1703,7 @@ export function worktreeRoot(config) {
   return join(dirname(workspace), 'dsh-worktrees')
 }
 
+export { sanitizeV8Card }
 export function text(value, max = 2000) {
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()
@@ -1799,6 +1776,19 @@ export function normalizePatch(input, roles = ROLE_IDS) {
   }
   if (input.expert !== undefined) patch.expert = text(input.expert, 40) ?? ''
   if (input.domain !== undefined) patch.domain = text(input.domain, 40) ?? ''
+  /* GitHub links. The issue link reuses the card's generic issue field; the pull request is stored as task.githubPr
+     (number + url only: the head commit and CI state are written by the control plane, never by the caller). */
+  if (input.githubIssue !== undefined) patch.gitlabIssue = text(input.githubIssue, 500) ?? ''
+  if (input.githubPr !== undefined) {
+    const raw = input.githubPr
+    if (raw === null || raw === '') patch.githubPr = null
+    else {
+      const value = typeof raw === 'object' ? String(raw.url ?? raw.number ?? '') : String(raw)
+      const match = /(?:pull\/|#|^)(\d+)\s*$/.exec(value.trim())
+      patch.githubPr = { number: match === null ? 0 : Number(match[1]), url: /^https?:\/\//i.test(value.trim()) ? value.trim().slice(0, 500) : '', title: '', state: '', draft: false, head_ref: '', head_commit_sha: '', merged: false, merge_commit_sha: '', repo: '', ci: null, at: Date.now() }
+    }
+  }
+  if (input.githubProject !== undefined) patch.githubProject = text(input.githubProject, 60) ?? ''
   if (input.gitlabProject !== undefined) patch.gitlabProject = text(input.gitlabProject, 60) ?? ''
   for (const key of ['project', 'iteration', 'parent', 'service']) {
     if (input[key] !== undefined) patch[key] = text(input[key], 60) ?? ''
@@ -1832,6 +1822,13 @@ export function normalizePatch(input, roles = ROLE_IDS) {
     patch.tags = Array.isArray(input.tags) ? input.tags.map(t => String(t).slice(0, 40)).slice(0, 20) : []
   }
   if (input.bugSource !== undefined) patch.bugSource = sanitizeBugSource(input.bugSource)
+  /* v8 brief fields (parent_card_id, card_goal, acceptance_criteria, context_index_ref, ...): only these are patchable.
+     Control-plane state (retry_count, run_state, head_commit_sha, review, ci, ...) changes only through gateway events. */
+  const v8Fields = pickV8Fields(input)
+  if (v8Fields !== null) {
+    patch.v8Fields = v8Fields
+    if (v8Fields.parent_card_id !== undefined) patch.parent = v8Fields.parent_card_id
+  }
   return patch
 }
 

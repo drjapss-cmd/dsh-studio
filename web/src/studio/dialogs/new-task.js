@@ -141,7 +141,7 @@ export function NewTaskDialog({ state, onClose, onCreated }) {
         fieldOf('Target date (optional)', h(DateField, { 'aria-label': 'Target date', value: due, onChange: e => setDue(e.target.value) })),
       ),
       isBug
-        ? h('div', { className: HINT }, 'Bug cards go straight to "Ready for Dev": the developer reproduces the bug and finds the root cause before fixing it, then hands it to QA for verification automatically.')
+        ? h('div', { className: HINT }, 'Bug cards go straight to "Pending Development": the developer reproduces the bug and finds the root cause before fixing it, then hands it to QA for verification automatically.')
         : null,
       h('div', { className: FOOT },
         error !== null ? h('span', { className: 'text-caption-1-regular text-text-error-primary' }, error) : null,

@@ -1,4 +1,4 @@
-// Auto-acceptance: when all exit gates on an Awaiting Acceptance card are green, it moves to Done automatically (user decision 2026-12-02).
+// Auto-acceptance: when all exit gates on an Pending Acceptance card are green, it moves to Done automatically (user decision 2026-12-02).
 //
 // Why this was opened up: every item on a card has a verifiable standard (checklist / test cases / deliverables / project checks / review / child cards),
 // and making a human write one more conclusion turns signing into a formality - on a real machine, 4 of 5 human sign-offs just said "confirmed / OK".
@@ -34,7 +34,7 @@ export function autoAcceptNote(task) {
 /**
  * Whether this card should now be closed out automatically.
  *
- * Only the "Awaiting Acceptance" column counts: earlier columns have not reached acceptance even if the gates are all green; Done cards are not processed again.
+ * Only the "Pending Acceptance" column counts: earlier columns have not reached acceptance even if the gates are all green; Done cards are not processed again.
  * If a dispatch session is still running (`live`) or holding a concurrency slot (`busy`), do not touch it yet - it may be adding evidence.
  */
 export function shouldAutoComplete(task, gate, options = {}) {
@@ -47,7 +47,7 @@ export function shouldAutoComplete(task, gate, options = {}) {
 }
 
 /**
- * Scan Awaiting Acceptance cards and close out those whose exit gates are all green; returns how many were closed this time.
+ * Scan Pending Acceptance cards and close out those whose exit gates are all green; returns how many were closed this time.
  *
  * engine is passed in by the dispatcher (store / busy / hasLiveSession / note / exitGate),
  * so auto-acceptance does not have to live in dispatcher.js (which is at the 2000-line gate).

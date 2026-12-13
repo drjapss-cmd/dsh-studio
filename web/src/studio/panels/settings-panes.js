@@ -99,7 +99,7 @@ export function AutoDispatchPane({ form, setForm, saveBar }) {
       h('div', { className: FIELD },
         h('div', { className: LABEL }, 'Columns that auto-dispatch'),
         h('div', { className: CHECK_GROUP },
-          [['clarify', 'Clarify'], ['design', 'Design'], ['dev_ready', 'Ready for Dev'], ['dev', 'In Development'], ['review', 'In Review'], ['test', 'In Test'], ['accept', 'Awaiting Acceptance']].map(([id, label]) =>
+          [['clarify', 'Pending Clarification'], ['design', 'Pending Design'], ['dev_ready', 'Pending Development'], ['dev', 'In Development'], ['review', 'Pending Review'], ['test', 'Pending Testing'], ['accept', 'Pending Acceptance']].map(([id, label]) =>
             h('label', { className: CHECK_ROW, key: id },
               h(CheckField, { checked: form.agentsAuto.includes(id),
                 onChange: e => setForm({

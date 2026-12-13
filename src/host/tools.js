@@ -23,8 +23,10 @@ import { reviewRequirementAndSplit, splitRequirement } from './split.js'
 import { appendPointAcceptance } from './acceptance.js'
 import { skillUsage, skillUsageLine } from './skill-usage.js'
 import { mergeGateFor, mergeGateLine } from './merge-gate.js'
+import { agentToolDenial } from './v8-guard.js'
+import { registerV8Tools } from './tools-v8.js'
 import { REQUIRED_TIERS, TIER_LABEL, applyTierDeclarations, gapMessage, planLine, sanitizeTier, testPlanSummary, tierOf } from './test-plan.js'
-const INJECTED = ["activeDispatcher","activeSkills","addAssertedCases","addDraftCases","applyConfig","auditSummary","buildAnalytics","buildMetrics","burndownReport","checkToolAccess","createTask","getDefaultModel","getLlm","markDuplicate","mergeMergeRequest","publicConfig","publishMergeGate","recordAudit","releaseGate","releaseNotes","skillsRoot","taskLine","toolLevel","toolOperator","upsertById","workloadReport"]
+const INJECTED = ["activeDispatcher","activeSkills","addAssertedCases","addDraftCases","applyConfig","auditSummary","buildAnalytics","buildMetrics","burndownReport","checkToolAccess","createTask","getDefaultModel","getLlm","markDuplicate","mergePullRequest","publicConfig","publishMergeGate","recordAudit","releaseGate","releaseNotes","skillsRoot","taskLine","toolLevel","toolOperator","upsertById","workloadReport","submitEvent","openCardPullRequest"]
 let host = {
   activeDispatcher: () => {},
   activeSkills: () => {},
@@ -41,8 +43,10 @@ let host = {
   markDuplicate: async () => {},
   /** 配置的对外形状（密钥换成 presence 标记）。**必须注入**：定义在 index.js，裸调用会 ReferenceError。 */
   publicConfig: () => ({}),
-  /** 把合并门禁发成 GitLab 提交状态：定义在 integrations.js（要发请求），注入。 */
-  mergeMergeRequest: async () => ({}),
+  /** 把合并门禁发成 GitHub 提交状态：定义在 integrations.js（要发请求），注入。 */
+  mergePullRequest: async () => ({}),
+  submitEvent: async () => ({}),
+  openCardPullRequest: async () => ({}),
   publishMergeGate: async () => ({}),
   recordAudit: () => {},
   releaseGate: () => {},
@@ -132,6 +136,13 @@ export function registerTools(ctx, store) {
           if (unknown.length > 0) {
             throw new Error(`Unknown field "${unknown.join(', ')}": ${tool.name} accepts only ${accepted.length === 0 ? '(no parameters)' : accepted.join(' / ')}. Extra fields used to be silently ignored, so they are rejected here -- either use an accepted field name, or file an issue to add the parameter`)
           }
+          /* v8: dispatched agent sessions never write the board directly and only use their Job's mounted tools. */
+          if (operator !== null) {
+            const live = host.getActiveDispatcher?.()
+            const run = live?.running instanceof Map ? ([...live.running.values()].find(entry => entry.sessionId === operator.sessionId) ?? null) : null
+            const v8denial = agentToolDenial(config, tool.name, args, run)
+            if (v8denial !== '') throw new Error(v8denial)
+          }
           const value = await body(args, exec)
           // 只给写操作留痕，读太多会把审计刷成流水账。
           if (operator !== null && level !== 'read') {
@@ -160,7 +171,7 @@ export function registerTools(ctx, store) {
 
   register(defineStudioTool({
     name: 'studio_config_get',
-    description: 'Read the Studio settings (GitLab / Feishu endpoints, gates and the expert roster). Secrets are returned as presence flags, never values.',
+    description: 'Read the Studio settings (GitHub / alert endpoints, gates, v8 registry and the expert roster). Secrets are returned as presence flags, never values.',
     parameters: {},
     async execute() {
       await store.ready
@@ -218,27 +229,21 @@ export function registerTools(ctx, store) {
 
   register(defineStudioTool({
     name: 'studio_config_set',
-    description: 'Update Studio settings. Only the fields you pass change; an empty token/secret leaves the stored secret untouched. Use clearToken / clearAppSecret to erase one.',
+    description: 'Update Studio settings. Only the fields you pass change; an empty token/secret leaves the stored secret untouched. Use clearToken to erase the GitHub token.',
     parameters: {
-      gitlabUrl: { type: 'string', description: 'GitLab base URL, e.g. https://gitlab.example.com' },
-      gitlabToken: { type: 'string', description: 'GitLab personal/project access token (written once, never returned).' },
-      gitlabGroup: { type: 'string', description: 'Default GitLab group or namespace.' },
-      gitlabProject: { type: 'string', description: 'Default GitLab project path (group/name).' },
-      feishuAppId: { type: 'string', description: 'Feishu self-built app App ID.' },
-      feishuAppSecret: { type: 'string', description: 'Feishu app secret (written once, never returned).' },
-      feishuChatId: { type: 'string', description: 'Default Feishu chat id for notifications.' },
+      githubApiUrl: { type: 'string', description: 'GitHub API base URL (default https://api.github.com; set it for GitHub Enterprise).' },
+      githubToken: { type: 'string', description: 'GitHub fine-grained token with NO merge/admin scope (written once, never returned).' },
+      alertsEnabled: { type: 'boolean', description: 'Turn human alerts (Waiting for Human, Blocked, circuit-breaker escalations) on or off.' },
+      alertsBaseUrl: { type: 'string', description: 'Public base URL of this board; used to put a card link in alerts.' },
       /** 角色位白名单（issue #150）：数组整体替换，默认 product / architect / dev / qa / ops。 */
       roles: { type: 'array', items: { type: 'string' }, description: 'Role slot whitelist (replaced as a whole): default product / architect / dev / qa / ops; custom positions such as finance / support can be added. Removing a role that is still in use is rejected' },
     },
     async execute(args) {
-      const patch = { gitlab: {}, feishu: {} }
-      if (args.gitlabUrl !== undefined) patch.gitlab.url = args.gitlabUrl
-      if (args.gitlabToken !== undefined) patch.gitlab.token = args.gitlabToken
-      if (args.gitlabGroup !== undefined) patch.gitlab.group = args.gitlabGroup
-      if (args.gitlabProject !== undefined) patch.gitlab.project = args.gitlabProject
-      if (args.feishuAppId !== undefined) patch.feishu.appId = args.feishuAppId
-      if (args.feishuAppSecret !== undefined) patch.feishu.appSecret = args.feishuAppSecret
-      if (args.feishuChatId !== undefined) patch.feishu.chatId = args.feishuChatId
+      const patch = { github: {}, alerts: {} }
+      if (args.githubApiUrl !== undefined) patch.github.apiUrl = args.githubApiUrl
+      if (args.githubToken !== undefined) patch.github.token = args.githubToken
+      if (args.alertsEnabled !== undefined) patch.alerts.enabled = args.alertsEnabled
+      if (args.alertsBaseUrl !== undefined) patch.alerts.baseUrl = args.alertsBaseUrl
       // 角色位白名单：整体替换（validate 在 applyConfig 里，删还在用的角色会抛错）
       if (args.roles !== undefined) patch.roles = Array.isArray(args.roles) ? args.roles : []
       await host.applyConfig(store, patch)
@@ -660,7 +665,7 @@ export function registerTools(ctx, store) {
 
   register(defineStudioTool({
     name: 'studio_task_get',
-    description: 'Read one work-board task in full: requirement, artifacts, GitLab links, comments and status history.',
+    description: 'Read one work-board task in full: requirement, v8 brief (goal, acceptance criteria, job, lane, retry count), artifacts, GitHub links, comments and status history.',
     parameters: { id: { type: 'string', required: true, description: 'Task id, e.g. t-1a2b3c4d' } },
     async execute(args) {
       await store.ready
@@ -676,12 +681,12 @@ export function registerTools(ctx, store) {
     parameters: {
       title: { type: 'string', required: true, description: 'Short imperative title.' },
       requirement: { type: 'string', description: 'What the task involves: background, acceptance criteria, links.' },
-      type: { type: 'string', description: `requirement | bug | design | dev | test | ops (default requirement). Use bug for a defect: it starts in Ready for Dev and the owning agent is told to reproduce, find the root cause and fix it.` },
+      type: { type: 'string', description: `requirement | bug | design | dev | test | ops (default requirement). Use bug for a defect: it starts in Pending Development and the owning agent is told to reproduce, find the root cause and fix it.` },
       severity: { type: 'string', description: 'For bug tasks: p0 | p1 | p2 | p3 (default p2, p0 auto-sets urgency to urgent).' },
       role: { type: 'string', description: 'Owning role id (default product / architect / dev / qa / ops; add custom positions to config.roles first)' },
       status: { type: 'string', description: `Initial status (default clarify): ${STATUS_IDS.join(' / ')}` },
       priority: { type: 'string', description: 'urgent | normal | relaxed (default normal)' },
-      gitlabIssue: { type: 'string', description: 'Related GitLab issue URL or iid.' },
+      githubIssue: { type: 'string', description: 'Related GitHub issue URL or number.' },
       domain: { type: 'string', description: 'Business domain (e.g. payments / risk control / membership), used to route the card to experts of the same domain.' },
       owner: { type: 'string', description: 'Human or agent accountable for the next step.' },
       project: { type: 'string', description: 'Project id (look it up with studio_project_list). With several projects in parallel, every card must be attached to a project.' },
@@ -707,7 +712,7 @@ export function registerTools(ctx, store) {
 
   register(defineStudioTool({
     name: 'studio_task_update',
-    description: 'Move a task forward: change status, owning role, priority, artifacts or GitLab links, write the handoff contract, or flag it as blocked. A blocked card stays in its column and waits for a human; every change is recorded in the task history.',
+    description: 'Move a task forward: change status, owning role, priority, artifacts or GitHub links, or write the handoff contract. Agents CANNOT change status or the blocked flag with this tool (use studio_emit_event); humans move cards in the panel. Every change is recorded in the task history.',
     parameters: {
       id: { type: 'string', required: true, description: 'Task id.' },
       status: { type: 'string', description: `New column: ${STATUS_IDS.join(' / ')}` },
@@ -716,8 +721,8 @@ export function registerTools(ctx, store) {
       dependsOn: { type: 'array', items: { type: 'string' }, description: 'List of prerequisite card ids (issue #225): this card is dispatched only after all of them are done; this is not a block.' },
       blocked: { type: 'boolean', description: 'true = cannot continue, mark the card Blocked (it stays in its column, waiting for a person); false = unblock.' },
       blockedReason: { type: 'string', description: 'Why the work cannot continue (used together with blocked=true).' },
-      gitlabIssue: { type: 'string', description: 'GitLab issue URL or iid.' },
-      gitlabMR: { type: 'string', description: 'GitLab merge-request URL or iid.' },
+      githubIssue: { type: 'string', description: 'GitHub issue URL or number.' },
+      githubPr: { type: 'string', description: 'GitHub pull request URL or number (the head commit is tracked by the control plane, not by you).' },
       artifacts: { type: 'array', items: { type: 'string' }, description: 'Deliverables: paths, documents or links (can also be registered separately with studio_task_artifact).' },
       project: { type: 'string', description: 'Project id.' },
       iteration: { type: 'string', description: 'Iteration id.' },
@@ -783,7 +788,7 @@ export function registerTools(ctx, store) {
 
   register(defineStudioTool({
     name: 'studio_task_signoff',
-    description: 'Optional: record an acceptance note on a card (or clear one). Cards no longer require a human sign-off: a card in Awaiting Acceptance with a clean exit gate is completed automatically by the dispatcher tick (src/host/auto-accept.js), and that record says "auto-acceptance". Requirement delivery still needs a human sign-off.',
+    description: 'Optional: record an acceptance note on a card (or clear one). Cards no longer require a human sign-off: a card in Pending Acceptance with a clean exit gate is completed automatically by the dispatcher tick (src/host/auto-accept.js), and that record says "auto-acceptance". Requirement delivery still needs a human sign-off.',
     parameters: {
       id: { type: 'string', required: true, description: 'Task id.' },
       note: { type: 'string', description: 'Acceptance conclusion: what was verified, the result, what is left over (required when signing).' },
@@ -954,7 +959,7 @@ export function registerTools(ctx, store) {
       const board = buildDashboard(store.snapshot())
       const risks = board.risks
       const lines = [
-        `${board.scope.open} open / ${board.scope.tasks} total; In Review ${board.flow.review}, In Test ${board.flow.test}, Awaiting Acceptance ${board.flow.accept}; done today ${board.flow.doneToday}, last 7 days ${board.flow.doneWeek}.`,
+        `${board.scope.open} open / ${board.scope.tasks} total; Pending Review ${board.flow.review}, Pending Testing ${board.flow.test}, Pending Acceptance ${board.flow.accept}; done today ${board.flow.doneToday}, last 7 days ${board.flow.doneWeek}.`,
         `Risks: overdue ${risks.overdue} · blocked ${risks.blocked} · bug SLA exceeded ${risks.slaOverdue} · exit gate blocked ${risks.gateFailed} · pipeline failed ${risks.pipelineFailed} · requirement stuck ${risks.requirementBlocked} · release stuck ${risks.releaseBlocked} · integration errors ${risks.integrationsBroken}`,
         `AI is running ${board.ai.running} sessions, ${board.ai.todayRuns} dispatches today.`,
       ]
@@ -1307,7 +1312,7 @@ export function registerTools(ctx, store) {
             name: { type: 'string', description: 'Service name, e.g. order-service.' },
             repoPath: { type: 'string', description: 'Local git checkout for this service (worktree base).' },
             baseBranch: { type: 'string', description: 'Base branch, default main.' },
-            repoId: { type: 'string', description: 'Optional GitLab project id from the code-repo settings.' },
+            repoId: { type: 'string', description: 'Optional GitHub repository id from the repository settings.' },
             dependsOn: {
               type: 'array',
               description: 'Service ids in this project that must be finished first, e.g. ["order-service"]. Cards on this service cannot pass the exit gate while those services still have open cards.',
@@ -1347,7 +1352,7 @@ export function registerTools(ctx, store) {
       else {
         lines.push(`Services (${services.length}):`)
         for (const service of services) {
-          lines.push(`- ${service.id} ${service.name}: ${service.repoPath || 'no path configured'} · baseline ${service.baseBranch}${service.repoId ? ` · GitLab ${service.repoId}` : ''}${(service.dependsOn ?? []).length > 0 ? ` · depends on ${(service.dependsOn ?? []).join(', ')}` : ''}`)
+          lines.push(`- ${service.id} ${service.name}: ${service.repoPath || 'no path configured'} · baseline ${service.baseBranch}${service.repoId ? ` · GitHub ${service.repoId}` : ''}${(service.dependsOn ?? []).length > 0 ? ` · depends on ${(service.dependsOn ?? []).join(', ')}` : ''}`)
         }
       }
       return lines.join('\n')
@@ -1367,7 +1372,7 @@ export function registerTools(ctx, store) {
         const m = item.metrics
         const iters = (item.iterations ?? []).map(iter => `${iter.name}${iter.status === 'active' ? '(active)' : ''}`).join(', ') || 'none'
         const svcs = (item.services ?? []).map(svc => `${svc.name}${svc.repoPath ? `→${svc.repoPath}` : '(no path configured)'}`).join(', ') || (item.repoPath ? `default directory ${item.repoPath}` : 'none')
-        lines.push(`- ${item.id} ${item.name}${item.key ? ` [${item.key}]` : ''}: ${m.total} cards (Clarify ${m.byStatus.clarify}/Design ${m.byStatus.design}/Ready for Dev ${m.byStatus.dev_ready}/In Development ${m.byStatus.dev}/In Test ${m.byStatus.test}/Awaiting Acceptance ${m.byStatus.accept}/Done ${m.byStatus.done}) · blocked ${m.blocked} · overdue ${m.overdue} · open bugs ${m.bugs} · checklist ${m.checklist.done}/${m.checklist.total} · average cycle ${m.avgCycleMs > 0 ? `${Math.round(m.avgCycleMs / 3600000)} h` : '—'} · iterations: ${iters} · services: ${svcs}`)
+        lines.push(`- ${item.id} ${item.name}${item.key ? ` [${item.key}]` : ''}: ${m.total} cards (Clarify ${m.byStatus.clarify}/Design ${m.byStatus.design}/Pending Development ${m.byStatus.dev_ready}/In Development ${m.byStatus.dev}/Pending Testing ${m.byStatus.test}/Pending Acceptance ${m.byStatus.accept}/Done ${m.byStatus.done}) · blocked ${m.blocked} · overdue ${m.overdue} · open bugs ${m.bugs} · checklist ${m.checklist.done}/${m.checklist.total} · average cycle ${m.avgCycleMs > 0 ? `${Math.round(m.avgCycleMs / 3600000)} h` : '—'} · iterations: ${iters} · services: ${svcs}`)
       }
       if (metrics.projects.length === 0) lines.push('(No projects configured yet; all cards are under "Unassigned project")')
       lines.push(`Unassigned project: ${metrics.unassigned.total} cards`)
@@ -1666,40 +1671,6 @@ export function registerTools(ctx, store) {
   }))
 
   register(defineStudioTool({
-    name: 'studio_merge_gate',
-    description: 'Check whether this card may be merged, and publish the verdict as a GitLab commit status (studio/merge-gate). success only when the code review is approved, the runnable cases pass, the project check passed and the recorded commits match the branch. Where the project requires status checks, a failed status blocks the merge button — this is the only gate that reaches GitLab itself.',
-    parameters: {
-      id: { type: 'string', required: true, description: 'Task id.' },
-      by: { type: 'string', description: 'Who triggered it (your expert name).' },
-      publish: { type: 'boolean', description: 'Default true: also post the commit status to GitLab. false = only compute the verdict (works without GitLab configured).' },
-      action: { type: 'string', description: "publish (default) | merge: when the gate passes, **really** call GitLab's merge API to merge this MR (GitLab CE cannot use statuses to block manual merges, so the merge is performed by the platform)" },
-    },
-    async execute(args) {
-      const state = store.snapshot()
-      const task = state.tasks.find(entry => entry.id === String(args.id ?? ''))
-      if (task === undefined) throw new Error(`no task ${args.id}`)
-      if (args.publish === false) {
-        const gate = mergeGateFor(state, task)
-        return [mergeGateLine(gate), ...gate.blockers.map(item => `- ${item}`)].join('\n')
-      }
-      if (String(args.action ?? '') === 'merge') {
-        const merged = await host.mergeMergeRequest(store, String(args.id ?? ''), { by: String(args.by ?? 'agent').slice(0, 40) })
-        return [
-          `Merged MR !${merged.iid} (GitLab state ${merged.state}${merged.sha === '' ? '' : `, merge commit ${merged.sha.slice(0, 8)}`})`,
-          'mergedBy / mergedAt are recorded on the card, and the history has a line "Merged on GitLab".',
-        ].join('\n')
-      }
-      const { gate, status } = await host.publishMergeGate(store, String(args.id ?? ''), { by: String(args.by ?? 'agent').slice(0, 40) })
-      return [
-        mergeGateLine(gate),
-        ...gate.blockers.map(item => `- ${item}`),
-        `Published ${status.name} = ${status.state} (sha ${status.sha.slice(0, 12)}, MR !${status.iid})`,
-        gate.ready === true ? 'It can be merged now; once merged, remember to record it with studio_task_coding action=merge.' : 'Fix it and run again; the status on GitLab will follow.',
-      ].join('\n')
-    },
-  }))
-
-  register(defineStudioTool({
     name: 'studio_task_case',
     description: 'Record test cases on a task and their execution results. Test engineers write cases here before running them, then set each result to pass/fail/skip with evidence — this is the test deliverable the board shows.\n'
       + 'Each case may carry pointId (which requirement feature point it belongs to; if omitted, the card\'s is used) and acceptanceId (which acceptance criterion it verifies), as well as tier=unit|integration|e2e|other (test tier; if omitted it is inferred from the assertion); for **executable** cases (method+path+expectStatus / command / browser / db) use studio_task_add_cases, which trial-runs them on the spot.',
@@ -1941,11 +1912,11 @@ export function registerTools(ctx, store) {
     name: 'studio_skill_save',
     description: 'Create or update a skill in the company library. Saving writes ~/.dsh/skills/<name>/SKILL.md, so every agent can load it with the skill tool from the next session on. Use it to keep hard-won procedures instead of rediscovering them.',
     parameters: {
-      name: { type: 'string', required: true, description: 'Kebab-case skill name, e.g. gitlab-mr-review.' },
+      name: { type: 'string', required: true, description: 'Kebab-case skill name, e.g. github-pr-review.' },
       description: { type: 'string', required: true, description: 'One line: when should an agent load this?' },
       content: { type: 'string', required: true, description: 'Markdown body: the actual procedure, commands and pitfalls.' },
       whenToUse: { type: 'string', description: 'Extra routing guidance, e.g. when an MR review task is received.' },
-      tags: { type: 'array', items: { type: 'string' }, description: 'A few tags: gitlab / review / feishu …' },
+      tags: { type: 'array', items: { type: 'string' }, description: 'A few tags: github / review …' },
       projects: { type: 'array', items: { type: 'string' }, description: 'Project scope (ids). Empty = global; set it when the procedure only applies to one project.' },
       enabled: { type: 'boolean', description: 'Default true. false = keep it as a draft: stored in the library but NOT written to ~/.dsh/skills and NOT injected into dispatches.' },
     },
@@ -1993,6 +1964,9 @@ export function registerTools(ctx, store) {
       return `Deleted skill ${name}`
     },
   }))
+
+
+  registerV8Tools({ register, store, getHost: () => host })
 
   return disposers
 }

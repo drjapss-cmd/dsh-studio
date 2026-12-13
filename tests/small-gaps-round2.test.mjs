@@ -7,9 +7,9 @@ import { buildDocsConfig } from '../src/host/docs-config.js'
 
 const source = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
 
-test('code review / project check / merge gate / merge are all attributed to the current signed-in user (no longer hard-coded "人")', () => {
+test('code review / project check / merge gate are all attributed to the current signed-in user (no longer hard-coded "人")', () => {
   const drawer = source('web/src/studio/drawer.js')
-  for (const route of ['/task/coding', '/task/quality', '/task/merge-gate', '/task/merge']) {
+  for (const route of ['/task/coding', '/task/quality', '/task/merge-gate']) {
     const line = drawer.split(/\r?\n/).find(text => text.includes(`api('${route}'`) && text.includes('by:')) ?? ''
     assert.ok(line.includes('currentUser()'), `${route} 的署名要取 currentUser()，实际：${line.trim()}`)
   }

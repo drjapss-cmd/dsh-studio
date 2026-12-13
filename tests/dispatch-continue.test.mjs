@@ -84,7 +84,7 @@ async function harness(t, { tasks, autoStatuses = [], worktree = undefined } = {
   configureDispatcher({
     ensureWorktree: async () => worktree,
     commentTask: async () => {},
-    feishuBroadcast: async () => {},
+    notifyHumans: async () => {},
     bugSla: () => null,
     broadcastChange: () => {},
     serviceOf: () => undefined,
@@ -149,10 +149,32 @@ test('finished without advancing: nudge once after the cooldown, the instruction
   assert.equal(deliveries.length, 2, 'automatically dispatched once more after the cooldown')
   assert.equal(state.tasks[0].dispatch.state, 'running')
   assert.equal(state.tasks[0].dispatch.attempts, 2, 'attempts is +1 on top of the existing count')
-  const instruction = nudgeInstruction({ label: 'In Test' }, { attempts: 1 })
-  assert.match(instruction, /In Test/, 'the nudge instruction must carry the column name')
-  assert.match(instruction, /studio_task_update/, 'it must clearly tell it to advance the column')
-  assert.match(instruction, /studio_task_block/, 'if it cannot advance, block - do not just explain in one sentence')
+  // The agent can no longer move cards (studio_task_update has no status field): the nudge tells it to REPORT an event
+  // with studio_emit_event, and to fail loudly with run.heartbeat_or_fail instead of explaining in one sentence and stopping.
+  const instruction = nudgeInstruction({ label: 'Pending Testing' }, { attempts: 1 })
+  assert.match(instruction, /Pending Testing/, 'the nudge instruction must carry the column name')
+  assert.match(instruction, /takeover #2/, 'and the takeover number (attempts + 1)')
+  assert.match(instruction, /studio_emit_event/, 'it must clearly tell it to report the outcome as an event')
+  assert.match(instruction, /you cannot move cards yourself/)
+  assert.match(instruction, /run\.heartbeat_or_fail/, 'if it cannot finish, fail the run - do not just explain in one sentence')
+  assert.match(instruction, /run_state "Failed"/)
+  assert.match(instruction, /blocker_note/)
+  assert.doesNotMatch(instruction, /studio_task_update|studio_task_block/, 'the old advance-by-tool-call wording is gone')
+})
+
+test('nudge with the card and its job names the exact event the column ends with', () => {
+  const dev = nudgeInstruction({ label: 'In Development' }, { attempts: 0 }, { id: 't-1', code: 'DEV-001', status: 'dev' }, { id: 'JOB-DEV' })
+  assert.match(dev, /^The previous round of this card has ended, but it is still in the "In Development" column without moving forward \(takeover #1\)\. /)
+  assert.match(dev, /studio_emit_event/)
+  assert.match(dev, /event="build\.submitted"/, 'the dev column ends with build.submitted')
+  assert.match(dev, /head_commit_sha/)
+  assert.match(dev, /run\.heartbeat_or_fail/)
+  assert.match(dev, /do not just explain and stop/)
+  const review = nudgeInstruction({ label: 'Pending Review' }, { attempts: 2 }, { id: 't-1', code: 'DEV-001', status: 'review' }, { id: 'JOB-REVIEW' })
+  assert.match(review, /takeover #3/)
+  assert.match(review, /event="review\.verdict"/)
+  assert.doesNotMatch(review + dev, /studio_task_update/)
+  assert.equal(nudgeInstruction(null, {}).includes('Current column'), true, 'a missing column still produces a usable sentence')
 })
 
 test('nudge limit reached: park as blocked and wait for a human, stop spinning', async t => {
@@ -190,12 +212,14 @@ test('column changed: the stamp records advanced=true, the next column is dispat
 })
 
 test('restart: a card still running when the process ended is dispatched again even if it is not in an auto column', async t => {
+  // "Pending Acceptance" (accept / Waiting for Human) used to be the example, but it now belongs to the human gate and is never
+  // dispatched (see the next test). In Development is a normal agent column that is not in this config's auto list.
   const { dispatcher, state, deliveries, live } = await harness(t, {
-    tasks: [{ status: 'accept' }],
+    tasks: [{ status: 'dev' }],
     autoStatuses: ['design', 'dev_ready', 'test'],
   })
   state.tasks[0].dispatch = {
-    key: 't-1:accept', status: 'accept', expert: 'dev', sessionId: 'studio-t-1-dev',
+    key: 't-1:dev', status: 'dev', expert: 'dev', sessionId: 'studio-t-1-dev',
     state: 'running', attempts: 0, at: Date.now() - 3 * 60_000,
   }
   live.clear() // In the new process the old sessions are all gone
@@ -203,7 +227,22 @@ test('restart: a card still running when the process ended is dispatched again e
   assert.equal(state.tasks[0].dispatch.status, '', 'clear the stamp, allow re-dispatch')
   assert.equal(state.tasks[0].dispatch.resume, true, 'set the resume flag: not limited by the auto-column allowlist')
   await dispatcher.tick()
-  assert.equal(deliveries.length, 1, 'accept is not an auto column, but it must keep running')
+  assert.equal(deliveries.length, 1, 'dev is not an auto column, but it must keep running')
+})
+
+test('restart: the Human Gate column (Pending Acceptance / Waiting for Human) is never auto-dispatched, not even as a resume', async t => {
+  const { dispatcher, state, deliveries, live } = await harness(t, {
+    tasks: [{ status: 'accept' }],
+    autoStatuses: ['design', 'dev_ready', 'test', 'accept'], // even if an admin ticks it
+  })
+  state.tasks[0].dispatch = {
+    key: 't-1:accept', status: 'accept', expert: 'dev', sessionId: 'studio-t-1-dev',
+    state: 'running', attempts: 0, at: Date.now() - 3 * 60_000,
+  }
+  live.clear()
+  await dispatcher.reconcile()
+  await dispatcher.tick()
+  assert.equal(deliveries.length, 0, 'only a human moves a card out of the gate; an agent must not be woken for it')
 })
 
 test('restart: a card whose previous round ended normally without advancing is dispatched once more', async t => {

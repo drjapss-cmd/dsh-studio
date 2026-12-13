@@ -64,8 +64,7 @@ test('两个建卡入口都真的接了这个纯函数（只有函数不接线 =
   const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
   assert.match(index, /import \{[^}]*withClarifyHistoryItem[^}]*\} from '\.\/src\/host\/acceptance\.js'/, 'index.js 要导入')
   assert.match(index, /const seeded = withClarifyHistoryItem\(/, 'createTask 的 seeded 要过这一层')
+  // The GitLab issue-import path that used to seed checklists is gone with the GitLab client; the pure function is wired in the one remaining door.
   const integrations = readFileSync(new URL('../src/host/integrations.js', import.meta.url), 'utf8')
-  assert.match(integrations, /import \{ withClarifyHistoryItem \} from '\.\/acceptance\.js'/, 'integrations.js 要导入')
-  assert.match(integrations, /const checklist = withClarifyHistoryItem\(/, 'GitLab 导入路径要过这一层')
-  assert.doesNotMatch(integrations, /checklist: template\.map\(/, '别只改一处、漏掉 GitLab 导入那条路')
+  assert.doesNotMatch(integrations, /checklist: template\.map\(/, 'no other creation path may seed a raw template checklist')
 })

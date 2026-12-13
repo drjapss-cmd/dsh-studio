@@ -430,7 +430,7 @@ export function ColumnsPanel({ state, onChanged }) {
         }, column.label ?? column.id)),
       ),
       h('div', { className: HINT },
-        'Review gate: code review must have a conclusion before a card enters "In Test" (on by default). Turning it off means cards can skip review and go straight to testing —',
+        'Review gate: code review must have a conclusion before a card enters "Pending Testing" (on by default). Turning it off means cards can skip review and go straight to testing —',
         'this page will show "off" and the top of the board will show a notice, so it does not look protected.'),
       h('div', { className: ROW },
         h(Button, {
@@ -760,20 +760,13 @@ export function HealthPanel({ state, config, onChanged }) {
   const retry = async channel => {
     setBusy(channel); setNote(null)
     try {
-      if (channel === 'gitlab') {
-        const out = await api('/gitlab/sync', {})
-        /* 路由回的是 summary（不是 report）：以前读 out.report 永远是 undefined，
-           于是「同步完了新增了几张卡」从来没显示过。现在把每个项目的结果说清。 */
-        const rows = Array.isArray(out.summary?.projects) ? out.summary.projects : []
-        const created = rows.reduce((sum, item) => sum + (Number(item.created) || 0), 0)
-        const failed = rows.filter(item => item.error !== undefined)
-        const done = rows.filter(item => item.error === undefined)
-        const partial = out.summary?.partial === true
-          ? `; only ${rows.length} ran within this round budget, the remaining ${(out.summary.skippedProjects ?? []).join(', ')} continue next round`
-          : ''
-        setNote(rows.length === 0
-          ? 'No projects to sync (configure the URL / project path / token first)'
-          : `Synced ${done.length} projects, created ${created} cards${failed.length > 0 ? `; ${failed.length} failed: ${failed.map(item => `${item.name || item.project} (${item.error})`).join(', ')}` : ''}${partial}`)
+      if (channel === 'github') {
+        const out = await api('/github/sync', {})
+        const summary = out.summary ?? {}
+        const errors = Array.isArray(summary.errors) ? summary.errors : []
+        setNote(Number(summary.repos ?? 0) === 0 && errors.length === 0
+          ? 'No GitHub repositories to sync (add one under Settings → GitHub)'
+          : `Synced ${summary.repos ?? 0} repositories: ${summary.listed ?? 0} open pull requests, ${summary.matched ?? 0} matched to cards${errors.length > 0 ? `; ${errors.length} failed: ${errors.join(' | ')}` : ''}`)
       } else if (channel === 'drive') {
         if (firstRequirement === undefined) {
           setNote('No requirement with a Drive folder yet; create a requirement and archive it once first.')
@@ -781,20 +774,26 @@ export function HealthPanel({ state, config, onChanged }) {
           const out = await api('/requirement/sync', { id: firstRequirement.id })
           setNote(`Archived ${out.report?.written ?? 0} / ${out.report?.total ?? 0} items`); toast(`Archived ${out.report?.written ?? 0} / ${out.report?.total ?? 0} items`)
         }
-      } else if (channel === 'feishu') {
-        const out = await api('/feishu/test', {})
-        /* 路由回的是 results 数组（每台机器人一条）。以前读 out.result?.error（单数），
-           于是配了机器人但发送失败时永远显示「没配置机器人」，真实失败原因看不到。 */
-        const rows = Array.isArray(out.results) ? out.results : []
-        if (rows.length === 0) {
-          setNote('No Feishu bot configured: add a Webhook under Settings → Feishu bots')
+      } else if (channel === 'alerts') {
+        const endpoints = config.alerts?.endpoints ?? []
+        if (endpoints.length === 0) {
+          setNote('No alert endpoint configured: add one under Settings → Human Alerts')
         } else {
-          const ok = rows.filter(row => row.ok === true)
-          const bad = rows.filter(row => row.ok !== true)
-          setNote(ok.length > 0
-            ? `Test message sent: ${ok.map(row => row.name || row.bot).join(', ')}${bad.length > 0 ? `; ${bad.length} failed: ${bad.map(row => `${row.name || row.bot} (${row.error ?? 'unknown reason'})`).join(', ')}` : ''}`
-            : `Send failed: ${bad.map(row => `${row.name || row.bot} (${row.error ?? 'check the Webhook'})`).join(', ')}`)
+          const results = []
+          for (const endpoint of endpoints) {
+            try {
+              const out = await api('/alerts/test', { id: endpoint.id })
+              results.push(out.result?.ok === false ? `${endpoint.name} (${out.result.error ?? 'failed'})` : null)
+            } catch (cause) {
+              results.push(`${endpoint.name} (${cause?.payload?.result?.error ?? (cause instanceof Error ? cause.message : String(cause))})`)
+            }
+          }
+          const failed = results.filter(Boolean)
+          setNote(failed.length === 0 ? `Test alert sent to ${endpoints.length} endpoint(s)` : `Test alert failed: ${failed.join(', ')}`)
         }
+      } else if (channel === 'weknora') {
+        const out = await api('/docs/test', {})
+        setNote(out.ok === true ? `WeKnora connection OK (${out.count ?? 0} knowledge bases visible)` : `WeKnora cannot connect: ${String(out.error ?? 'check URL / Key / knowledge base id')}`)
       } else if (channel === 'webhook') {
         /* 出站 webhook 没有「补发」接口，但也不能拿「代码隔离」的文案糊弄人。 */
         setNote('Outbound webhooks are not resent individually: the next batch of events (card changes / bugs / releases) will be delivered again automatically; if it keeps failing, check the receiver URL')
@@ -897,7 +896,7 @@ export function HealthPanel({ state, config, onChanged }) {
       ),
       note !== null ? h('div', { className: HINT, role: 'status' }, note) : null,
       health.channels.length === 0
-        ? h(EmptyState, { title: 'No external integration has been called yet. After configuring GitLab / Feishu bots / Drive folders, the first success or failure will show up here.' })
+        ? h(EmptyState, { title: 'No external integration has been called yet. After configuring GitHub / human alerts / Drive folders, the first success or failure will show up here.' })
         : h('div', { className: 'flex min-w-0 flex-col' }, health.channels.map(item => h('div', { key: item.channel, className: LISTROW, 'data-channel-row': item.channel },
           h('div', { className: LISTROW_MAIN },
             h('div', { className: LISTROW_TITLE },
@@ -920,8 +919,8 @@ export function HealthPanel({ state, config, onChanged }) {
     ),
     h('div', { className: SECTION, 'data-section': 'failure-policy' },
       h('div', { className: SECTION_TITLE }, 'What happens on failure'),
-      h('div', { className: HINT }, 'Feishu notifications: the same message is automatically resent once; only if both attempts fail is it recorded as an error (Feishu returning 200 with code≠0 in the body also counts as failure).'),
-      h('div', { className: HINT }, 'GitLab: failures pulling issues, writing back comments, or acting on an MR are recorded here; the sync timer still retries automatically next round.'),
+      h('div', { className: HINT }, 'Human alerts: the same alert is resent once; only if both attempts fail is it recorded as an error. A failing endpoint never blocks the board.'),
+      h('div', { className: HINT }, 'GitHub: failures listing pull requests, reading CI status or opening a branch / draft PR are recorded here; the sync timer still retries automatically next round. The control plane never merges and never deploys to production.'),
       h('div', { className: HINT }, 'Feishu Drive: archive failures are attached to the deliverable own doc.error; a summary is also shown here.'),
       h('div', { className: HINT }, 'Code isolation: a failed worktree creation only affects that one card (it falls back to the regular workspace) and not other cards.'),
     ),

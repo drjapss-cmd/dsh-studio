@@ -169,8 +169,8 @@ export function reviewGate(config, task, nextStatus) {
     ready: false,
     blockers: [
       status === 'changes_requested'
-        ? 'Code review requested changes: fix them before moving to In Test'
-        : 'Code review has not passed: before moving to "In Test" the reviewer must give a verdict with studio_task_coding action=review (or give a reason via override)',
+        ? 'Code review requested changes: fix them before moving to Pending Testing'
+        : 'Code review has not passed: before moving to "Pending Testing" the reviewer must give a verdict with studio_task_coding action=review (or give a reason via override)',
     ],
   }
 }

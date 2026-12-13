@@ -21,7 +21,7 @@ export const ISSUE_LABEL = {
   bug: 'Bug',
   blocked: 'Blocked',
   slaOverdue: 'Bug SLA overdue',
-  pipelineFailed: 'Pipeline failed',
+  pipelineFailed: 'CI failed',
   open: 'In progress',
 }
 
@@ -41,7 +41,7 @@ function isOpenBlocked(task) {
  *   stalled        ⇔ /state 的 stalled（服务端按活会话判）
  *   slaOverdue     ⇔ 缺陷且 SLA 逾期（/state 的 sla）
  *   gateFailed     ⇔ 待测试/待验收且 /state 的 exitGate.ready === false
- *   pipelineFailed ⇔ 最近一次流水线失败
+ *   pipelineFailed ⇔ GitHub CI 红（task.githubPr.ci.state === 'red'），或旧卡的 GitLab 流水线失败
  *   open           ⇔ 未完成
  */
 export function matchesIssue(task, issue, now = Date.now()) {
@@ -69,7 +69,7 @@ export function matchesIssue(task, issue, now = Date.now()) {
     case 'slaOverdue':
       return task.type === 'bug' && task.sla?.state === 'overdue'
     case 'pipelineFailed':
-      return task.gitlabMR?.pipeline?.status === 'failed'
+      return task.githubPr?.ci?.state === 'red' || task.gitlabMR?.pipeline?.status === 'failed'
     default:
       return true
   }

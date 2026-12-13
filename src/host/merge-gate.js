@@ -11,6 +11,7 @@
 //   2. 卡上记「已合并」之前先过一遍，不许自报合并。
 // 纯函数，方便单测；不碰网络（发状态在 integrations.js）。
 import { isExecutable } from './case-strength.js'
+import { changeRequestOf, pipelineStatusOf } from './change-request.js'
 import { qualityTargetFor } from './card-quality.js'
 
 /** 状态检查的名字：GitLab 上看到的就是这个。改名等于让所有仓库的必需检查失效，别动。 */
@@ -28,7 +29,7 @@ export function mergeGateFor(state, task) {
   const executable = cases.filter(item => isExecutable(item))
   const passed = executable.filter(item => item.result === 'pass')
   const failed = cases.filter(item => item.result === 'fail')
-  const applicable = coding !== null || Number(task?.gitlabMR?.iid ?? 0) > 0
+  const applicable = coding !== null || changeRequestOf(task) !== null
   if (applicable !== true) return { applicable: false, ready: true, blockers }
 
   if (task?.blocked !== null && task?.blocked !== undefined) blockers.push('This card still has a blocked marker')
@@ -74,9 +75,9 @@ export function mergeGateFor(state, task) {
     else if (quality.ok !== true) blockers.push(`Project check failed: ${qualityTarget.cmd} (${quality.timedOut === true ? 'timed out' : `exit code ${quality.exitCode}`})`)
   }
 
-  // GitLab 上最近一次流水线失败：CI 都没过就别合。
-  const pipeline = String(coding?.gitlab?.pipeline ?? task?.gitlabMR?.pipeline?.status ?? '')
-  if (pipeline === 'failed') blockers.push('GitLab pipeline did not pass')
+  // The latest CI run on GitHub failed: do not merge.
+  // Live CI on the PR and the last reconciled snapshot are both consulted: a stale "success" snapshot must not hide a red run.
+  if (pipelineStatusOf(task) === 'failed' || String(coding?.gitlab?.pipeline ?? '') === 'failed') blockers.push('The GitHub Actions run did not pass')
 
   return { applicable: true, ready: blockers.length === 0, blockers }
 }

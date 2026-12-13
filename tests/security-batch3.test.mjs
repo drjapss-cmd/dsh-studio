@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 import { ADMIN_ROUTES, LEVEL_RANK, ROLE_LEVEL } from '../src/host/domain.js'
-import { accessLevelFor, checkAccess, DESTRUCTIVE_ROUTES, isReadOnlyPost, READ_ONLY_POST_ROUTES } from '../src/host/access.js'
+import { accessLevelFor, checkAccess, confirmWordFor, DESTRUCTIVE_ROUTES, isReadOnlyPost, READ_ONLY_POST_ROUTES, SIGNED_WEBHOOK_ROUTES, trustRejectionOutcome } from '../src/host/access.js'
 import { toolLevel } from '../src/host/tool-access.js'
 import { INTAKE_HTML, MINE_HTML, STATUS_HTML } from '../src/host/intake-pages.js'
 
@@ -28,10 +28,52 @@ test('access: 配置类与破坏性路由升到 admin 档', () => {
 })
 
 test('access: 凭证与可执行内容只有管理员能改（改仓库 URL 会带着旧 token 发请求）', () => {
-  for (const route of ['/repos/save', '/bots/save', '/skills/save', '/skills/sync', '/team/memory/clear', '/suite/delete']) {
+  // GitLab /repos/save + Feishu /bots/save became the GitHub and alert-endpoint routes; everything that can store or
+  // redirect a credential (token, webhook secret, Slack/webhook URL, TEST-deploy URL) stays admin-only.
+  for (const route of ['/github/save', '/github/repo/save', '/github/repo/delete', '/alerts/save', '/alerts/endpoint/save', '/alerts/endpoint/delete', '/regulated/save', '/v8/registry/save', '/skills/save', '/skills/sync', '/team/memory/clear', '/suite/delete']) {
     assert.ok(ADMIN_ROUTES.has(route), `${route} 应该是 admin 路由`)
     assert.equal(accessLevelFor(route, 'POST'), 'admin', `${route} 的 POST 档位`)
   }
+})
+
+test('access: the old GitLab / Feishu credential routes are gone from the admin list (no dead entries left behind)', () => {
+  for (const route of ['/repos/save', '/repos/delete', '/bots/save', '/bots/delete', '/gitlab/sync']) {
+    assert.ok(!ADMIN_ROUTES.has(route), `${route} no longer exists and must not linger in ADMIN_ROUTES`)
+  }
+})
+
+test('access: connection tests and syncs use stored credentials but only against the configured target, so write is enough', () => {
+  for (const route of ['/github/repo/test', '/github/sync', '/github/pr/open', '/alerts/test']) {
+    assert.ok(!ADMIN_ROUTES.has(route), `${route} is not an admin route`)
+    assert.equal(accessLevelFor(route, 'POST'), 'write', `${route} 的 POST 档位`)
+    assert.equal(accessLevelFor(route, 'GET'), 'read')
+  }
+})
+
+test('access: credential routes demand a signed-in session; only the two HMAC doors may skip it (and still keep the Origin fence)', () => {
+  assert.deepEqual([...SIGNED_WEBHOOK_ROUTES].sort(), ['/v8/events/ci', '/v8/webhook/github'])
+  for (const route of ['/github/save', '/github/repo/save', '/alerts/save', '/alerts/endpoint/save', '/alerts/test', '/v8/events']) {
+    assert.equal(trustRejectionOutcome(401, route)?.code, 'login_required', `${route}: no session → 401`)
+  }
+  for (const route of SIGNED_WEBHOOK_ROUTES) {
+    assert.equal(trustRejectionOutcome(401, route), null, `${route}: no session is fine, the handler verifies the HMAC`)
+    assert.equal(trustRejectionOutcome(403, route)?.code, 'bad_origin', `${route}: but a cross-origin request is still refused`)
+    assert.equal(accessLevelFor(route, 'POST'), 'read', `${route}: no member to check`)
+  }
+})
+
+// SOURCE DEFECT (src/host/access.js:260-261 and web/src/studio/destructive.js:15-16): the confirm-word tables still list the
+// removed /repos/delete and /bots/delete, and do NOT list the routes that replaced them. Deleting a repository / alert endpoint
+// (which also wipes its credential from the vault) therefore skips the "confirm: DELETE" guard every other delete has.
+// Fix: replace the two entries with '/github/repo/delete' and '/alerts/endpoint/delete' in BOTH tables.
+test('access: deleting a repository or an alert endpoint needs the confirm word like every other destructive route', () => {
+  for (const route of ['/github/repo/delete', '/alerts/endpoint/delete']) {
+    assert.equal(confirmWordFor(route), 'DELETE', `${route} 需要确认词`)
+    const frontend = readFileSync(new URL('../web/src/studio/destructive.js', import.meta.url), 'utf8')
+    assert.ok(frontend.includes(`'${route}': 'DELETE'`), `前端也要知道 ${route} 的确认词`)
+  }
+  assert.equal(DESTRUCTIVE_ROUTES.has('/repos/delete'), false)
+  assert.equal(DESTRUCTIVE_ROUTES.has('/bots/delete'), false)
 })
 
 test('access: 只读 POST 按动作判定（取交付物正文 / worktree list / 设计只读 / 准出）', () => {

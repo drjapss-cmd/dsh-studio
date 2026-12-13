@@ -1,13 +1,19 @@
 // ------------------------------------------------------------------ dispatcher
-import { DEFAULT_ROLES, FALLBACK_AGENT_MODEL, ROLE_IDS, SANDBOX_MODES, STATUSES, codingSummary, normalizeStrategy, worktreeRoot } from './domain.js'
+import { DEFAULT_ROLES, FALLBACK_AGENT_MODEL, SANDBOX_MODES, STATUSES, codingSummary, worktreeRoot } from './domain.js'
 import { pullBackUnapprovedDesign } from './dispatch-guard.js'
 import { sessionIdFor } from './session-rotation.js'
+import { ownerFor, resolveChatSpeaker, resolveDispatchTarget, resolveOwner } from './dispatch-owners.js'
+export * from './dispatch-owners.js'
+import { isReviewJob } from './v8-contract.js'
+import { modelForRun, resolveJob } from './v8-card.js'
+import { breakerForSilentRun, claimAndPrepare, planV8Run } from './dispatch-v8.js'
+import { changeRequestOf } from './change-request.js'
+import { nudgeEvent, v8PromptSection } from './v8-prompt.js'
 import { effectiveConcurrency } from './parallel-guard.js'
 import { abandonedRetry, dispatchPhase, handoffRetry, permanentAgentError, restartResume } from './dispatch-state.js'
 import { autoUnblockNote, shouldAutoUnblock } from './block-until.js'
 import { effectiveSandbox, sanitizeEscalation } from './escalation.js'
 import { driftNote, isModelDrift, sessionDirOf } from './model-drift.js'
-import { stripQuotedCode } from './mention-note.js'
 import { handoffBlock } from './handoff.js'
 import { planLine, testPlanSummary } from './test-plan.js'
 import { COLLABORATION_BRIEF, rolePlaybookFor } from './role-playbooks.js'
@@ -38,337 +44,31 @@ export function configureDispatcher(services) {
   host = services ?? {}
 }
 
+
 // ---------------------------------------------------------------- dispatcher
 
 /** Display labels for the four shipped roles. */
 
 /** What each role is expected to do with the card it is handed. */
 export const ROLE_BRIEF = {
-  product: 'Clarify the requirement: fill in goals, scope, and acceptance criteria and write them into the requirement fields; once work can start, advance the card to "Design".',
-  architect: 'Produce the technical design: which modules change, data flow, interfaces, risks, and alternatives; write the conclusion into a comment with the key file paths; once finalized, advance to "Ready for Dev".',
-  dev: 'Implement the code per the design: read the relevant source first and make small, verifiable changes; when needed open a branch and an MR and put the link in gitlabMR; after self-tests pass, advance to "In Test".',
-  qa: 'Design test cases from the requirement and design, then verify: normal path, boundaries, failures; record the commands actually run and their results; on pass advance to "Awaiting Acceptance", on failure send back to "Ready for Dev" and state the reason.',
+  product: 'Clarify the requirement: fill in goals, scope, and acceptance criteria and write them into the requirement fields; once work can start, emit the spec.ready event (the control plane moves the card to Pending Design).',
+  architect: 'Produce the technical design: which modules change, data flow, interfaces, risks, and alternatives; write the conclusion into a comment with the key file paths; once finalized, emit preflight.passed (the control plane re-runs the pre-flight checks and moves the card).',
+  dev: 'Implement the code per the design: read the relevant source first and make small, verifiable changes; when needed open a branch and a draft pull request on GitHub (never merge) and put the PR link in the evidence; after self-tests pass, emit build.submitted with the head commit SHA and evidence.',
+  qa: 'Design test cases from the requirement and design, then verify: normal path, boundaries, failures; record the commands actually run and their results; report pass/fail through the control plane; CI and the TEST deployment decide whether a human is asked to accept.',
   ops: 'Turn the deliverable into something usable: runbooks, knowledge-base entries, and change and rollback plans; close out the requirement together with the product manager and put the conclusion in a deliverable (kind=doc).',
 }
 
 /** 「跑完但卡片没换列」时追加的派单指令（tick 的催派分支用）。
  *  为什么写得这么硬：agent 正常结束、只回一句结论就把卡留在原列，
  *  是 2026-11-25 用户看到「卡停着不动」的直接原因。 */
-export function nudgeInstruction(column, plan = {}) {
+export function nudgeInstruction(column, plan = {}, task = null, job = null) {
   const label = String(column?.label ?? 'Current column')
   const attempt = Math.max(1, Math.trunc(Number(plan.attempts ?? 0)) + 1)
-  return [
-    `The previous round of this card has ended, but it is still in the "${label}" column without moving forward (takeover #${attempt}).`,
-    'Please finish the work that belongs to this column; when you finish, you must call studio_task_update to advance the card to the next column;',
-    'if you truly cannot advance it (missing information / needs a human decision / blocked by a gate), call studio_task_block and state the reason; do not just explain and stop.',
-  ].join('')
+  const head = `The previous round of this card has ended, but it is still in the "${label}" column without moving forward (takeover #${attempt}). `
+  if (task !== null && job !== null) return head + nudgeEvent(column, job, task)
+  return head + 'Finish the work that belongs to this column and report the outcome by emitting the matching event with studio_emit_event (you cannot move cards yourself); if you truly cannot, emit run.heartbeat_or_fail with run_state "Failed" and a blocker_note.'
 }
 
-/** 这个角色在当前配置下认不认识（config.roles 优先，默认四岗 + 运营）。 */
-export function isKnownRole(config, role) {
-  const wanted = String(role ?? '').trim()
-  if (wanted === '') return false
-  const list = Array.isArray(config?.roles) && config.roles.length > 0 ? config.roles : ROLE_IDS
-  return list.includes(wanted)
-}
-
-/** 一个角色位在本领域下的候选人：本领域优先，其次通用（没有领域归属），最后其他领域。 */
-export function roleCandidates(config, role, domain) {
-  const pool = (config.experts ?? []).filter(expert => expert.enabled !== false && (expert.role ?? '') === role)
-  const want = String(domain ?? '').trim()
-  const rank = expert => (want !== '' && expert.domain === want ? 2 : (expert.domain ?? '') === '' ? 1 : 0)
-  return pool.slice().sort((a, b) => rank(b) - rank(a))
-}
-
-/** Resolve one column owner (`{kind,id}`) against the roster. */
-export function resolveOwner(config, owner, domain) {
-  if (owner === null || typeof owner !== 'object') return undefined
-  // 这一列没人负责：卡停在这等人认领，不自动派。
-  if (owner.kind === 'none') return undefined
-  // 角色位：泳道配的是「产品经理/研发工程师」，具体落到哪位由卡的业务领域决定。
-  if (owner.kind === 'role') {
-    const role = String(owner.id ?? owner.role ?? '').trim()
-    if (!isKnownRole(config, role)) return undefined
-    const picks = roleCandidates(config, role, domain)
-    if (picks.length === 0) return undefined
-    const expert = picks[0]
-    return { kind: 'expert', expert, team: undefined, label: expert.name, viaRole: role }
-  }
-  if (owner.kind === 'team') {
-    const team = (config.teams ?? []).find(entry => entry.id === owner.id)
-    if (team === undefined || team.members.length === 0) return undefined
-    const leadId = team.members.includes(team.lead) ? team.lead : team.members[0]
-    const expert = (config.experts ?? []).find(entry => entry.id === leadId)
-    if (expert === undefined) return undefined
-    return { kind: 'team', team, expert, label: `Team · ${team.name}` }
-  }
-  const expert = (config.experts ?? []).find(entry => entry.id === owner.id)
-  if (expert === undefined) return undefined
-  return { kind: 'expert', expert, team: undefined, label: expert.name }
-}
-
-/**
- * 直接把「派给谁」解析成一个 mention 目标（不走 `@名字` 文本解析）。
- * 给工具 studio_task_mention 用：agent 让另一位专家接手时，不必写评论碰运气（issue #148 评论第 1 条）。
- * target 接受专家/专家团的名字或 id；kind 可以限定 expert / team / role。
- */
-export function resolveMentionTarget(config, rawTarget, kind = '') {
-  const raw = String(rawTarget ?? '').trim().replace(/^[@＠]/u, '').trim()
-  const wantKind = String(kind ?? '').trim().toLowerCase()
-  if (raw === '') return { error: 'Nobody was named to dispatch to: pass target as an expert name / expert id / team name / team id' }
-  if (wantKind === 'role') {
-    const roles = Array.isArray(config?.roles) && config.roles.length > 0 ? config.roles : ROLE_IDS
-    if (!roles.includes(raw)) return { error: `Role "${raw}" is not in config.roles (available: ${roles.join(' / ')})` }
-    return { mention: { kind: 'role', id: raw }, label: `Role slot ${raw}` }
-  }
-  const candidates = [
-    ...(config?.experts ?? []).filter(entry => entry.enabled !== false).map(entry => ({ kind: 'expert', id: entry.id, name: entry.name })),
-    ...(config?.teams ?? []).filter(entry => entry.enabled !== false).map(entry => ({ kind: 'team', id: entry.id, name: entry.name })),
-  ]
-  const pool = wantKind === '' ? candidates : candidates.filter(entry => entry.kind === wantKind)
-  const hit = pool.find(entry => entry.id === raw || entry.name === raw)
-  if (hit === undefined) {
-    const names = pool.slice(0, 12).map(entry => `${entry.name} (${entry.kind === 'team' ? 'team' : 'expert'} ${entry.id})`).join(' / ')
-    return { error: `No ${wantKind === 'team' ? 'team' : wantKind === 'expert' ? 'expert' : 'expert/team'} has the name or id "${raw}"${names === '' ? '' : `; available: ${names}`}` }
-  }
-  return { mention: { kind: hit.kind, id: hit.id }, label: hit.kind === 'team' ? `Team · ${hit.name}` : hit.name }
-}
-
-/**
- * 无卡会话由谁接话：专家就是它本人；专家团默认团长，也可以用 `member` 指定团里的某一位
- * （issue #148：「和团队聊」实际上常常只想找团队里的某个人）。
- * 纯函数，路由 / 工具 / dispatcher 共用；解析不出就返回 error。
- */
-export function resolveChatSpeaker(config, target, member) {
-  const wanted = String(member ?? '').trim()
-  if (target === undefined || target === null) return { error: 'Nobody was named to contact: pass expert (an expert id or team id)' }
-  if (target.error !== undefined) return { error: target.error }
-  const experts = config?.experts ?? []
-  const team = target.team
-  if (team === undefined) {
-    if (wanted !== '') return { error: `"${target.expert?.name ?? ''}" is an expert, not a team: member is only for teams` }
-    return { expert: target.expert, team: undefined }
-  }
-  const members = Array.isArray(team.members) ? team.members : []
-  if (wanted === '') {
-    const leadId = members.includes(team.lead) ? team.lead : (members[0] ?? '')
-    const lead = experts.find(entry => entry.id === leadId)
-    return lead === undefined ? { error: `Team "${team.name}" has no usable members` } : { expert: lead, team }
-  }
-  if (!members.includes(wanted)) {
-    const names = members.map(id => experts.find(entry => entry.id === id)?.name ?? id).join(' / ')
-    return { error: `"${wanted}" is not among the members of team "${team.name}" (members: ${names || 'none'})` }
-  }
-  const picked = experts.find(entry => entry.id === wanted)
-  return picked === undefined ? { error: `Expert "${wanted}" is not in the roster (listed in the team but already deleted)` } : { expert: picked, team }
-}
-
-/**
- * 「手动派单 / 发起会话」的目标：既认专家 id，也认专家团 id（团派给团长）。
- *
- * 以前 `/agents/run` 只把字符串原样塞进 `{kind:'expert'}`，于是
- * 「卡不存在」「专家 id 写错」「传的是团」三种原因都落到同一句
- * 「这一列还没人负责」（issue #148 第 3 条），而那句指向的设置面板根本解决不了问题。
- * 这里把三种情况分开，返回 { owner } 或 { error }，路由与工具共用。
- */
-export function resolveDispatchTarget(config, rawId) {
-  const id = String(rawId ?? '').trim()
-  if (id === '') return { error: 'Nobody was named to dispatch to: pass expert (an expert id or team id)' }
-  const expert = (config?.experts ?? []).find(entry => entry.id === id)
-  if (expert !== undefined) {
-    if (expert.enabled === false) return { error: `Expert "${expert.name}" is disabled: enable it under "Settings → Experts" first, or pick someone else` }
-    return { owner: { kind: 'expert', id: expert.id }, expert, team: undefined }
-  }
-  const team = (config?.teams ?? []).find(entry => entry.id === id)
-  if (team !== undefined) {
-    if (team.enabled === false) return { error: `Team "${team.name}" is disabled: enable it under "Settings → Teams" first` }
-    const members = Array.isArray(team.members) ? team.members : []
-    if (members.length === 0) return { error: `Team "${team.name}" has no members: add some under "Settings → Teams" first (team lead = first member)` }
-    return { owner: { kind: 'team', id: team.id }, expert: undefined, team }
-  }
-  const hint = (config?.experts ?? []).filter(entry => entry.enabled !== false).slice(0, 8).map(entry => entry.id).join(' / ')
-  return {
-    error: `No expert or team has the id "${id}"${hint === '' ? '' : ` (existing experts: ${hint})`}: check the id (not the name) under "Settings → Experts / Teams"`,
-  }
-}
-
-/** 卡片业务领域：卡上写了用卡的，没写就用它所属需求的。 */
-export function taskDomain(task, state) {
-  const own = String(task?.domain ?? '').trim()
-  if (own !== '') return own
-  const requirement = (state?.requirements ?? []).find(entry => entry.id === task?.requirementId)
-  return String(requirement?.domain ?? '').trim()
-}
-
-/** Who owns a card right now: the column's owner, else the card's own expert. */
-export function ownerFor(config, task, column, load, state) {
-  const raw = config.columns?.[column.id]
-  const domain = taskDomain(task, state)
-  const candidates = columnCandidates(config, column, domain)
-  let resolved = pickFromPool(candidates, raw, task, column, load, domain)
-  // 卡片标了业务领域、而挑出来的这位没有领域归属时，去全员里找同领域、角色位对得上的。
-  if (domain.length > 0 && resolved?.kind !== 'team' && (resolved === undefined || (resolved.expert?.domain ?? '') === '')) {
-    const sameDomain = (config.experts ?? []).filter(entry => entry.enabled !== false && entry.domain === domain)
-    if (sameDomain.length > 0) {
-      const byRole = sameDomain.find(entry => (entry.role ?? '') === (column?.role ?? ''))
-      const pick = byRole ?? sameDomain[0]
-      return { kind: 'expert', expert: pick, team: undefined, label: pick.name }
-    }
-  }
-  if (resolved !== undefined) return resolved
-  if (typeof task.expert === 'string' && task.expert.length > 0) {
-    const fallback = resolveOwner(config, { kind: 'expert', id: task.expert })
-    if (fallback !== undefined) return fallback
-  }
-  // 没人负责就没人负责：不再默认塞给产品经理，等人来指定。
-  return undefined
-}
-
-/** 这一列的全部候选人（展开团队时取团长）。 */
-export function columnCandidates(config, column, domain) {
-  const raw = config.columns?.[column.id]
-  if (raw === undefined || raw === null) return []
-  // 角色位展开成「同角色的一组人」，再交给候选池策略挑。
-  if (Array.isArray(raw.members)) {
-    const out = [], seen = new Set()
-    for (const member of raw.members) {
-      if (member?.kind === 'role') {
-        for (const expert of roleCandidates(config, String(member.id ?? ''), domain)) {
-          if (seen.has(expert.id)) continue
-          seen.add(expert.id)
-          out.push({ kind: 'expert', expert, team: undefined, label: expert.name })
-        }
-        continue
-      }
-      const one = resolveOwner(config, member, domain)
-      if (one === undefined) continue
-      const key = one.expert?.id ?? ''
-      if (key.length > 0 && seen.has(key)) continue
-      if (key.length > 0) seen.add(key)
-      out.push(one)
-    }
-    return out
-  }
-  const one = resolveOwner(config, raw, domain)
-  return one === undefined ? [] : [one]
-}
-
-/** 按策略从候选池里挑一个：轮询看手上活多少，匹配看专长，或交给专家团团长。 */
-export function pickFromPool(candidates, raw, task, column, load, domain = '') {
-  if (candidates.length === 0) return undefined
-  if (candidates.length === 1) return candidates[0]
-  const strategy = normalizeStrategy(raw?.strategy)
-  if (strategy === 'lead') {
-    const team = candidates.find(entry => entry.kind === 'team')
-    return team ?? leastLoaded(candidates, load)
-  }
-  if (strategy === 'best_match') {
-    // 打分按「有效领域」（含从需求继承的那一份），与 columnCandidates 展开候选池的口径一致（issue #155）。
-    const scored = candidates.map(entry => ({ entry, score: matchScore(entry, task, column, domain) }))
-    const top = Math.max(...scored.map(item => item.score))
-    return leastLoaded(scored.filter(item => item.score === top).map(item => item.entry), load)
-  }
-  return leastLoaded(candidates, load)
-}
-
-export function leastLoaded(candidates, load) {
-  if (load === undefined || typeof load.get !== 'function') return candidates[0]
-  let best = candidates[0]
-  let bestLoad = Number.POSITIVE_INFINITY
-  for (const entry of candidates) {
-    const count = load.get(entry.expert?.id ?? '') ?? 0
-    if (count < bestLoad) { best = entry; bestLoad = count }
-  }
-  return best
-}
-
-export function matchScore(entry, task, column, domain = '') {
-  const expert = entry.expert
-  if (expert === undefined) return 0
-  let score = 0
-  // domain 是「有效领域」：调用方传了就信它（通常是 taskDomain 的结果，含需求继承），
-  // 不传才退回卡自己的 domain（老调用方/tests 兼容）。
-  const wanted = String(domain ?? '').trim() || String(task?.domain ?? '').trim()
-  if (expert.domain && wanted && expert.domain === wanted) score += 50
-  if ((column?.role ?? '') !== '' && (expert.role ?? '') === column.role) score += 20
-  const text = `${task.title ?? ''} ${task.requirement ?? ''}`.toLowerCase()
-  if (text.trim() !== '') {
-    for (const skill of expert.skills ?? []) {
-      const key = String(skill ?? '').trim().toLowerCase()
-      if (key.length >= 2 && text.includes(key)) score += 5
-    }
-  }
-  return score
-}
-
-/**
- * People (and the board) call an expert by writing `@名字` in a comment.
- * Sorting by length keeps `@架构师助理` from also firing `@架构师`.
- */
-export function parseMentions(body, config) {
-  /* 先剥掉代码块与行内代码：里面写的 @架构师 通常是在**引用**规则或别人的话，
-     真机踩过——开发工程师在评论里转述「@开发工程师」的用法，平台又派了一轮单。 */
-  const source = stripQuotedCode(body)
-  if (source.length === 0) return []
-  /* 全角 ＠ → 半角 @：中文输入法默认打出来的就是全角，以前静默失效（issue #156）。 */
-  const text = source.replace(/\uFF20/g, '@')
-  const candidates = [
-    ...(config.experts ?? []).filter(expert => expert.enabled).map(expert => ({ kind: 'expert', id: expert.id, name: expert.name })),
-    ...(config.teams ?? []).filter(team => team.enabled).map(team => ({ kind: 'team', id: team.id, name: team.name })),
-  ].sort((a, b) => b.name.length - a.name.length)
-  /** 这段文字里这个候选人的第一次命中（不与已命中的更长候选重叠）。 */
-  const hitOf = (needle, used) => {
-    const token = String(needle ?? '')
-    if (token.length === 0) return null
-    const ascii = /^[A-Za-z0-9_-]+$/.test(token)
-    let from = 0
-    while (from <= text.length) {
-      const at = text.indexOf(token, from)
-      if (at < 0) return null
-      const end = at + token.length
-      // @dev 不能命中 @developer：ASCII 名字/ID 后面紧跟字母数字时不算命中。
-      const next = text.charAt(end)
-      const boundaryOk = !ascii || next === '' || !/[A-Za-z0-9_-]/.test(next)
-      const overlap = used.some(([start, stop]) => at < stop && end > start)
-      if (boundaryOk && !overlap) return [at, end]
-      from = at + 1
-    }
-    return null
-  }
-  const hits = []
-  const seen = new Set()
-  const used = []
-  for (const candidate of candidates) {
-    if (candidate.name.length === 0 && candidate.id.length === 0) continue
-    const spot = hitOf(`@${candidate.name}`, used) ?? hitOf(`@${candidate.id}`, used)
-    if (spot === null) continue
-    used.push(spot)
-    const key = `${candidate.kind}:${candidate.id}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    hits.push({ ...candidate, label: candidate.kind === 'team' ? `Team · ${candidate.name}` : candidate.name })
-  }
-  /* 名字写不全时给一次机会：真机上专家叫「支付产品经理」，人写「@产品经理」就静默没派。
-     规则：只剩一个候选人的名字**包含**这个 @token 才算命中；命中多个视为歧义，宁可不派也不派错。 */
-  const loose = /@([^\s@，。、；：！？…（）【】「」《》,.;:!?()[\]]+)/gu
-  for (const match of text.matchAll(loose)) {
-    const at = match.index
-    const end = at + match[0].length
-    if (used.some(([start, stop]) => at < stop && end > start)) continue
-    const token = match[1]
-    if (token.length < 2) continue
-    const matched = candidates.filter(candidate => candidate.name !== '' && candidate.name.includes(token))
-    if (matched.length !== 1) continue
-    const key = `${matched[0].kind}:${matched[0].id}`
-    used.push([at, end])
-    if (seen.has(key)) continue
-    seen.add(key)
-    hits.push({ ...matched[0], label: matched[0].kind === 'team' ? `Team · ${matched[0].name}` : matched[0].name })
-  }
-  return hits
-}
-
-/** Deep-freeze a literal message object. */
 export function frozen(value) {
   if (value !== null && typeof value === 'object') {
     for (const item of Object.values(value)) frozen(item)
@@ -531,7 +231,7 @@ export async function noteAgentFailure(store, taskId, error, by = 'System', opts
     const text = plan.exhausted
       ? `[AI failure · escalated] ${task.title}\nFailure #${next}: ${message}\nSuspended and waiting for a human; after fixing, click "Re-dispatch"`
       : `[AI failure · will retry] ${task.title}\nFailure #${next}: ${message}\nAutomatic retry in ${Math.max(1, Math.round(plan.delayMs / 1000))} s (limit ${plan.max})`
-    host.feishuBroadcast(store.snapshot().config, text).catch(cause => {
+    host.notifyHumans(store.snapshot().config, text).catch(cause => {
       host.INTEGRATION.lastPushError = String(cause?.message ?? cause).slice(0, 300)
     })
   }
@@ -816,7 +516,7 @@ export class Dispatcher {
         found.escalatedAt = now
         found.history = [...(found.history ?? []), { at: now, status: found.status, by: 'System', note: `SLA exceeded by ${overdueHours} hour(s); escalation reminder sent` }]
       })
-      await host.feishuBroadcast(
+      await host.notifyHumans(
         this.store.snapshot().config,
         `[SLA exceeded] ${task.code || task.id} ${task.title}\nSeverity ${String(sla.severity).toUpperCase()}, overdue by about ${overdueHours} hour(s)`,
         'sla',
@@ -861,7 +561,8 @@ export class Dispatcher {
     if (!claimDispatchLock(this.store)) return
     await this.escalateOverdue()
     let state = this.store.snapshot()
-    if ((await runAutoComplete(this, state, host.taskExitGate)) > 0) state = this.store.snapshot() // 自动验收：准出全绿就收口
+    // Auto-acceptance is OFF in v8: Done is reached only through the human release approval after TEST (config.v8.autoAccept).
+    if (state.config.v8?.autoAccept === true && (await runAutoComplete(this, state, host.taskExitGate)) > 0) state = this.store.snapshot()
     const cfg = state.config.agents
     if (!cfg.enabled) return
     // 卡被删掉后，替它跑着的槽位要自己收回来，否则并发名额会被幽灵会话占死。
@@ -903,6 +604,9 @@ export class Dispatcher {
       if (this.busy(task.id)) continue
       // 「已完成」永远不派，哪怕 done 被勾进 autoStatuses。
       if (task.status === 'done') continue
+      // v8: a Cancelled card never runs again, and "Pending Acceptance" (Waiting for Human) belongs to the human gate.
+      if (task.v8?.cancelled) continue
+      if (task.status === 'accept') continue
       // 阻塞的卡停在原地等人处理，不自动往下派。
       if (task.blocked !== null && task.blocked !== undefined) {
         /* 条件型阻塞：条件满足了自动解除（人亲手挂的阻塞不在此列，见 block-until.js）。 */
@@ -951,7 +655,7 @@ export class Dispatcher {
           if (plan.waitMs > 0) continue
           await this.dispatchCard(task, column, `${task.id}:${task.status}:nudge:${plan.attempts + 1}`, {
             nudge: true,
-            instruction: nudgeInstruction(column, plan),
+            instruction: nudgeInstruction(column, plan, task, resolveJob(state.config.v8, task)),
           })
           continue
         }
@@ -989,6 +693,8 @@ export class Dispatcher {
   /** 催派次数用完：把卡挂成阻塞，等人补一句更具体的指令再「马上处理」。
    *  不挂阻塞的话，下次 tick 还会在同一张卡上循环判「已用尽」，看不出来需要人介入。 */
   async parkHandoff(task, column, plan) {
+    // v8: a silent run is a circuit-breaker failure; the gateway only blocks the card when the budget is spent.
+    if (await breakerForSilentRun({ store: this.store, host, task, column, plan, note: line => this.note(line) })) return
     const reason = `The AI ran ${plan.attempts} rounds in a row to completion without advancing this card (still in "${column.label}"); stopping to wait for a human: check what the card is missing, add a more specific instruction, then click "Handle now"`
     let parked = false
     await this.store.mutate(draft => {
@@ -1003,8 +709,8 @@ export class Dispatcher {
     if (parked !== true) return
     this.note(`Nudges exhausted; blocking ${task.id}`)
     emitEvent('agent/failed', { taskId: task.id, attempts: plan.attempts, exhausted: true, error: reason, by: 'System' })
-    if (typeof host.feishuBroadcast === 'function') {
-      host.feishuBroadcast(this.store.snapshot().config, `[AI did not advance] ${task.code || task.id} ${task.title}\n${reason}`)
+    if (typeof host.notifyHumans === 'function') {
+      host.notifyHumans(this.store.snapshot().config, `[AI did not advance] ${task.code || task.id} ${task.title}\n${reason}`)
         .catch(() => undefined)
     }
   }
@@ -1181,8 +887,9 @@ export class Dispatcher {
       throw new Error(`The "${column.label}" column has no owner yet: pick an expert on the card, or assign one under "Settings → Column Owners"`)
     }
     const expert = resolved.expert
-    const sessionId = sessionIdFor(task, expert.id)   // 换代后是 -g<N> 后缀（issue #243）
     const slot = `${task.id}#${expert.id}`
+    // v8: which Job/profile this run mounts (null for columns without a job, e.g. Pending Acceptance helper chats).
+    const plan = planV8Run(task, config)
     /* 同一张卡只允许一轮：手动派单与 tick 会在同一秒各起一个会话（真机 2026-11-26）。
        同槽位（同卡同专家）重派仍是替换，不算冲突。 */
     const otherRun = [...this.running.entries()]
@@ -1208,8 +915,22 @@ export class Dispatcher {
     const attempts = extra.manual === true
       ? 1
       : ((sameColumn || prior?.resume === true) ? previousAttempts + 1 : 1)
+    /* v8: claim through the board gateway, fresh session for isolated jobs, lessons before Plan / Build / Review
+       (non-blocking: see dispatch-v8.js / memory-loader.js). A rejected claim means no run starts. */
+    let memory = null
+    if (plan !== null) {
+      const prepared = await claimAndPrepare({ store: this.store, host, task, plan, config, note: line => this.note(line), appendHistory: (id, text) => this.appendHistory(id, text) })
+      task = prepared.task
+      memory = prepared.memory
+    }
+    const sessionId = sessionIdFor(task, expert.id)   // 换代后是 -g<N> 后缀（issue #243）
     this.running.set(slot, {
       taskId: task.id,
+      // v8: the Job and Agent profile of this run. Tool calls are checked against them (the caller's identity is
+      // the server-side one, never what the payload claims).
+      jobId: plan === null ? '' : plan.job.id,
+      profileId: plan === null ? '' : plan.profile.id,
+      runId: plan === null ? '' : plan.runId,
       sessionId,
       expert: expert.id,
       team: resolved.team?.id ?? '',
@@ -1220,7 +941,20 @@ export class Dispatcher {
       state: 'running',
     })
     try {
-      const agent = await this.ensureSession(sessionId, task, expert, cfg)
+      /* Model routing: the Agent profile's primary model on a fresh card, its FALLBACK model after the first failure.
+         If the routed model cannot even open a session (provider not installed), fall back to the expert's own model
+         and say so on the card instead of failing the run. */
+      const routed = plan !== null && config.v8?.routing !== 'experts' && (Number(task.agentFailures) || 0) < 1
+        ? modelForRun(plan.profile, Number(task.v8?.retry_count) || 0)
+        : null
+      let agent
+      try {
+        agent = await this.ensureSession(sessionId, task, expert, cfg, routed === null ? {} : { model: { provider: routed.gateway, model: routed.model } })
+      } catch (error) {
+        if (routed === null) throw error
+        await this.appendHistory(task.id, `Profile model ${routed.gateway}/${routed.model} is unavailable (${String(error?.message ?? error).slice(0, 120)}); using ${expert.name}'s own model for this run.`)
+        agent = await this.ensureSession(sessionId, task, expert, cfg, {})
+      }
       await markDispatch(this.store, task.id, {
         key,
         status: task.status,
@@ -1238,7 +972,9 @@ export class Dispatcher {
         const memory = await loadTeamMemory(this.store).catch(() => ({}))
         teamMemory = Array.isArray(memory[resolved.team.id]) ? memory[resolved.team.id] : []
       }
-      const prompt = buildExpertPrompt(task, expert, column, config, resolved.team, extra.instruction, requirement, this.store.snapshot(), teamMemory)
+      const modelSpec = plan === null ? null : modelForRun(plan.profile, Number(task.v8?.retry_count) || 0)
+      const prompt = buildExpertPrompt(task, expert, column, config, resolved.team, extra.instruction, requirement, this.store.snapshot(), teamMemory,
+        plan === null ? null : { job: plan.job, profile: plan.profile, model: modelSpec, memory, isolated: plan.job.isolated === true || isReviewJob(plan.job) })
       const via = await this.deliver(agent, sessionId, prompt)
       this.deliveryVia = via
       this.lastError = ''
@@ -1370,7 +1106,7 @@ export class Dispatcher {
    * the driver loop, so a followup message actually wakes a turn; the session
    * controller alone only records the conversation.
    */
-  async ensureSession(sessionId, task, expert, cfg) {
+  async ensureSession(sessionId, task, expert, cfg, options = {}) {
     const ctx = this.ctx
     const live = ctx.agents.get(sessionId)
     if (live !== undefined) return live
@@ -1445,6 +1181,7 @@ export class Dispatcher {
       task,
       // 卡派单在 worktree 隔离下要提权写主仓 .git；无卡会话没有 worktree，不提权。
       escalateForWorktree: String(cfg.isolation ?? 'none') === 'worktree',
+      modelOverride: options.model,
     })
   }
 
@@ -1455,12 +1192,12 @@ export class Dispatcher {
    * 只是没有卡、目录与标题不同。复制一份的逻辑迟早会漂：一边改了审批策略、另一边忘掉，
    * 表现就是「卡上能跑、会话里跑不动」。
    */
-  async mountAgentSession({ sessionId, expert, cfg, dir, workspace, title = '', task, escalateForWorktree = false }) {
+  async mountAgentSession({ sessionId, expert, cfg, dir, workspace, title = '', task, escalateForWorktree = false, modelOverride }) {
     const ctx = this.ctx
     let agent
     // A session created by the factory carries no model unless we hand one in;
     // without it every turn ends with "agent has no provider/model".
-    const agentOptions = this.modelFor(expert)
+    const agentOptions = this.modelFor(expert, modelOverride)
     // `meta.agentPreset` only snapshots the name — the tools/persona arrive
     // through the factory's setup callback, which mounts the preset into the
     // new agent's scope. Without it the card agent sees no shell and no fs.
@@ -1686,8 +1423,12 @@ export class Dispatcher {
    * 专家的 model 是唯一来源——旧的「角色模板」兜底已删（键是 expert.id，自定义
    * 专家永远命不中，等于死代码）。
    */
-  modelFor(expert) {
+  modelFor(expert, override) {
     const current = this.ctx.agentDefaultModel?.currentSelection?.()
+    // v8: the Agent profile's primary/fallback model (routed through a gateway such as OpenRouter) takes precedence.
+    if (override !== undefined && override !== null && String(override.provider ?? '') !== '' && String(override.model ?? '') !== '') {
+      return { provider: String(override.provider), model: String(override.model), ...(current?.reasoningEffort ? { reasoningEffort: current.reasoningEffort } : {}) }
+    }
     const configured = String(expert?.model ?? '').trim()
     if (typeof configured === 'string' && configured.trim() !== '') {
       const spec = configured.trim()
@@ -1728,7 +1469,7 @@ export class Dispatcher {
     agent.inject({
       id: `studio:${sessionId}:${stamp}:frame`,
       role: 'user',
-      content: [{ type: 'text', text: '[Requirements & Tasks Workspace · Dispatch] Below is the work instruction sent from the board. When finished you must call studio_task_comment to record the conclusion, and call studio_task_update to advance the card to the next column.' }],
+      content: [{ type: 'text', text: '[Requirements & Tasks Workspace · Dispatch] Below is the work instruction sent from the board. When finished, record the conclusion with studio_task_comment and report the outcome by emitting the matching event with studio_emit_event. You cannot move cards yourself: the control plane validates your event and updates the board.' }],
       source: { kind: 'user' },
     })
     agent.followup({
@@ -1773,7 +1514,13 @@ export function buildChatPrompt({ expert, team, topic, instruction, config }) {
 }
 
 /** The work order one expert (or a whole team) receives. */
-export function buildExpertPrompt(task, expert, column, config, team, instruction, requirement, state, teamMemory = []) {
+export function buildExpertPrompt(task, expert, column, config, team, instruction, requirement, state, teamMemory = [], v8 = null) {
+  /* Isolated runs (Reviewer / QA, fresh context) get the card WITHOUT any builder history: no discussion, no handoff,
+     no team memory. They judge the card, the diff and the evidence only. */
+  if (v8 !== null && v8.isolated === true) {
+    task = { ...task, comments: [], handoff: null, history: [] }
+    teamMemory = []
+  }
   const recent = (task.comments ?? []).slice(-6).map(entry => `- [${entry.author}] ${entry.body}`).join('\n')
   const members = team === undefined
     ? ''
@@ -1909,7 +1656,7 @@ export function buildExpertPrompt(task, expert, column, config, team, instructio
       return `\n${bare.length} test case(s) on this card have no executable assertion (they cannot run and do not count toward coverage): ${names}${bare.length > 5 ? ', …' : ''}.
 They cannot pass by being "marked as passed". When you have the matching verification conditions, use studio_task_add_cases to add the assertions (API: method + path + expectStatus; shell: command + expectExit; database: db; browser: browser; you may set tier=unit / integration / e2e); the tool trial-runs one case on the spot and returns the result to you; if you truly cannot add them, say why in a comment; do not leave empty shells.`
     })(),
-    (task.gitlabMR?.iid ?? 0) > 0 ? `\nLinked MR: !${task.gitlabMR.iid} ${task.gitlabMR.title} (${task.gitlabMR.state})${task.gitlabMR.url ? ` ${task.gitlabMR.url}` : ''}` : '',
+    changeRequestOf(task) !== null ? `\nLinked pull request: #${changeRequestOf(task).number} ${changeRequestOf(task).title} (${changeRequestOf(task).state}${changeRequestOf(task).draft ? ', draft' : ''})${changeRequestOf(task).url ? ` ${changeRequestOf(task).url}` : ''}` : '',
     task.coding !== null && task.coding !== undefined && codingSummary(task.coding) !== ''
       ? `\nAI Coding run record for this step: ${codingSummary(task.coding)}${task.coding.branch ? ` (branch ${task.coding.branch})` : ''}${task.coding.review.status === 'changes_requested' && task.coding.review.note ? `\nReview comments: ${task.coding.review.note}` : ''}`
       : '',
@@ -1954,13 +1701,13 @@ This comment is part of this stage's deliverables: without it, clarification/des
             '2. Use studio_test_run to have the platform really run them (send requests, compare status codes and response bodies, write back results, keep run records). **As soon as a case is judged fail, the platform automatically opens a bug card (linked to the same requirement, with this card as the parent task); do not create one by hand and do not create duplicates**.',
             '3. Three-line exit: each of the three lines must either have executable cases with results, or have "not applicable + reason" stated via studio_task_test_plan (for example this change only touches backend APIs and has no frontend change → e2e does not apply). The exit gate is judged on this; a missing line is blocked.',
             '4. Register a test report (studio_task_artifact, kind=report): per line the number of cases / passed / failed / not run, the actual results and reproduction paths of failures, and remaining risks.',
-            '5. All passed → advance to "Awaiting Acceptance"; any case failed → @ the developer and send it back to "In Development".',
+            '5. All passed → advance to "Pending Acceptance"; any case failed → @ the developer and send it back to "In Development".',
             '',
             `Current test progress of this card: ${planLine(summary)}.`,
             gaps.length === 0
               ? 'All three lines already have executable cases.'
               : `Gaps: ${gaps.map(gap => `${gap.label} (${gap.why})`).join(', ')} — add runnable cases, or state not applicable + reason via studio_task_test_plan.`,
-            task.bugSource == null ? '' : `\nThis card comes from bug ${task.bugSource.code || task.bugSource.taskId} (case "${task.bugSource.caseTitle}"). The fix has entered "In Test", and the platform reset the source case to pending: re-run this one case, and once it passes advance this card to "Awaiting Acceptance" and close the bug.`,
+            task.bugSource == null ? '' : `\nThis card comes from bug ${task.bugSource.code || task.bugSource.taskId} (case "${task.bugSource.caseTitle}"). The fix has entered "Pending Testing", and the platform reset the source case to pending: re-run this one case, and once it passes advance this card to "Pending Acceptance" and close the bug.`,
           ].join('\n')
         })()
       : '',
@@ -1969,9 +1716,9 @@ This comment is part of this stage's deliverables: without it, clarification/des
 - Reproduce first: state the trigger conditions, environment, actual result, and expected result; if you cannot reproduce it, say what information is missing.
 - Then locate the root cause: point out which layer / module / change caused it, and paste anything git log or git blame can back up.
 - Keep the fix minimal and change only code related to the bug; list the changed files, impact scope, and regression points in a comment.
-- When fixed, advance to "In Test" and give the reproduction steps and regression checklist to QA.`
+- When fixed, advance to "Pending Testing" and give the reproduction steps and regression checklist to QA.`
       : '',
-    task.gitlabIssue ? `\nGitLab Issue: ${task.gitlabIssue}` : '',
+    task.gitlabIssue ? `\nGitHub issue: ${task.gitlabIssue}` : '',
     task.blockedReason ? `\nPrevious blocked reason: ${task.blockedReason}` : '',
     /* 交接契约放在最近评论之前：评论是流水，决策/未决/风险才是下一棒先要看的结论面。 */
     handoffBlock(task.handoff),
@@ -1985,14 +1732,17 @@ This comment is part of this stage's deliverables: without it, clarification/des
     'How to work:',
     `1. First read the full content of this card with studio_task_get (id=${task.id}).`,
     '2. When you need to change code, work inside the working directory, in small, verifiable steps.',
-    '3. After each step, leave evidence with studio_task_comment: conclusion, changed files, commands run and their results. Before handing off to the next step, use the handoff of studio_task_update to state decisions / assumptions / open questions / risks / impact scope, so the next step does not have to guess from the comments.',
+    '3. After each step, leave evidence with studio_task_comment: conclusion, changed files, commands run and their results. Before handing off to the next step, use the handoff of studio_task_update to state decisions / assumptions / open questions / risks / impact scope, so the next step does not have to guess from the comments (studio_task_update can no longer change status or the blocked flag: only events can).',
     `   When calling, always set author to your own name "${expert.name}"; the board uses it to display human and AI messages separately.`,
     '4. Register what you produce: for documents/MRs/test cases/reports, record one with studio_task_artifact (kind + title + ref + content body); the system writes the body as a Markdown document under the "Requirement folder" of Feishu Drive; also put the key points in the artifacts field of studio_task_update.',
     '5. Tick checklist items one at a time with studio_task_check (with evidence); this step is only really done when the whole checklist is ticked.',
-    `6. When finished, use studio_task_update to advance the status to the next column (the current column is "${column.label}"); if you really cannot advance, call studio_task_block and state clearly where it is stuck; do not force it.`,
+    v8 === null
+      ? `6. When finished, report the outcome with studio_emit_event (the current column is "${column.label}"); you cannot move the card yourself. If you really cannot continue, emit run.heartbeat_or_fail with run_state "Failed" and a blocker_note; do not force it.`
+      : `6. The current column is "${column.label}". Report the outcome ONLY as described in the control-plane section below.`,
     team !== undefined
       ? '7. When you need other experts in the team to cooperate, write @TheirName in a comment and state what you want them to do; the board will dispatch the work to them.'
       : '7. Handle only this one card; do not change other cards in passing; stop when done and do not spin idly.',
+    v8 === null ? '' : v8PromptSection({ job: v8.job, profile: v8.profile, task, model: v8.model, memory: v8.memory, isolated: v8.isolated }),
   ].filter(line => line !== '').join('\n')
 }
 

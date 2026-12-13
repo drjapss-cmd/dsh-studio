@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Studio",
-    "description": "Product / architect / developer / QA multi-agent collaboration with a live work board; GitLab and Feishu connections are configured in the GUI."
+    "description": "Product / architect / developer / QA multi-agent collaboration with a live work board; GitHub, human alerts and the Jobs & Agents registry are configured in the GUI."
   },
   "shared": {
     "entry": {

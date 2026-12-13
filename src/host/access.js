@@ -15,6 +15,9 @@ export function isReadOnlyPost(route, body = {}) {
   if (READ_ONLY_POST_ROUTES.has(route)) return true
   const source = body !== null && typeof body === 'object' ? body : {}
   if (route === '/task/artifact') return String(source.action ?? '') === 'get'
+  // The Spec Importer preview (dryRun, the default) changes nothing.
+  if (route === '/spec/import') return source.dryRun !== false
+  if (route === '/v8/preflight') return true
   if (route === '/task/worktree') return String(source.action ?? '') === 'list'
   if (route === '/task/design') {
     const fields = ['link', 'status', 'note', 'diff', 'spec', 'drafts', 'chosenId']
@@ -29,6 +32,8 @@ export function isReadOnlyPost(route, body = {}) {
 /** 这个请求需要什么权限：读、写、还是管理员。 */
 export function accessLevelFor(route, method) {
   if (method !== 'POST') return 'read'
+  // Signed webhooks authenticate by HMAC in the handler; there is no member to check.
+  if (SIGNED_WEBHOOK_ROUTES.has(route)) return 'read'
   return ADMIN_ROUTES.has(route) ? 'admin' : 'write'
 }
 
@@ -123,6 +128,11 @@ export const PUBLIC_INTAKE_ROUTES = new Set([
   '/health',
 ])
 
+/** Server-to-server doors authenticated by an HMAC signature inside the handler (GitHub webhooks, the CI step that reports
+ *  E2E / TEST deploy results). They have no browser session, so they are exempt from the "no session" rejection only:
+ *  the Host/Origin fence still applies, and the handler refuses anything whose signature does not verify. */
+export const SIGNED_WEBHOOK_ROUTES = new Set(['/v8/webhook/github', '/v8/events/ci'])
+
 /** requestRejection 的结论 → 我们的处置。返回 null 表示放行，否则是 { status, code, error }。
  *
  *  为什么按值分开处置：宿主把「没有会话」和「Host 不对」压成两个不同的状态码，
@@ -137,7 +147,7 @@ export function trustRejectionOutcome(rejection, route) {
       error: 'This is not a same-origin request from this machine (the Host/Origin check failed): cross-site pages and DNS rebinding cannot call these endpoints.',
     }
   }
-  if (rejection === 401 && PUBLIC_INTAKE_ROUTES.has(route)) return null
+  if (rejection === 401 && (PUBLIC_INTAKE_ROUTES.has(route) || SIGNED_WEBHOOK_ROUTES.has(route))) return null
   return {
     status: 401,
     code: 'login_required',
@@ -247,8 +257,8 @@ export const DESTRUCTIVE_ROUTES = new Map([
   ['/requirement/delete', 'DELETE'],
   ['/release/delete', 'DELETE'],
   ['/projects/delete', 'DELETE'],
-  ['/repos/delete', 'DELETE'],
-  ['/bots/delete', 'DELETE'],
+  ['/github/repo/delete', 'DELETE'],
+  ['/alerts/endpoint/delete', 'DELETE'],
   ['/experts/delete', 'DELETE'],
   ['/teams/delete', 'DELETE'],
   ['/suite/delete', 'DELETE'],

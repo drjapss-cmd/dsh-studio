@@ -22,6 +22,13 @@ export const TOOL_ACCESS = {
   studio_workload: 'read',
   studio_burndown: 'read',
   studio_costs: 'read',
+  studio_card_read: 'read',
+  studio_preflight: 'read',
+  studio_memory_index: 'read',
+  studio_spec_slice: 'read',
+  /** v8 board gateway: validated events are the only way an agent changes the board. */
+  studio_emit_event: 'write',
+  studio_github_pr: 'write',
   studio_task_create: 'write',
   studio_task_update: 'write',
   studio_task_comment: 'write',

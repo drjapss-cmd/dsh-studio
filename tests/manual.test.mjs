@@ -39,9 +39,9 @@ test('manual: README 与 AGENTS 都链到它（不然没人找得到）', () => 
 })
 
 test('manual: 门禁与默认值描述和代码一致', () => {
-  // 两道闸门默认开：文档说「默认都开」，代码 defaultConfig 里也应是 true
+  // v8: the Design Gate is OFF by default (docs/V8.md); the review gate stays on. The legacy manual says "both on" -- its note points to docs/V8.md.
   const domain = readFileSync(join(repo, 'src', 'host', 'domain.js'), 'utf8')
-  assert.match(domain, /design: \{ enabled: true/, '设计闸门默认值变了，手册 §4 要同步')
+  assert.match(domain, /design: \{ enabled: false/, 'the Design Gate default changed: docs/V8.md must say so')
   assert.match(domain, /reviewGate: \{ enabled: true/, '评审闸门默认值变了，手册 §4 要同步')
   assert.match(manual, /默认都开/, '手册 §4 要写清闸门默认状态')
 })

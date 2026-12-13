@@ -187,7 +187,7 @@ export function devPlaybook(task) {
     '4) Self-test in layers: run unit tests for the functions you changed; for API/data changes, verify with requests or scripts; run the project check command (studio_task_quality). Paste commands and results into a comment; for anything you cannot run, state why and who needs to verify it in which environment.',
     '5) Run record: register with studio_task_coding the agent/model, branch, commits (sha + message + file count), changed files, total/passed unit tests, and requirement baseline. "Done" without a registered run record does not count as done.',
     '6) Deliverables: studio_task_artifact (implementation notes / change list / MR link, with body).',
-    '7) Hand off to review: the handoff states decisions/assumptions/open questions/risks/impact scope; tick checklist items one by one with evidence, advance to "In Review", and @ the reviewer stating "what to focus on".',
+    '7) Hand off to review: the handoff states decisions/assumptions/open questions/risks/impact scope; tick checklist items one by one with evidence, advance to "Pending Review", and @ the reviewer stating "what to focus on".',
     '',
     `Current: ${facts}.`,
   ].join('\n')
@@ -209,7 +209,7 @@ export function reviewPlaybook(task) {
     '2) Check in four layers, item by item: correctness (does it meet every acceptance criterion) → boundaries and exceptions (empty / over-limit / concurrency / failure rollback) → readability and consistency (naming / layering / duplication / dependencies) → performance and security (N+1, privilege escalation, injection, sensitive information).',
     '3) Cross-check against the run record: are all changed files registered, are the commits on the branch, do the unit-test counts add up; if not, send it back.',
     '4) State the verdict clearly: studio_task_coding action=review (approved / changes_requested + specific issues: file / line / why / how to fix). Requested changes must be actionable; do not say "optimize it a bit more".',
-    '5) Approved → advance to "In Test"; not approved → @Developer and send it back to "In Development".',
+    '5) Approved → advance to "Pending Testing"; not approved → @Developer and send it back to "In Development".',
     '',
     facts,
   ].join('\n')

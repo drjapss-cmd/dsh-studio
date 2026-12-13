@@ -62,8 +62,8 @@ test('sign-off route: override must be declared before store.mutate (between 0.4
   assert.ok(declared < used, 'override must be declared before use (it used to be declared inside an if block, and using it in mutate threw ReferenceError)')
 })
 
-// issue #9 item 3: the review gate used to be checked only at "Done", so Awaiting Review → In Test passed straight through.
-test('review gate: code review must have a verdict before In Test (on by default)', async () => {
+// issue #9 item 3: the review gate used to be checked only at "Done", so Awaiting Review → Pending Testing passed straight through.
+test('review gate: code review must have a verdict before Pending Testing (on by default)', async () => {
   const { reviewGate } = await import('../src/host/quality.js')
   const pending = { coding: { review: { status: 'pending' } } }
   const approved = { coding: { review: { status: 'approved' } } }
@@ -125,7 +125,7 @@ test('while a child card is unfinished the parent card cannot close (childTaskBl
   const openBug = { id: 'b1', code: 'BUG-001', parent: 'p1', status: 'accept', signoff: null }
   const state = (tasks) => ({ tasks, config: {}, requirements: [] })
 
-  // Child card still in Awaiting Acceptance → blocked
+  // Child card still in Pending Acceptance → blocked
   let blockers = childTaskBlockers(state([parent, openBug]), parent)
   assert.equal(blockers.length, 1)
   assert.match(blockers[0], /1 child cards are not finished.*BUG-001/)
@@ -162,7 +162,7 @@ test('a same-column submit is not an advance: does not clear the block and does 
     assert.notEqual(task.blocked, null, 'a same-column submit must not incidentally clear the block')
     assert.equal(task.history.some(entry => String(entry.note ?? '') === 'unblocked'), false, 'must not write a fake unblock history entry')
 
-    // Really moving to the In Test column: the gate applies as usual.
+    // Really moving to the Pending Testing column: the gate applies as usual.
     await store.mutate(state => {
       state.tasks.push({
         id: 't-move', code: 'DEV-010', title: 'Real column move', status: 'dev', role: 'dev',
@@ -225,7 +225,7 @@ test('when the design requests changes and the card is pushed toward development
   assert.equal(designRedirect(config, { status: 'design', design: null }, 'dev'), null, 'no design record is not blocked')
 })
 
-test('auto-acceptance: Awaiting Acceptance + green exit gate closes out and writes a system acceptance record', async () => {
+test('auto-acceptance: Pending Acceptance + green exit gate closes out and writes a system acceptance record', async () => {
   const { AUTO_ACCEPTOR, autoAcceptNote, runAutoComplete, shouldAutoComplete } = await import('../src/host/auto-accept.js')
   const card = {
     id: 't1', code: 'DEV-001', status: 'accept', blocked: null,
@@ -235,7 +235,7 @@ test('auto-acceptance: Awaiting Acceptance + green exit gate closes out and writ
     coding: { review: { status: 'approved' } },
   }
   assert.equal(shouldAutoComplete(card, { ready: true }), true)
-  assert.equal(shouldAutoComplete({ ...card, status: 'dev' }, { ready: true }), false, 'only cards in Awaiting Acceptance are closed')
+  assert.equal(shouldAutoComplete({ ...card, status: 'dev' }, { ready: true }), false, 'only cards in Pending Acceptance are closed')
   assert.equal(shouldAutoComplete(card, { ready: false }), false, 'not closed when the exit gate has not passed')
   assert.equal(shouldAutoComplete({ ...card, blocked: { reason: 'x' } }, { ready: true }), false, 'blocked cards are not closed')
   assert.equal(shouldAutoComplete(card, { ready: true }, { live: true }), false, 'leave it alone while the session is still running')

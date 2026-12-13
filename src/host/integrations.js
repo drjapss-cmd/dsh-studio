@@ -1,35 +1,44 @@
-// dsh-studio · 集成层：GitLab / 飞书 / 平台健康
-// 从 index.js 拆出（P1 第三步）。本模块不 import index.js，宿主级能力由 configureIntegrations() 注入。
+// dsh-studio · integration layer: GitHub / webhook alerts / platform health.
+//
+// Replaces the self-hosted GitLab client and the Feishu group-bot hooks:
+//   • GitHub  – branches, draft/open PRs, GitHub Actions CI status, head_commit_sha tracking. NEVER merges.
+//   • Alerts  – generic / Slack-style webhooks for Waiting for Human, Blocked and circuit-breaker escalations.
+//
+// This module does not import index.js; host capabilities are injected via configureIntegrations().
 
-import { randomBytes } from 'node:crypto'
-import { STATUSES, mergeCoding } from './domain.js'
+import { STATUSES } from './domain.js'
 import { MERGE_GATE_NAME, mergeGateFor, mergeGateLine, mergeGateNeedsRefresh, sanitizeMergeGate } from './merge-gate.js'
 import { emitEvent } from './events.js'
-import { withClarifyHistoryItem } from './acceptance.js'
+import {
+  GithubError, branchNameFor, commentOnPullRequest, createBranch, getCiStatus, getPullRequest, githubReady, githubRequest,
+  listOpenPullRequests, matchPrToCard, normalizePr, openPullRequest, postCommitStatus, testDeployConfigured, triggerTestDeploy,
+} from './github.js'
+import { ALERT_KINDS, alertForTransition, sendAlert } from './alerts.js'
+import { applyHeadUpdate } from './v8-events.js'
+import { v8PositionOf } from './v8-contract.js'
+import { changeRequestOf } from './change-request.js'
 
-let host = { newTaskId: () => '', serviceOf: () => null, getStore: () => null }
+let host = { newTaskId: () => '', serviceOf: () => undefined, getStore: () => null, createTask: null, submitEvent: null }
 
-/** 由 index.js 在 mount 时注入宿主能力（不反向 import，避免成环）。 */
+/** Injected by index.js at mount time (no reverse import, to avoid cycles). */
 export function configureIntegrations(services) {
   host = { ...host, ...(services ?? {}) }
 }
 
-
-/** Last outcome of the GitLab / Feishu side calls, for the panel. */
+/** Last outcome of the GitHub / alert side calls, for the panel. */
 export const INTEGRATION = { lastError: '', lastAt: 0, lastSyncError: '', lastPushError: '' }
 
 /**
- * 外部集成的健康度。以前这些失败只写日志，人看不到；现在每条通道都记
- * 「最近一次成功 / 失败 / 连续失败次数」，面板上直接亮红。
+ * Health of every external channel: last success / failure and consecutive failures.
+ * Failures used to be log-only; now the Settings panel shows them in red.
  */
 const CHANNELS = {
-  feishu: { label: 'Feishu group notifications', hint: 'Webhook that posts a message to the group when a card changes status' },
-  gitlab: { label: 'GitLab', hint: 'Pull issues, write back comments, reconcile MRs' },
-  drive: { label: 'Feishu Drive archive', hint: 'Requirement folders and deliverable documents (lark-cli)' },
-  /* WeKnora 出口以前不进健康面板：填错了只能等第一次归档才炸，面板上永远是绿的。 */
-  weknora: { label: 'WeKnora knowledge base', hint: 'Deliver deliverables to the knowledge base (retrieve capability)' },
+  github: { label: 'GitHub', hint: 'Branches, pull requests, GitHub Actions status and head_commit_sha tracking' },
+  alerts: { label: 'Human alerts', hint: 'Slack-style / generic webhook alerts: Waiting for Human, Blocked, circuit-breaker escalations' },
+  drive: { label: 'Document archive', hint: 'Optional requirement folders and deliverable documents (disabled unless configured)' },
+  weknora: { label: 'WeKnora knowledge base', hint: 'Deliverables pushed to the knowledge base (retrieval)' },
   worktree: { label: 'Code isolation', hint: 'Creation and cleanup of git worktrees' },
-  webhook: { label: 'Outbound webhook', hint: 'Push card transitions / test case failures / gates / regression results to external systems' },
+  webhook: { label: 'Outbound webhooks', hint: 'Card moves / failed cases / gates / regression results pushed to external systems' },
 }
 const HEALTH = new Map()
 export function healthState(channel) {
@@ -52,13 +61,12 @@ export function healthState(channel) {
 }
 
 /**
- * 集成健康不是看板数据：放 meta 的 side 键，重启后还在，但既不动 revision 也不追加快照。
- * 每几秒变一次的计数要是进 state，客户端会以为业务数据变了。
+ * Integration health is not board data: it lives in a meta side key, survives restarts, and never bumps the
+ * revision or adds a snapshot (counters that change every few seconds would make clients think the board changed).
  */
 const HEALTH_KEY = 'integration-health'
 let flushTimer = null
 
-/** 把内存里的健康表写回库；同一批变化只落一次盘。 */
 function flushHealth() {
   const store = host.getStore?.()
   if (store === undefined || store === null || typeof store.writeSide !== 'function') return
@@ -73,7 +81,7 @@ function scheduleHealthFlush() {
   flushTimer.unref?.()
 }
 
-/** 启动时读回上一次的健康表：重启不该让四条通道全部回到「还没用过」。 */
+/** Read the previous health table back on boot so a restart does not reset every channel to "never used". */
 export function restoreHealth() {
   const store = host.getStore?.()
   if (store === undefined || store === null || typeof store.readSide !== 'function') return
@@ -83,7 +91,7 @@ export function restoreHealth() {
       if (entry === null || typeof entry !== 'object') continue
       HEALTH.set(channel, { ...healthState(channel), ...entry, channel })
     }
-  }).catch(() => { /* 读不回来就按全新启动 */ })
+  }).catch(() => { /* start fresh */ })
 }
 
 /** Record one integration attempt. Never throws: health tracking must not break the caller. */
@@ -116,40 +124,34 @@ export function markHealth(channel, outcome, detail = '') {
 }
 
 /**
- * 连着坏到阈值就升级到另一个群（或同群的机器人）：只在跨过阈值的那一次发，避免刷屏。
- * 用独立的 escalateWebhook，和日常通知分开，坏消息不会淹在状态流里。
+ * A channel that keeps failing escalates to the alert endpoints once, when it crosses the threshold
+ * (config.alerts.escalateAfter, default 3), so bad news does not drown in the status stream.
+ * The `alerts` channel itself never escalates through itself.
  */
 export function escalateHealth(channel, entry) {
   try {
+    if (channel === 'alerts') return
     const state = host.getStore()?.snapshot()
     if (state === undefined) return
-    const hook = String(state.config.feishu.escalateWebhook ?? '').trim()
-    const after = Math.max(1, Number(state.config.feishu.escalateAfter) || 3)
-    if (hook === '' || entry.failures !== after) return
+    const after = Math.max(1, Number(state.config.alerts?.escalateAfter) || 3)
+    if (entry.failures !== after) return
     const label = CHANNELS[channel]?.label ?? channel
-    void feishuPush(hook, `[Integration alert] ${label} has failed ${entry.failures} times in a row\nLatest error: ${entry.lastError}\nLatest time: ${new Date(entry.lastErrorAt).toLocaleString('en-US')}\nCheck Settings → Integration Health, or confirm manually whether it is safe to continue.`)
+    void sendAlert(state.config, {
+      kind: 'escalation',
+      level: 'critical',
+      card: { id: '', code: '', title: `${label} integration` },
+      detail: `${label} has failed ${entry.failures} times in a row. Latest error: ${entry.lastError}. Check Settings → Integration health.`,
+    }, { markHealth })
   } catch {
-    /* 升级失败只能算了，不能反过来污染健康表 */
+    /* an escalation failure must not pollute the health table */
   }
 }
 
-/** Snapshot for the panel: only the channels that were actually used. */
+/** Snapshot for the panel: every known channel, with state idle | ok | error. */
 export function healthReport() {
   const channels = []
   for (const [channel, meta] of Object.entries(CHANNELS)) {
-    const entry = HEALTH.get(channel) ?? {
-      channel,
-      label: meta.label,
-      hint: meta.hint,
-      ok: null,
-      at: 0,
-      lastOkAt: 0,
-      lastErrorAt: 0,
-      lastError: '',
-      failures: 0,
-      attempts: 0,
-      skipped: 0,
-    }
+    const entry = HEALTH.get(channel) ?? { channel, label: meta.label, hint: meta.hint, ok: null, at: 0, lastOkAt: 0, lastErrorAt: 0, lastError: '', failures: 0, attempts: 0, skipped: 0 }
     channels.push({
       channel,
       label: entry.label,
@@ -169,640 +171,361 @@ export function healthReport() {
   return { channels, broken: broken.length, checkedAt: Date.now() }
 }
 
+/* ── GitHub ───────────────────────────────────────────────────────────────── */
 
-/** Auto-sync timer for GitLab; created in apply(), read by the status route. */
-
-/** The live dispatcher, so tools can fan a mention out to an expert. */
-/** 健康表在 emit 时需要读配置（升级 webhook 与阈值），这里留一个可空引用。 */
-
+/** A repository entry is usable when it has a repo slug and a token (its own or the global one). */
 export function projectReady(config, project) {
-  if (project === undefined) return false
-  const url = project.url || config.gitlab.url
-  const token = project.token || config.gitlab.token
-  return url.length > 0 && token.length > 0 && project.project.length > 0
+  return githubReady(config, project)
 }
 
-export function gitlabReady(config) {
-  return (config.gitlab.projects ?? []).some(project => projectReady(config, project))
+export function githubConfigured(config) {
+  return (config.github?.projects ?? []).some(project => githubReady(config, project))
 }
 
-/** One GitLab REST call against one configured repository. */
-export async function gitlabRequest(config, project, path, init) {
-  const { quiet, ...rest } = init ?? {}
-  const base = (project.url || config.gitlab.url).replace(/\/+$/, '')
-  const token = project.token || config.gitlab.token
-  const slug = encodeURIComponent(project.project)
-  const headers = { 'PRIVATE-TOKEN': token }
-  if (rest?.body !== undefined) headers['content-type'] = 'application/json'
-  let response
-  try {
-    response = await fetch(`${base}/api/v4/projects/${slug}${path}`, { ...rest, headers })
-  } catch (error) {
-    if (quiet !== true) markHealth('gitlab', 'fail', `Cannot reach GitLab: ${error?.message ?? error}`)
-    throw error
+const deps = () => ({ markHealth })
+
+/** One REST call (health-tracked). Exposed for the panel's "test connection" button. */
+export function githubCall(config, project, path, init) {
+  return githubRequest(config, project, path, init, deps())
+}
+
+/** Which configured repository a card belongs to: explicit githubProject → service repo → project's first repo → the only repo. */
+export function projectOf(config, task) {
+  const list = config.github?.projects ?? []
+  const explicit = String(task.githubProject ?? '')
+  if (explicit !== '') {
+    const found = list.find(project => project.id === explicit)
+    if (found !== undefined) return found
   }
-  if (!response.ok) {
-    const detail = (await response.text()).slice(0, 300)
-    // quiet 的调用（可选端点：changes / commits / test_report …）失败不该把整条通道判成不可用，
-    // 否则一个没开 CI 的仓库会把「GitLab 已接通」直接翻成故障。
-    if (quiet !== true) markHealth('gitlab', 'fail', `HTTP ${response.status} ${detail}`)
-    throw new Error(`GitLab ${response.status}: ${detail}`)
+  const service = host.serviceOf(config, task)
+  if (service !== undefined && service !== null && String(service.repoId ?? '') !== '') {
+    const found = list.find(project => project.id === service.repoId)
+    if (found !== undefined) return found
   }
-  if (quiet !== true) markHealth('gitlab', 'ok')
-  if (response.status === 204) return null
-  return await response.json()
+  const work = (config.projects ?? []).find(entry => entry.id === task.project)
+  for (const repoId of work?.repos ?? []) {
+    const found = list.find(project => project.id === repoId)
+    if (found !== undefined) return found
+  }
+  return list.length === 1 ? list[0] : undefined
 }
 
-/**
- * Pull open issues in as cards, one repository at a time. A card keeps the
- * project it came from (`gitlabProject`) and is matched on (project, iid) so
- * two repositories can both have issue #12.
- */
-/** 一条 MR 的流水线、逐条提交、真实改动与 CI 单测结果（拿不到就当没有，不算失败）。 */
-export async function gitlabMergeRequestDetail(config, project, iid) {
+/** PR facts for reconciliation with the card's self-reported coding record: pipeline, changed files, commits, CI. */
+export async function githubPullRequestDetail(config, project, number) {
   const detail = { pipeline: null, changes: null, commits: [], ci: null }
+  let pr = null
+  try { pr = await getPullRequest(config, project, number, deps()) } catch { return detail }
   try {
-    const pipelines = await gitlabRequest(config, project, `/merge_requests/${iid}/pipelines`, { quiet: true })
-    const latest = Array.isArray(pipelines) ? pipelines[0] : undefined
-    if (latest !== undefined) {
-      detail.pipeline = {
-        id: Number(latest.id) || 0,
-        status: String(latest.status ?? ''),
-        ref: String(latest.ref ?? ''),
-        url: String(latest.web_url ?? ''),
-        at: Date.now(),
-      }
+    const status = await getCiStatus(config, project, pr.head_commit_sha, deps())
+    detail.pipeline = { id: 0, status: status.state === 'green' ? 'success' : status.state === 'red' ? 'failed' : 'running', ref: pr.head_ref, url: status.url, at: Date.now() }
+    const total = status.total
+    if (total > 0) {
+      const passed = status.signals.filter(signal => signal.state === 'success').length
+      detail.ci = { total, passed, failed: status.signals.filter(signal => signal.state === 'failure').length, skipped: 0, source: 'check-runs' }
     }
-  } catch { /* 没开 CI 或没权限，不算错 */ }
+  } catch { /* no CI configured: not an error */ }
   try {
-    const payload = await gitlabRequest(config, project, `/merge_requests/${iid}/changes`, { quiet: true })
-    const list = Array.isArray(payload?.changes) ? payload.changes : []
+    const files = await githubRequest(config, project, `/pulls/${number}/files?per_page=100`, { quiet: true }, deps())
     detail.changes = {
-      files: list.slice(0, 300).map((entry, index) => ({
+      files: (Array.isArray(files) ? files : []).slice(0, 300).map((file, index) => ({
         id: `f${index + 1}`,
-        path: String(entry.new_path ?? entry.old_path ?? '').slice(0, 300),
-        change: entry.new_file === true ? 'added' : entry.deleted_file === true ? 'deleted' : 'modified',
-        additions: 0,
-        deletions: 0,
+        path: String(file.filename ?? '').slice(0, 300),
+        change: file.status === 'added' ? 'added' : file.status === 'removed' ? 'deleted' : 'modified',
+        additions: Number(file.additions) || 0,
+        deletions: Number(file.deletions) || 0,
       })),
-      commits: Number(payload?.commits_count) || 0,
+      commits: 0,
     }
-  } catch { /* 同上 */ }
-  // 逐条提交：「自报 3 个提交」和「这 3 个提交真的在这个 MR 里」是两件事，后者要 sha 对得上。
+  } catch { /* optional */ }
   try {
-    const list = await gitlabRequest(config, project, `/merge_requests/${iid}/commits?per_page=100`, { quiet: true })
-    if (Array.isArray(list)) {
-      detail.commits = list.slice(0, 100).map((entry, index) => ({
-        id: String(entry?.id ?? entry?.short_id ?? `c${index + 1}`).slice(0, 60),
-        sha: String(entry?.short_id ?? entry?.id ?? '').slice(0, 40),
-        title: String(entry?.title ?? entry?.message ?? '').split('\n')[0].slice(0, 160),
-        author: String(entry?.author_name ?? '').slice(0, 60),
+    const commits = await githubRequest(config, project, `/pulls/${number}/commits?per_page=100`, { quiet: true }, deps())
+    if (Array.isArray(commits)) {
+      detail.commits = commits.slice(0, 100).map((entry, index) => ({
+        id: String(entry?.sha ?? `c${index + 1}`).slice(0, 60),
+        sha: String(entry?.sha ?? '').slice(0, 40),
+        title: String(entry?.commit?.message ?? '').split('\n')[0].slice(0, 160),
+        author: String(entry?.commit?.author?.name ?? '').slice(0, 60),
       }))
+      if (detail.changes !== null) detail.changes.commits = detail.commits.length
     }
-  } catch { /* 同上 */ }
-  /* GitLab 15.3（极狐 CE 实测）的 /changes **不再返回 commits_count**：字段列表里有
-     changes_count / overflow，没有提交数。以前只认 commits_count，于是「自报 1 个提交、MR 里 1 个」
-     被判成「MR 里是 0 个」——真机上直接误伤。commits 端点已经拿到了逐条提交，用它兜底。 */
-  if (detail.changes !== null && detail.changes.commits === 0 && detail.commits.length > 0) {
-    detail.changes.commits = detail.commits.length
-  }
-  // 单测结果：GitLab 的 test_report 就是流水线跑出来的测试汇总；仓库没产出报告就退一步数 job 成败。
-  if (detail.pipeline !== null && detail.pipeline.id > 0) {
-    try {
-      const report = await gitlabRequest(config, project, `/pipelines/${detail.pipeline.id}/test_report`, { quiet: true })
-      const total = Number(report?.total_count) || 0
-      if (total > 0) {
-        detail.ci = {
-          total,
-          passed: Number(report.success_count) || 0,
-          failed: Number(report.failed_count) || 0,
-          skipped: (Number(report.skipped_count) || 0) + (Number(report.error_count) || 0),
-          source: 'test_report',
-        }
-      }
-    } catch { /* 老版本 GitLab 或权限不够 */ }
-    if (detail.ci === null) {
-      try {
-        const jobs = await gitlabRequest(config, project, `/pipelines/${detail.pipeline.id}/jobs?per_page=100`, { quiet: true })
-        if (Array.isArray(jobs) && jobs.length > 0) {
-          detail.ci = {
-            total: jobs.length,
-            passed: jobs.filter(job => job?.status === 'success').length,
-            failed: jobs.filter(job => job?.status === 'failed').length,
-            skipped: jobs.filter(job => job?.status === 'skipped' || job?.status === 'canceled').length,
-            source: 'jobs',
-          }
-        }
-      } catch { /* 同上 */ }
-    }
-  }
+  } catch { /* optional */ }
   return detail
 }
 
+/** Record the PR on the card (and track its head commit). Runs inside store.mutate. */
+export function recordPullRequest(task, pr, project, ci = null, now = Date.now()) {
+  task.githubProject = project.id
+  task.githubPr = {
+    number: pr.number,
+    url: pr.url,
+    title: pr.title.slice(0, 200),
+    state: pr.state,
+    draft: pr.draft,
+    head_ref: pr.head_ref,
+    head_commit_sha: pr.head_commit_sha,
+    merged: pr.merged,
+    merge_commit_sha: pr.merge_commit_sha,
+    repo: project.repo,
+    ci: ci === null ? (task.githubPr?.ci ?? null) : { state: ci.state, url: ci.url, at: now },
+    at: now,
+  }
+  if (pr.head_commit_sha !== '') applyHeadUpdate(task, pr.head_commit_sha, now, 'GitHub')
+}
+
 /**
- * 把 MR 和卡对上：先按「分支名里带卡号」认（一卡一 worktree 时分支就是 task/DEV-001），
- * 再按 issue 的 related_merge_requests 兜一次。对上之后记流水线状态与真实改动文件，
- * 开发中的卡一旦有打开的 MR 就自动进「待评审」——评审不是靠人盯着看。
+ * Sync open pull requests onto cards for one repository: match by the `studio-card` marker or the branch name,
+ * record the PR, its CI state and head_commit_sha. A moved head commit voids earlier review passes
+ * (see applyHeadUpdate). Syncing NEVER moves a card between columns: only control-plane events do.
  */
-export async function gitlabSyncMergeRequests(store, config, project) {
+export async function githubSyncPullRequests(store, config, project) {
   const state = store.snapshot()
-  const byCode = new Map()
-  for (const task of state.tasks) {
-    const code = String(task.code ?? '').toLowerCase()
-    if (code.length > 0) byCode.set(code, task)
-  }
-  const seen = new Map()
-  let listed = []
-  try {
-    listed = await gitlabRequest(config, project, '/merge_requests?state=opened&per_page=50&order_by=updated_at')
-  } catch { listed = [] }
-  for (const mr of Array.isArray(listed) ? listed : []) {
-    const iid = Number(mr.iid) || 0
-    if (iid === 0) continue
-    const branch = String(mr.source_branch ?? '').toLowerCase()
-    const direct = state.tasks.find(task => String(task.gitlabProject ?? '') === project.id && (task.gitlabMR?.iid ?? 0) === iid)
-    const hit = direct ?? [...byCode.entries()].find(([code]) => branch.includes(code))?.[1]
-    if (hit === undefined) continue
-    seen.set(hit.id, mr)
-  }
-  const candidates = state.tasks
-    .filter(task => String(task.gitlabProject ?? '') === project.id)
-    .filter(task => Number.isFinite(Number(task.gitlabIid)) && Number(task.gitlabIid) > 0)
-    .filter(task => !seen.has(task.id))
-    .filter(task => task.status === 'dev' || task.status === 'review' || (task.gitlabMR?.iid ?? 0) === 0)
-    .slice(0, 12)
-  for (const task of candidates) {
-    const list = await gitlabRequest(config, project, `/issues/${Number(task.gitlabIid)}/related_merge_requests`).catch(() => [])
-    if (!Array.isArray(list) || list.length === 0) continue
-    const mr = list.find(item => item.state === 'opened') ?? list[0]
-    if (Number(mr?.iid) > 0) seen.set(task.id, mr)
-  }
+  const list = await listOpenPullRequests(config, project, deps())
   let matched = 0
-  for (const [taskId, mr] of seen) {
-    const task = state.tasks.find(entry => entry.id === taskId)
-    if (task === undefined) continue
-    const iid = Number(mr.iid) || 0
-    const next = {
-      iid,
-      url: String(mr.web_url ?? ''),
-      title: String(mr.title ?? '').slice(0, 200),
-      state: String(mr.state ?? ''),
-      sourceBranch: String(mr.source_branch ?? ''),
-      targetBranch: String(mr.target_branch ?? ''),
-      updatedAt: Date.now(),
-    }
-    const headSha = String(mr.sha ?? '')   // MR 的头提交：合并门禁的状态要挂在它上面
-    const detail = await gitlabMergeRequestDetail(config, project, iid)
-    if (detail.pipeline !== null) next.pipeline = detail.pipeline
-    const same = (task.gitlabMR?.iid ?? 0) === iid
-      && (task.gitlabMR?.state ?? '') === next.state
-      && (task.gitlabMR?.pipeline?.id ?? 0) === (next.pipeline?.id ?? 0)
-      && (task.gitlabMR?.pipeline?.status ?? '') === (next.pipeline?.status ?? '')
-    if (same) {
-      // 状态/流水线都没动，但换了新提交：门禁要跟着走（只在真的变了时才会重发）
-      await refreshMergeGate(store, taskId, headSha)
-      continue
-    }
-    await store.mutate(draft => {
-      const target = draft.tasks.find(entry => entry.id === taskId)
-      if (target === undefined) return
-      target.gitlabMR = { ...(target.gitlabMR ?? { iid: 0, state: '' }), ...next }
-      target.updatedAt = Date.now()
-      // MR 里改了哪些文件 = 研发自报之外的真实证据；研发没登记就自动补上。
-      if (detail.changes !== null && ((target.coding?.files ?? []).length === 0)) {
-        target.coding = mergeCoding(target.coding ?? null, {
-          branch: next.sourceBranch,
-          files: detail.changes.files,
-          commits: Array.from({ length: Math.min(detail.changes.commits, 20) }, (_, index) => ({
-            id: `g${index + 1}`,
-            sha: '',
-            message: `Commit ${index + 1} of MR !${iid}`,
-            at: 0,
-            files: 0,
-            additions: 0,
-            deletions: 0,
-          })),
-        })
-      }
-      if (next.state === 'opened' && target.status === 'dev') {
-        const from = target.status
-        target.status = 'review'
-        target.role = 'architect'
-        target.expert = ''
-        target.history = [...(target.history ?? []), { at: Date.now(), by: 'gitlab', status: 'review', note: `MR !${iid} submitted, moved to In Review` }]
-        target.comments = [...(target.comments ?? []), {
-          id: `${Date.now()}-${randomBytes(3).toString('hex')}`,
-          at: Date.now(),
-          author: 'GitLab',
-          kind: 'agent',
-          body: `MR !${iid} linked to this card: ${next.title}\n${next.url}\n\nDevelopment is finished; automatically advanced to "In Review" (previous column: ${from}).${next.pipeline === undefined ? '' : `\nPipeline: ${next.pipeline.status}`}`,
-        }]
-      } else if (next.state === 'merged' && (target.status === 'dev' || target.status === 'review')) {
-        const from = target.status
-        target.status = 'test'
-        target.role = 'qa'
-        target.expert = ''
-        target.history = [...(target.history ?? []), { at: Date.now(), by: 'gitlab', status: 'test', note: `MR !${iid} merged, moved to In Test` }]
-        target.comments = [...(target.comments ?? []), {
-          id: `${Date.now()}-${randomBytes(3).toString('hex')}`,
-          at: Date.now(),
-          author: 'GitLab',
-          kind: 'agent',
-          body: `MR !${iid} merged (previous column: ${from}); automatically advanced to "In Test": run the test cases in the test environment now, and close out once they pass.`,
-        }]
-      }
-      if (next.pipeline?.status === 'failed') {
-        target.comments = [...(target.comments ?? []), {
-          id: `${Date.now()}-${randomBytes(3).toString('hex')}`,
-          at: Date.now(),
-          author: 'GitLab',
-          kind: 'agent',
-          body: `Pipeline failed: pipeline #${next.pipeline.id} (${next.pipeline.ref})\n${next.pipeline.url}`,
-        }]
-      }
-    })
-    await refreshMergeGate(store, taskId, headSha)
+  const updates = []
+  for (const pr of list) {
+    const card = matchPrToCard(state.tasks.filter(task => task.githubProject === undefined || task.githubProject === '' || task.githubProject === project.id), pr)
+    if (card === null) continue
+    let ci = null
+    try { ci = await getCiStatus(config, project, pr.head_commit_sha, deps()) } catch { /* optional */ }
+    updates.push({ id: card.id, pr, ci })
     matched += 1
   }
-  return { matched }
+  if (updates.length > 0) {
+    await store.mutate(draft => {
+      for (const update of updates) {
+        const task = draft.tasks.find(entry => entry.id === update.id)
+        if (task !== undefined) recordPullRequest(task, update.pr, project, update.ci)
+      }
+    })
+    /* Keep studio/merge-gate on the CURRENT head commit: a new commit starts with no status, so a repository that requires the
+       check would stay blocked. Publish when the gate applies and mergeGateNeedsRefresh says so (first time, new commit,
+       changed verdict, or a previous failed publish). Best effort. */
+    for (const update of updates) {
+      const fresh = store.snapshot()
+      const task = fresh.tasks.find(entry => entry.id === update.id)
+      if (task === undefined) continue
+      const gate = mergeGateFor(fresh, task)
+      if (gate.applicable === false || !mergeGateNeedsRefresh(task, { sha: update.pr.head_commit_sha, ready: gate.ready })) continue
+      await publishMergeGate(store, update.id, { by: 'System' }).catch(error => { INTEGRATION.lastPushError = String(error?.message ?? error).slice(0, 300) })
+    }
+  }
+  return { listed: list.length, matched }
 }
 
-/**
- * 同步时顺手刷新合并门禁：GitLab 的提交状态挂在 commit 上，推了新提交旧结论就不代表这段代码。
- * 只在「头提交变了 / 结论变了 / 上次发失败」时重发（见 mergeGateNeedsRefresh），否则每 60 秒
- * 同步一轮会往 MR 页面灌一堆一模一样的状态。失败不打断同步。
- */
-async function refreshMergeGate(store, taskId, sha) {
-  try {
-    const state = store.snapshot()
-    const task = state.tasks.find(entry => entry.id === taskId)
-    if (task === undefined) return
-    if (Number(task.gitlabMR?.iid ?? 0) <= 0) return
-    const gate = mergeGateFor(state, task)
-    if (gate.applicable !== true) return
-    if (mergeGateNeedsRefresh(task, { sha, ready: gate.ready }) !== true) return
-    await publishMergeGate(store, taskId, { by: 'GitLab sync' })
-  } catch { /* 顺手发个状态而已，不能把整轮同步带红 */ }
+/** Sync one repository (or all with `syncEnabled`). Returns a summary; failures are recorded, not thrown. */
+export async function githubSync(store, projectId, options = {}) {
+  const config = store.snapshot().config
+  const projects = (config.github?.projects ?? []).filter(project => (projectId === undefined || project.id === projectId))
+  const summary = { repos: 0, listed: 0, matched: 0, errors: [] }
+  for (const project of projects) {
+    if (!githubReady(config, project)) { summary.errors.push(`${project.name}: not configured`); continue }
+    summary.repos += 1
+    try {
+      const result = await githubSyncPullRequests(store, config, project)
+      summary.listed += result.listed
+      summary.matched += result.matched
+      await store.mutate(draft => {
+        const row = draft.config.github.projects.find(entry => entry.id === project.id)
+        if (row !== undefined) { row.lastSyncAt = Date.now(); row.lastSyncError = '' }
+        draft.config.github.lastSyncAt = Date.now()
+        draft.config.github.lastSyncError = ''
+      })
+    } catch (error) {
+      const message = String(error?.message ?? error).slice(0, 300)
+      summary.errors.push(`${project.name}: ${message}`)
+      INTEGRATION.lastSyncError = message
+      await store.mutate(draft => { draft.config.github.lastSyncError = message }).catch(() => {})
+    }
+  }
+  void options
+  return summary
 }
 
-/** 合并门禁的结果写回卡片（发布失败也写：面板要能区分「没发」和「发挂了」）。 */
-async function writeMergeGate(store, taskId, record) {
-  await store.mutate(state => {
-    const target = state.tasks.find(entry => entry.id === taskId)
-    if (target === undefined) return
-    target.mergeGate = record
-    target.updatedAt = Date.now()
+/** Create the card's branch and open its (draft by default) PR. Never merges. */
+export async function openCardPullRequest(store, taskId, { head = '', title = '', body = '' } = {}) {
+  const state = store.snapshot()
+  const task = state.tasks.find(entry => entry.id === taskId)
+  if (task === undefined) throw new Error(`no task ${taskId}`)
+  const project = projectOf(state.config, task)
+  if (project === undefined || !githubReady(state.config, project)) throw new Error('No GitHub repository is configured for this card (Settings → Integrations → GitHub).')
+  const branch = head || branchNameFor(task)
+  const made = await createBranch(state.config, project, branch, deps())
+  const pr = await openPullRequest(state.config, project, task, { head: made.name, title: title || task.title, body: body || `Card ${task.code || task.id}: ${task.v8?.card_goal ?? task.title}` }, deps())
+  await store.mutate(draft => {
+    const target = draft.tasks.find(entry => entry.id === taskId)
+    if (target !== undefined) recordPullRequest(target, pr, project)
   })
+  return { branch: made, pr }
 }
 
 /**
- * 把这张卡的合并门禁发布成 GitLab 的提交状态（`studio/merge-gate`）。
- *
- * 为什么发提交状态而不是只在自己这边拦：真正的合并动作发生在 GitLab 上。
- * 仓库开了「状态检查必须通过（Status checks must succeed）」时，这条状态就是合并按钮上的灯——
- * failed 就是红的、合不了。没开那个设置时它至少是一条可核对的记录，比只写在评论里强。
- *
- * 状态必须挂在 **MR 的头提交** sha 上：挂在旧提交上，合并按钮显示的是上一次的结论。
- * 拿不到 sha 就明确报错，不发一个「挂在错地方」的状态。
+ * Publish the merge gate as a commit status on the PR's head commit (`studio/merge-gate`).
+ * It is a visible record next to GitHub's own checks; GitHub branch protection can require it.
  */
 export async function publishMergeGate(store, taskId, { by = 'agent' } = {}) {
   const state = store.snapshot()
   const task = state.tasks.find(entry => entry.id === taskId)
   if (task === undefined) throw new Error(`no task ${taskId}`)
-  const iid = Number(task.gitlabMR?.iid ?? 0)
-  if (iid <= 0) throw new Error('This card is not linked to an MR yet: enter the !iid in the card\'s GitLab section first')
+  const pr = changeRequestOf(task)
+  if (pr === null || pr.kind !== 'github') throw new Error('This card is not linked to a GitHub pull request yet: open the PR from the card (or sync pull requests) first')
   const config = state.config
-  const projects = config.gitlab?.projects ?? []
-  const project = projects.find(item => item.id === task.gitlabProject) ?? projects[0]
-  if (project === undefined) throw new Error('No GitLab project configured (Settings → Repositories)')
+  const project = projectOf(config, task)
+  if (project === undefined) throw new Error('No GitHub repository configured (Settings → Integrations → GitHub)')
   const gate = mergeGateFor(state, task)
-  const description = mergeGateLine(gate).slice(0, 200)
-  let mr = null
-  try {
-    mr = await gitlabRequest(config, project, `/merge_requests/${iid}`)
-  } catch { /* MR 拉不到不致命：卡上可能已经有提交记录，用它兜底 */ }
-  const sha = String(mr?.sha ?? '')
-    || String(task.coding?.gitlab?.commitList?.[0]?.sha ?? '')
-    || String((task.coding?.commits ?? []).at(-1)?.sha ?? '')
+  const description = mergeGateLine(gate).slice(0, 140)
+  const sha = String(task.githubPr?.head_commit_sha || task.v8?.head_commit_sha || '')
   const base = {
     at: Date.now(),
-    /* 与 merge-gate.js 同一判据：没有代码改动、也没有关联 MR 时门禁「不适用」。
-       以前这里不带 applicable，sanitize 默认成 true，面板的「不适用」态永远走不到。 */
     applicable: gate.applicable !== false,
     by: String(by ?? 'agent').slice(0, 40),
     state: gate.ready ? 'success' : 'failed',
     name: MERGE_GATE_NAME,
     sha,
-    iid,
+    iid: pr.number,
     description,
     blockers: gate.blockers,
     error: '',
   }
+  const write = async record => {
+    await store.mutate(draft => {
+      const target = draft.tasks.find(entry => entry.id === taskId)
+      if (target !== undefined) target.mergeGate = record
+    })
+  }
   if (sha === '') {
-    const record = sanitizeMergeGate({ ...base, state: 'failed', error: 'Cannot get the head commit sha of the MR' })
-    await writeMergeGate(store, taskId, record)
-    throw new Error('Cannot get the head commit sha of the MR: GitLab returned no sha and the card has no commit record yet (commit and push code to the MR branch first)')
+    await write(sanitizeMergeGate({ ...base, state: 'failed', error: 'Cannot determine the head commit of the pull request' }))
+    throw new Error('Cannot determine the head commit of the pull request: sync pull requests or push a commit to the branch first')
   }
   try {
-    await gitlabRequest(config, project, `/statuses/${sha}`, {
-      method: 'POST',
-      body: JSON.stringify({ state: base.state, name: MERGE_GATE_NAME, description }),
-    })
+    await postCommitStatus(config, project, sha, { state: gate.ready ? 'success' : 'failure', context: MERGE_GATE_NAME, description }, deps())
   } catch (error) {
-    const record = sanitizeMergeGate({ ...base, state: 'failed', error: String(error?.message ?? error) })
-    await writeMergeGate(store, taskId, record)
+    await write(sanitizeMergeGate({ ...base, state: 'failed', error: String(error?.message ?? error) }))
     throw error
   }
   const record = sanitizeMergeGate(base)
-  await writeMergeGate(store, taskId, record)
+  await write(record)
   return { gate, status: record }
 }
 
 /**
- * 真的去 GitLab 合并这个 MR。
- *
- * 为什么要有这一步：GitLab CE 没有「外部状态检查」能力（极狐 15.3 实测：approvals 接口 404），
- * 提交状态只能当可见记录，拦不住人直接点合并。所以要让门禁**真的生效**，就得由平台自己执行合并：
- * 门禁过了才调 merge API，没过就拒绝。人绕开平台去 GitLab 点合并仍然可能，但那是绕过工具，
- * 不是工具没做——台账上这张卡不会记成「已合并」。
+ * Merging is a HUMAN action on GitHub (protected `main` + the single Human Gate after TEST E2E).
+ * This function exists so old callers fail loudly and explain why, instead of silently doing nothing.
  */
-export async function mergeMergeRequest(store, taskId, { by = 'agent' } = {}) {
-  const state = store.snapshot()
-  const task = state.tasks.find(entry => entry.id === taskId)
-  if (task === undefined) throw new Error(`no task ${taskId}`)
-  const iid = Number(task.gitlabMR?.iid ?? 0)
-  if (iid <= 0) throw new Error('This card is not linked to an MR yet: enter the !iid in the card\'s GitLab section first')
-  const config = state.config
-  const projects = config.gitlab?.projects ?? []
-  const project = projects.find(item => item.id === task.gitlabProject) ?? projects[0]
-  if (project === undefined) throw new Error('No GitLab project configured (Settings → Repositories)')
-  const gate = mergeGateFor(state, task)
-  if (gate.ready !== true) throw new Error(`Merge gate not passed: ${gate.blockers.join('; ')}`)
-
-  let mr
-  try {
-    mr = await gitlabRequest(config, project, `/merge_requests/${iid}/merge`, {
-      method: 'PUT',
-      body: JSON.stringify({ should_remove_source_branch: true }),
-    })
-  } catch (error) {
-    // 405 / 406 是 GitLab 的「现在合不了」：把它的原话带回去（冲突、pipeline、审批没满足都在这里）
-    throw new Error('GitLab refused the merge: ' + String(error?.message ?? error).slice(0, 300))
-  }
-  const mergedSha = String(mr?.merge_commit_sha ?? mr?.squash_commit_sha ?? mr?.sha ?? '')
-  const at = Date.now()
-  await store.mutate(draft => {
-    const target = draft.tasks.find(entry => entry.id === taskId)
-    if (target === undefined) return
-    target.gitlabMR = { ...(target.gitlabMR ?? {}), iid, state: String(mr?.state ?? 'merged'), url: String(mr?.web_url ?? target.gitlabMR?.url ?? '') }
-    target.coding = mergeCoding(target.coding ?? null, { mergedBy: String(by).slice(0, 40), mergedAt: at })
-    target.history = [...(target.history ?? []), {
-      at, by: String(by).slice(0, 40), status: target.status,
-      note: `Merged MR !${iid} in GitLab${mergedSha === '' ? '' : ` (merge commit ${mergedSha.slice(0, 8)})`}`,
-    }]
-    target.updatedAt = at
-  })
-  emitEvent('task/merged', { taskId, iid, sha: mergedSha, by })
-  return { iid, state: String(mr?.state ?? 'merged'), sha: mergedSha, task: store.snapshot().tasks.find(entry => entry.id === taskId) }
+export async function mergePullRequest() {
+  throw new GithubError('merge_forbidden', 'The control plane never merges pull requests. After CI and TEST E2E pass, a human verifies on TEST and merges on GitHub (branch protection enforces the checks).', 403)
 }
 
-export async function gitlabSync(store, projectId, options = {}) {
-  const config = store.snapshot().config
-  /* 整轮预算：每个项目一次 Issue 拉取 + 一次 MR 对账，项目一多就会超过反向代理的 60s，
-     结果是「面板报错、服务端还在跑」。超预算就收尾并如实标 partial（已同步的项目结果照旧返回），
-     剩下的留给下一轮 —— 定时器每轮都会再跑，不会漏。 */
-  const budgetMs = Math.max(5000, Math.min(Number(options.budgetMs) || 45000, 120000))
-  const startedAt = Date.now()
-  const projects = (config.gitlab.projects ?? []).filter(project => projectId === undefined || project.id === projectId)
-  const ready = projects.filter(project => projectReady(config, project))
-  if (ready.length === 0) throw new Error('GitLab is not configured: add at least one project in Settings first (URL / project path / access token)')
-  const summary = []
-  const skippedProjects = []
-  for (const project of ready) {
-    if (Date.now() - startedAt > budgetMs) { skippedProjects.push(project.name || project.id); continue }
-    const params = new URLSearchParams({ state: 'opened', per_page: '50', order_by: 'updated_at' })
-    if (project.syncLabel.length > 0) params.set('labels', project.syncLabel)
-    try {
-      const issues = await gitlabRequest(config, project, `/issues?${params.toString()}`)
-      const created = []
-      await store.mutate(state => {
-        const known = new Set(
-          state.tasks
-            .filter(task => String(task.gitlabProject ?? '') === project.id)
-            .map(task => Number(task.gitlabIid))
-            .filter(Number.isFinite),
-        )
-        for (const issue of issues) {
-          if (known.has(Number(issue.iid))) continue
-          const now = Date.now()
-          const labels = Array.isArray(issue.labels) ? issue.labels.map(String) : []
-          // 带 bug 标签的 Issue 直接建成缺陷卡，P0~P3 标签顺便当严重级别。
-          const isBug = labels.some(label => /^(bug|defect|缺陷|故障)$/i.test(label.trim()))
-          const severityLabel = labels.map(label => label.trim().toLowerCase()).find(label => /^p[0-3]$/.test(label))
-          const entryStatus = isBug ? 'dev_ready' : 'clarify'
-          // 从 GitLab 拉进来的卡也照模板铺验收清单，不然它一进流程就是个没有「做完」定义的空卡。
-          const template = state.config.templates[isBug ? 'bug' : 'requirement'] ?? []
-          // GitLab 导入是另一条建卡路径：漏了它，导进来的澄清卡就没有这道门禁（REQ-2026-001 / p3）。
-          const checklist = withClarifyHistoryItem(
-            template.map((text, index) => ({ id: `c${index + 1}`, text, done: false, by: '', at: 0, note: '' })),
-            entryStatus,
-          )
-          state.tasks.unshift({
-            id: host.newTaskId(),
-            title: `#${issue.iid} ${issue.title}`.slice(0, 200),
-            type: isBug ? 'bug' : 'requirement',
-            status: entryStatus,
-            role: isBug ? 'dev' : 'product',
-            severity: isBug ? (severityLabel ?? 'p2') : '',
-            expert: isBug ? 'dev' : 'product',
-            priority: isBug && severityLabel === 'p0' ? 'urgent' : 'normal',
-            requirement: String(issue.description ?? '').slice(0, 20000),
-            gitlabIssue: String(issue.web_url ?? ''),
-            gitlabIid: Number(issue.iid),
-            gitlabProject: project.id,
-            gitlabMR: { iid: 0, url: '', title: '', state: '' },
-            feishuThread: '',
-            owner: '',
-            project: '',
-            iteration: '',
-            parent: '',
-            dueAt: 0,
-            blocked: null,
-            blockedReason: '',
-            artifacts: [],
-            checklist,
-            cases: [],
-            tags: labels.slice(0, 12),
-            createdAt: now,
-            updatedAt: now,
-            comments: [],
-            history: [{ at: now, by: 'gitlab', status: entryStatus }],
-          })
-          created.push(project.id)
-        }
-        const record = state.config.gitlab.projects.find(entry => entry.id === project.id)
-        if (record !== undefined) {
-          record.lastSyncAt = Date.now()
-          record.lastSyncError = ''
-        }
-      })
-      summary.push({ project: project.id, name: project.name, fetched: issues.length, created: created.length })
-      const mrs = await gitlabSyncMergeRequests(store, config, project).catch(error => ({ matched: 0, error: String(error?.message ?? error).slice(0, 200) }))
-      if (mrs.matched > 0 || mrs.error !== undefined) summary.push({ project: project.id, mergeRequests: mrs })
-    } catch (error) {
-      const message = String(error?.message ?? error).slice(0, 300)
-      await store.mutate(state => {
-        const record = state.config.gitlab.projects.find(entry => entry.id === project.id)
-        if (record !== undefined) record.lastSyncError = message
-      }).catch(() => {})
-      summary.push({ project: project.id, name: project.name, error: message })
-    }
-  }
-  const firstError = summary.find(entry => entry.error !== undefined)
-  INTEGRATION.lastSyncError = firstError?.error ?? ''
-  return {
-    projects: summary,
-    /* 超预算没跑到的项目 + 用时：面板据此写「本轮只同步了 K/N 个，剩下的下一轮继续」，不假装全同步了。 */
-    elapsedMs: Date.now() - startedAt,
-    budgetMs,
-    partial: skippedProjects.length > 0,
-    skippedProjects,
-  }
-}
+/* ── Alerts and effects ───────────────────────────────────────────────────── */
 
-/** Post one text message through one Feishu custom-bot webhook. */
-/** 通知正文：字符串直接用，对象取 text/content。以前两种写法混用，导致群里收到「[object Object]」。 */
-export function feishuText(body) {
-  if (typeof body === 'string') return body.slice(0, 4000)
-  const value = body !== null && typeof body === 'object' ? body.text ?? body.content ?? '' : ''
-  return String(value).slice(0, 4000)
-}
-
-export async function feishuPush(webhook, body) {
-  if (typeof webhook !== 'string' || webhook.length === 0) {
-    markHealth('feishu', 'skip')
-    return { ok: false, skipped: true }
-  }
-  const text = feishuText(body)
-  if (text.trim() === '') return { ok: false, skipped: true, error: 'Notification body is empty' }
-  let lastError = null
-  // 群里掉一条消息没人会发现，所以发两次；仍失败才算真的失败。
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const response = await fetch(webhook, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ msg_type: 'text', content: { text } }),
-      })
-      const payload = (await response.text()).slice(0, 300)
-      if (!response.ok) throw new Error(`Feishu ${response.status}: ${payload}`)
-      // 飞书 webhook 失败时也可能回 200，真正的结果在 body 里。
-      try {
-        const parsed = JSON.parse(payload)
-        const code = Number(parsed?.code ?? parsed?.StatusCode ?? 0)
-        if (code !== 0) throw new Error(`Feishu returned code=${code} ${String(parsed?.msg ?? '').slice(0, 120)}`)
-      } catch (error) {
-        if (error instanceof SyntaxError) {
-          /* 不是 JSON，就按 HTTP 状态算成功 */
-        } else {
-          throw error
-        }
-      }
-      markHealth('feishu', 'ok')
-      return { ok: true, payload }
-    } catch (error) {
-      lastError = error
-      if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 400))
-    }
-  }
-  markHealth('feishu', 'fail', lastError?.message ?? String(lastError))
-  throw lastError ?? new Error('Feishu push failed')
-}
-
-/** 每个群想收哪些事件由 bot.events 决定：change / sla / bug / release。 */
-export function botWants(bot, kind) {
-  if (bot === null || typeof bot !== 'object') return false
-  if (bot.enabled === false) return false
-  if (String(bot.webhook ?? '') === '') return false
-  const events = bot.events !== null && typeof bot.events === 'object' ? bot.events : null
-  if (events === null) return kind === 'change' ? bot.notifyOnChange !== false : true
-  if (kind === 'change' && bot.notifyOnChange === false) return false
-  return events[kind] !== false
-}
-
-/** Send one message to every enabled bot that subscribes to this event kind. */
-export async function feishuBroadcast(config, body, kind = 'change') {
-  const bots = (config.feishu.bots ?? []).filter(bot => botWants(bot, kind))
-  const results = []
-  for (const bot of bots) {
-    try {
-      const result = await feishuPush(bot.webhook, body)
-      results.push({ bot: bot.id, ok: result.ok })
-    } catch (error) {
-      const message = String(error?.message ?? error).slice(0, 300)
-      INTEGRATION.lastPushError = message
-      results.push({ bot: bot.id, ok: false, error: message })
-    }
-  }
-  return results
-}
-
-/** The repository a card came from, when it came from one. */
-export function projectOf(config, task) {
-  const id = String(task.gitlabProject ?? '')
-  if (id.length > 0) {
-    const found = (config.gitlab.projects ?? []).find(project => project.id === id)
-    if (found !== undefined) return found
-  }
-  // 卡上没记来源仓时，用「服务 → 关联仓库」兜一次（一个项目多个服务时按服务走）。
-  const service = host.serviceOf(config, task)
-  if (service !== undefined && String(service.repoId ?? '').length > 0) {
-    return (config.gitlab.projects ?? []).find(project => project.id === service.repoId)
-  }
-  return undefined
+/**
+ * Plain-text notice to humans (new bug, release published, an AI run that did not advance...). Replaces the Feishu
+ * group broadcast. `kind` may be one of the alert kinds; anything else is sent as an opt-in `notice`.
+ */
+export async function notifyHumans(config, text, kind = 'notice') {
+  const alertKind = ALERT_KINDS.includes(kind) ? kind : (kind === 'agent_failed' ? 'escalation' : 'notice')
+  return await sendAlert(config, { kind: alertKind, level: alertKind === 'notice' ? 'info' : 'critical', card: { id: '', code: '', title: '' }, detail: String(text).slice(0, 1500) }, { markHealth })
 }
 
 /**
- * Fan one board change out to the outside world: a message to every configured
- * Feishu group and, for a card that came from GitLab, a note on its issue. Both
- * are best effort — a failure is recorded instead of failing the board write.
+ * Fan one board change out to the outside world. Alerts only fire for situations that need a person
+ * (Blocked / Waiting for Human); ordinary moves are written back to the linked PR as a comment (best effort).
  */
 export function broadcastChange(store, task, from, to, by, kind) {
   const config = store.snapshot().config
   INTEGRATION.lastAt = Date.now()
   const fromLabel = STATUSES.find(entry => entry.id === from)?.label ?? from
   const toLabel = STATUSES.find(entry => entry.id === to)?.label ?? to
-  const headline = kind === 'blocked'
-    ? `[Blocked] ${task.title}\nStopped at "${toLabel}", reason: ${task.blocked?.reason || 'not provided'}\nBy: ${by}`
-    : kind === 'unblocked'
-      ? `[Unblocked] ${task.title}\nContinuing at "${toLabel}"\nBy: ${by}`
-      : `[Requirements & Delivery Workspace] ${task.title}\n${fromLabel} → ${toLabel}\nBy: ${by}`
-  const line = kind === 'blocked' || kind === 'unblocked' ? headline : headline
-  feishuBroadcast(config, line).catch(error => {
-    INTEGRATION.lastPushError = String(error?.message ?? error).slice(0, 300)
-  })
-  const project = projectOf(config, task)
-  if (project !== undefined && projectReady(config, project) && Number.isFinite(Number(task.gitlabIid))) {
-    const note = kind === 'blocked'
-      ? `Blocked: stopped at "${toLabel}", reason: ${task.blocked?.reason || 'not provided'} (${by})`
-      : kind === 'unblocked'
-        ? `Unblocked: continuing at "${toLabel}" (${by})`
-        : `Requirements & Delivery Workspace: ${fromLabel} → ${toLabel} (${by})`
-    gitlabRequest(config, project, `/issues/${Number(task.gitlabIid)}/notes`, {
-      method: 'POST',
-      body: JSON.stringify({ body: note }),
-    }).catch(error => { INTEGRATION.lastPushError = String(error?.message ?? error).slice(0, 300) })
+  const before = v8PositionOf({ ...task, status: from, blocked: kind === 'unblocked' ? task.blocked : null })
+  const after = v8PositionOf(task)
+  const alert = kind === 'blocked'
+    ? { kind: 'blocked', level: 'critical', card: { id: task.id, code: task.code, title: task.title }, stage: after.stage, status: 'Blocked', detail: `Stopped at "${toLabel}". Reason: ${task.blocked?.reason || 'not provided'} (by ${by})` }
+    : kind === 'unblocked' ? null : alertForTransition(task, { status: before.status }, after)
+  if (alert !== null) {
+    sendAlert(config, alert, { markHealth }).catch(error => { INTEGRATION.lastPushError = String(error?.message ?? error).slice(0, 300) })
   }
-  // 有 MR 的卡，状态变化也写回 MR 讨论区——评审的人在 MR 里就能看到卡走到哪了。
-  if (project !== undefined && projectReady(config, project) && Number(task.gitlabMR?.iid ?? 0) > 0) {
-    const mrNote = kind === 'blocked'
-      ? `Board: the card for this MR is marked Blocked, stopped at "${toLabel}", reason: ${task.blocked?.reason || 'not provided'} (${by})`
+  const project = projectOf(config, task)
+  const pr = changeRequestOf(task)
+  if (project !== undefined && githubReady(config, project) && pr?.kind === 'github') {
+    const note = kind === 'blocked'
+      ? `Board: this card is Blocked at "${toLabel}". Reason: ${task.blocked?.reason || 'not provided'} (${by})`
       : kind === 'unblocked'
         ? `Board: block cleared, continuing at "${toLabel}" (${by})`
         : `Board: ${fromLabel} → ${toLabel} (${by})`
-    gitlabRequest(config, project, `/merge_requests/${Number(task.gitlabMR.iid)}/notes`, {
-      method: 'POST',
-      body: JSON.stringify({ body: mrNote }),
-    }).catch(error => { INTEGRATION.lastPushError = String(error?.message ?? error).slice(0, 300) })
+    commentOnPullRequest(config, project, pr.number, note, deps()).catch(error => { INTEGRATION.lastPushError = String(error?.message ?? error).slice(0, 300) })
   }
 }
+
+/**
+ * Deploy the verified commit to TEST (never production). The request is made by the control plane, not by an
+ * agent. `webhook` mode may answer with the URL right away, which is fed back as a `test.deployed` event;
+ * `workflow_dispatch` mode waits for the workflow to report its URL with a signed `test.deployed` event.
+ * A failed request is reported through the same event (deploy_ok=false), which Blocks the card and alerts a human.
+ */
+export async function runTestDeploy(store, task, sha) {
+  const config = store.snapshot().config
+  const project = projectOf(config, task)
+  const report = payload => host.submitEvent?.(store, { name: 'test.deployed', source: 'control-plane', actor: 'System', payload: { card_id: task.id, head_commit_sha: sha, environment: 'test', ...payload } })
+  if (project === undefined || !testDeployConfigured(project) || !githubReady(config, project)) {
+    await report({ deploy_ok: false, error: 'No TEST deployment is configured for this repository' })
+    return
+  }
+  try {
+    const result = await triggerTestDeploy(config, project, task, sha, deps())
+    markHealth('github', 'ok')
+    if (result.url !== '') await report({ deploy_ok: true, test_deploy_url: result.url })
+    else if (result.mode === 'webhook') await report({ deploy_ok: false, error: 'The TEST deploy webhook answered without a test_deploy_url' })
+    // workflow_dispatch: the workflow posts test.deployed itself when TEST is live.
+  } catch (error) {
+    markHealth('github', 'fail', String(error?.message ?? error))
+    await report({ deploy_ok: false, error: String(error?.message ?? error).slice(0, 250) })
+  }
+}
+
+/**
+ * Perform the side effects a committed control-plane event asked for. Always AFTER the board commit,
+ * always best effort: a dead Slack endpoint must never undo a board transition.
+ */
+export async function runEffects(store, effects, { byName = 'System' } = {}) {
+  const config = store.snapshot().config
+  for (const effect of effects ?? []) {
+    try {
+      const task = effect.card === undefined ? undefined : store.snapshot().tasks.find(entry => entry.id === effect.card || entry.code === effect.card)
+      if (effect.type === 'alert') {
+        const position = task === undefined ? { stage: '', status: '' } : v8PositionOf(task)
+        await sendAlert(config, { kind: effect.kind, level: effect.level, detail: effect.detail, pr_url: effect.pr_url, head_commit_sha: effect.head_commit_sha, test_deploy_url: effect.test_deploy_url, stage: position.stage, status: position.status, card: task === undefined ? { id: '', code: '', title: '' } : { id: task.id, code: task.code, title: task.title } }, { markHealth })
+      } else if (effect.type === 'github_status' && task !== undefined) {
+        const project = projectOf(config, task)
+        if (project !== undefined && githubReady(config, project)) await postCommitStatus(config, project, effect.sha, { state: effect.state, context: effect.context, description: effect.description }, deps())
+      } else if (effect.type === 'github_comment' && task !== undefined) {
+        const project = projectOf(config, task)
+        const pr = changeRequestOf(task)
+        if (project !== undefined && githubReady(config, project) && pr?.kind === 'github') await commentOnPullRequest(config, project, pr.number, effect.body, deps())
+      } else if (effect.type === 'test_deploy' && task !== undefined) {
+        await runTestDeploy(store, task, effect.sha)
+      } else if (effect.type === 'create_children' && typeof host.createTask === 'function') {
+        const parent = store.snapshot().tasks.find(entry => entry.id === effect.parent)
+        if (parent !== undefined) {
+          for (const child of effect.children) {
+            await host.createTask(store, {
+              title: child.title,
+              type: parent.type,
+              requirementId: parent.requirementId,
+              project: parent.project,
+              iteration: parent.iteration,
+              service: parent.service,
+              domain: parent.domain,
+              parent: parent.id,
+              v8: child.v8,
+              by: byName,
+            })
+          }
+        }
+      }
+    } catch (error) {
+      INTEGRATION.lastPushError = String(error?.message ?? error).slice(0, 300)
+    }
+  }
+  if ((effects ?? []).length > 0) emitEvent('v8/effects', { count: effects.length })
+}
+
+export { changeRequestOf, normalizePr, sendAlert }

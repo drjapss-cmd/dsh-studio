@@ -2,6 +2,9 @@
 // 代码事实核对、用例执行、缺陷回流、健康检查。宿主级依赖通过 configureExecutor() 注入。
 
 import { COVERAGE_TARGET, coverageStrength, draftCasesFromCriteria, isExecutable, normalizeCaseTitle, stripExecutableMarker } from './case-strength.js'
+import { humanMoveBlockers } from './v8-events.js'
+import { changeRequestOf, pipelineStatusOf } from './change-request.js'
+import { sanitizeV8Card, syncLegacyFields } from './v8-card.js'
 import { gapMessage, needsTierPlan, sanitizeTier, testPlanSummary } from './test-plan.js'
 import { pointAcceptanceGap } from './acceptance.js'
 import { BLOCK_UNTIL, blockUntilMet } from './block-until.js'
@@ -525,7 +528,7 @@ export async function runSuite(store, options = {}) {
     ? options.taskIds.map(String)
     : state.tasks.filter(task => task.status === 'test').map(task => task.id)
   const targets = ids.filter(id => state.tasks.some(task => task.id === id)).slice(0, 20)
-  if (targets.length === 0) throw new Error('No cards to run: pass taskIds, or move cards into the "In Test" column first')
+  if (targets.length === 0) throw new Error('No cards to run: pass taskIds, or move cards into the "Pending Testing" column first')
   const limit = Math.max(1, Math.min(Number(options.concurrency) || state.config.testing.concurrency || 4, 8))
   const results = []
   let cursor = 0
@@ -708,8 +711,9 @@ export function requirementRollup(state, id) {
       if (item.done) checklistDone += 1
     }
     for (const artifact of task.artifacts ?? []) artifacts.push({ ...artifact, taskId: task.id, taskCode: task.code })
-    if (task.gitlabMR !== undefined && task.gitlabMR !== null && String(task.gitlabMR.url ?? '').length > 0) {
-      mrs.push({ ...task.gitlabMR, taskId: task.id, taskCode: task.code })
+    const changeRequest = changeRequestOf(task)
+    if (changeRequest !== null && changeRequest.url.length > 0) {
+      mrs.push({ iid: changeRequest.number, url: changeRequest.url, title: changeRequest.title, state: changeRequest.state, taskId: task.id, taskCode: task.code })
     }
   }
   return {
@@ -843,8 +847,8 @@ export function taskExitGate(state, task) {
   }
   const failed = cases.filter(item => item.result === 'fail')
   if (failed.length > 0) blockers.push(`${failed.length} test cases failed: ${failed.slice(0, 3).map(item => item.title).join(', ')}`)
-  // CI 门禁：真跑过流水线且失败，不允许收口（没接 GitLab 时这个字段是空的，不会误伤）。
-  if (task.gitlabMR?.pipeline?.status === 'failed') blockers.push(`CI pipeline did not pass: ${task.gitlabMR.pipeline.id ? `#${task.gitlabMR.pipeline.id}` : 'latest run'}`)
+  // CI gate: a pipeline that really ran and failed blocks completion (cards without GitHub CI have no status, so nothing is flagged).
+  if (pipelineStatusOf(task) === 'failed') blockers.push('CI did not pass: the latest GitHub Actions run on the head commit failed')
   if (task.blocked !== undefined && task.blocked !== null && !blockUntilMet(task, state?.tasks ?? [])) blockers.push('This card still has a Blocked flag')
   /* 子卡没完成时主卡不许收口。 */
   blockers.push(...childTaskBlockers(state, task))
@@ -1407,6 +1411,17 @@ export async function updateTask(store, id, patch) {
       }
     }
   }
+  // v8 Human Gate: only the control plane opens Pending Acceptance; Done only from there after E2E.
+  if (normalized.status !== undefined && !sameStatus) {
+    const current = store.snapshot().tasks.find(entry => entry.id === id)
+    if (current !== undefined) {
+      const refused = humanMoveBlockers(store.snapshot().config, current, normalized.status, override)
+      if (refused !== '') {
+        emitEvent('gate/blocked', { taskId: id, gate: 'human', blockers: [refused] })
+        throw new Error(`Human Gate: ${refused}`)
+      }
+    }
+  }
   if (normalized.status !== undefined && override === '' && !sameStatus) {
     // 设计闸门：开了开关的项目，进开发列之前设计必须评审通过。
     const current = store.snapshot().tasks.find(entry => entry.id === id)
@@ -1450,12 +1465,21 @@ export async function updateTask(store, id, patch) {
     const previous = task.status
     const previousRequirement = task.requirementId ?? ''
     const previousType = task.type
+    // v8 brief fields merge into task.v8 (control-plane-owned fields are not patchable); the PR link merges too.
+    if (normalized.v8Fields !== undefined) {
+      task.v8 = sanitizeV8Card({ ...(task.v8 ?? {}), ...normalized.v8Fields }, task)
+      delete normalized.v8Fields
+    }
+    if (normalized.githubPr !== undefined && normalized.githubPr !== null) {
+      normalized.githubPr = { ...(task.githubPr ?? {}), ...Object.fromEntries(Object.entries(normalized.githubPr).filter(([, value]) => value !== '' && value !== 0 && value !== null)) }
+    }
     /* 交付物按「合并」而不是「替换」落地：推卡时传一串标题，不再把带正文的交付物冲成空壳。 */
     if (Array.isArray(normalized.artifacts)) normalized.artifacts = mergeArtifacts(task.artifacts, normalized.artifacts)
     Object.assign(task, normalized)
     // 编辑版本：任何一次成功的 update 都 +1，供调用方下次带 ifVersion 做乐观锁。
     task.version = (Number(task.version) || 0) + 1
     task.updatedAt = Date.now()
+    syncLegacyFields(task)
     // 服务必须属于它挂的项目：换项目或服务被删掉时，把失效的服务 id 清掉。
     if (String(task.service ?? '') !== '') {
       const owner = (state.config.projects ?? []).find(entry => entry.id === task.project)
@@ -1519,6 +1543,11 @@ export async function updateTask(store, id, patch) {
         }
       }
       if (override !== '') task.override = { by, at: Date.now(), reason: String(override).slice(0, 300) }
+      if (task.status === 'done' && previous === 'accept' && task.v8 !== undefined && task.v8 !== null) {
+        task.v8.reviewed_by = by
+        task.v8.approval = { reviewed_by: by, note: 'Approved from the board', merge_commit_sha: '', at: Date.now() }
+        task.v8.run_state = 'Succeeded'
+      }
     task.history.push({ at: task.updatedAt, by, status: normalized.status, ...(override !== '' ? { note: `override：${override}` } : {}) })
       // 缺陷从「已完成」被打回去 = 重开，重开次数是质量信号（谁的老毛病又犯了）。
       if (task.type === 'bug' && previous === 'done' && normalized.status !== 'done') {

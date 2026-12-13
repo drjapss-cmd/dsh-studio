@@ -258,8 +258,6 @@ export function defaultV8Config() {
   return {
     /** Agents emit events; only the control plane writes board state. Turning this off is an admin decision. */
     enforceEvents: true,
-    /** Design Gate: OFF by default (small / low-risk work). High-risk cards still require design approval. */
-    designGate: false,
     /** Cards used to complete themselves when the exit gate was green. In v8 production release is a human step. */
     autoAccept: false,
     retryCap: RETRY_CAP,
@@ -284,7 +282,6 @@ export function sanitizeV8Config(raw) {
   const timeout = Number(memory.timeoutMs)
   return {
     enforceEvents: input.enforceEvents !== false,
-    designGate: input.designGate === true,
     autoAccept: input.autoAccept === true,
     // The cap can be tightened but never loosened past the contract's 3.
     retryCap: Number.isInteger(Number(input.retryCap)) && Number(input.retryCap) >= 1 ? Math.min(RETRY_CAP, Number(input.retryCap)) : defaults.retryCap,

@@ -97,8 +97,10 @@ const SETTINGS_PANES = [
   { id: 'teams', label: 'Teams' },
   { id: 'skills', label: 'Skill Library' },
   { id: 'columns', label: 'Column Owners' },
-  { id: 'gitlab', label: 'Code Repositories' },
-  { id: 'feishu', label: 'Feishu Bot' },
+  { id: 'github', label: 'GitHub' },
+  { id: 'alerts', label: 'Human Alerts' },
+  { id: 'regulated', label: 'Regulated Projects (PHI)' },
+  { id: 'v8registry', label: 'Jobs & Agents' },
   { id: 'health', label: 'Integration Health' },
   { id: 'agents', label: 'Auto-dispatch' },
   { id: 'testing', label: 'Test Execution' },
@@ -152,6 +154,7 @@ export function paletteShortcut(event) {
 export const ACTION_ITEMS = [
   { id: 'new-requirement', shortcut: shortcutById.get('new-requirement'), label: 'New requirement', hint: 'Requirement → feature points → split into cards', keys: '新建 需求 new requirement 提需求' },
   { id: 'new-task', shortcut: shortcutById.get('new-task'), label: 'New task', hint: 'Create a card directly on the board', keys: '新建 任务 卡片 new task 建卡' },
+  { id: 'import-spec', label: 'Import spec (.md / .zip)', hint: 'Preview and create cards from a structured Markdown spec', keys: '导入 规格 import spec markdown md zip 卡片' },
   { id: 'tab:board', label: 'Open Board', hint: 'Eight swimlane columns · drag to move', keys: '看板 board 泳道' },
   { id: 'tab:requirements', label: 'Open Requirements', hint: 'Requirements · feature points · documents · exit gate', keys: '需求 requirements prd' },
   { id: 'tab:cases', label: 'Open Test Cases', hint: 'Cross-card test case overview · latest results', keys: '用例 case 用例库 测试用例 总览' },
@@ -355,7 +358,7 @@ export async function advanceColumn({ api, state, columnId, confirm }) {
       moved += 1
     } catch (cause) {
       const task = (state.tasks ?? []).find((entry) => entry.id === id)
-      failed.push(((task?.code ?? '') + ' ' + (task?.title ?? id)).trim() + '：' + (cause instanceof Error ? cause.message : String(cause)))
+      failed.push(((task?.code ?? '') + ' ' + (task?.title ?? id)).trim() + ': ' + (cause instanceof Error ? cause.message : String(cause)))
     }
   }
   return { moved, failed, nextLabel: plan.next.label }

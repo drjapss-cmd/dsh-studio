@@ -447,7 +447,7 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
       h('span', { className: HINT }, 'The five assertable metrics from section 4 of the product definition'),
     ),
     h('div', { className: KPI_GRID, 'data-analytics-panel': 'overview' },
-      kpi(ALARM.gate.label, gate.rate === null ? '—' : alarmText(gate.rate, ALARM.gate), gate.cards === 0 ? 'No cards have reached acceptance yet' : `${gate.firstPass}/${gate.cards} cards were completed on the first pass through Awaiting Acceptance · target ${ALARM.gate.target}`, alarmHit(gate.rate, ALARM.gate)),
+      kpi(ALARM.gate.label, gate.rate === null ? '—' : alarmText(gate.rate, ALARM.gate), gate.cards === 0 ? 'No cards have reached acceptance yet' : `${gate.firstPass}/${gate.cards} cards were completed on the first pass through Pending Acceptance · target ${ALARM.gate.target}`, alarmHit(gate.rate, ALARM.gate)),
       kpi(ALARM.automation.label, au.rate === null ? '—' : alarmText(au.rate, ALARM.automation), au.rate === null ? 'No delivered requirements yet' : `Zero manual intervention on ${au.untouched}/${au.delivered} delivered requirements · target ${ALARM.automation.target}`, alarmHit(au.rate, ALARM.automation)),
       kpi('Requirement delivery time', delivery.medianDays === null ? '—' : fmtSpan(delivery.medianDays), delivery.count === 0 ? 'No signed-off requirements yet' : `Median over ${delivery.count} requirements · creation to sign-off`),
       (() => {
@@ -540,7 +540,7 @@ export function AnalyticsPage({ state, onOpenTask, onFixPrices }) {
         })(),
         gate.rate === null
           ? h('div', { className: HINT }, 'First-pass acceptance rate: no cards have reached acceptance yet.')
-          : h('div', { className: FOOT }, `${gate.cards - gate.firstPass} sent back (out of ${gate.cards} cards that reached Awaiting Acceptance)${gate.bounced.length > 0 ? ': ' + gate.bounced.map(item => item.code || item.id).join(', ') : ''}`),
+          : h('div', { className: FOOT }, `${gate.cards - gate.firstPass} sent back (out of ${gate.cards} cards that reached Pending Acceptance)${gate.bounced.length > 0 ? ': ' + gate.bounced.map(item => item.code || item.id).join(', ') : ''}`),
         delivery.medianDays === null
           ? h('div', { className: HINT }, 'Requirement delivery time: no signed-off requirements yet.')
           : h('div', { className: FOOT }, `Requirement delivery time: median ${fmtSpan(delivery.medianDays)}, average ${fmtSpan(delivery.avgDays)} (${delivery.count} signed-off requirements)`),

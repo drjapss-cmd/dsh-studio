@@ -10,6 +10,7 @@ import { ROLE_LABEL, TYPE_LABEL } from './labels.js'
 import { ISSUE_LABEL, matchesIssue } from './issue-filter.js'
 import { artifactsWithoutBody, buildRoster, filterRoster, ownerLabel } from './roster.js'
 import { Button } from '../boardui/index'
+import { ImportSpecDialog } from './dialogs/import-spec.js'
 import { EmptyState } from '../boardui/empty-state'
 
 /** 每列先渲染这么多张；上千张卡时 DOM 会先炸，而不是服务端。 */
@@ -59,10 +60,11 @@ const ROLE_ACCENT = {
 }
 
 export function createBoard({ h, React, Card, TextField, SearchField, SelectField, CheckField, toast }) {
-function Board({ state, onOpen, onMove, onWip, onCreate, initialProject = '', initialIssue = '' }) {
+function Board({ state, onOpen, onMove, onWip, onCreate, onChanged, initialProject = '', initialIssue = '' }) {
   const config = state.config ?? {}
   const experts = config.experts ?? []
   const [query, setQuery] = React.useState('')
+  const [importing, setImporting] = React.useState(false)
   const [expertFilter, setExpertFilter] = React.useState('')
   const [typeFilter, setTypeFilter] = React.useState('')
   const [projectFilter, setProjectFilter] = React.useState(initialProject)
@@ -176,7 +178,7 @@ function Board({ state, onOpen, onMove, onWip, onCreate, initialProject = '', in
       if (gates.review !== undefined && gates.review.enabled === false) off.push('Review gate')
       if (off.length === 0) return null
       return h('div', { className: `px-5 pt-1 ${HINT}`, 'data-gate-off': '1' },
-        off.join(' / ') + ' disabled: cards can skip the corresponding review and move on. To enable, go to "Settings → Who owns each column".')
+        off.join(' / ') + ' off: cards can skip the corresponding review and move on (the Design Gate is off by default in v8; the Human Gate before Done is always on). To enable, go to "Settings → Who owns each column".')
     })(),
     boardEmpty && typeof onCreate === 'function'
       ? h('div', { className: 'px-5 pt-4' },
@@ -283,6 +285,8 @@ function Board({ state, onOpen, onMove, onWip, onCreate, initialProject = '', in
           h('span', {}, `Missing body only ${noBodyCount}`),
         )
         : null,
+      h(Button, { variant: 'secondary', size: 'xs', 'data-action': 'import-spec', title: 'Import cards from a Markdown spec (.md) or a .zip of specs', onClick: () => setImporting(true) }, 'Import Spec'),
+      importing ? h(ImportSpecDialog, { state, onClose: () => setImporting(false), onImported: onChanged }) : null,
       filtering
         ? h(Button, {
           variant: 'secondary', size: 'xs',

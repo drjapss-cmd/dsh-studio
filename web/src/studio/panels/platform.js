@@ -467,9 +467,10 @@ export function CostsPanel({ config, onChanged, suggestModels }) {
 }
 
 export function BusinessPanel({ config, onChanged }) {
-  const { h, api, toast, confirmDialog, tipOf, TextField, SelectField, DateField, ChipField , React } = client()
+  const { h, api, toast, confirmDialog, tipOf, TextField, SelectField, DateField, ChipField, CheckField, React } = client()
   const projects = config.projects ?? []
-  const repos = config.gitlab?.projects ?? []
+  /* GitHub repositories (Settings → GitHub): the multi-select and the per-service link both point here. */
+  const repos = config.github?.projects ?? []
   const [draft, setDraft] = React.useState(null)
   const [error, setError] = React.useState(null)
   const [note, setNote] = React.useState(null)
@@ -480,7 +481,7 @@ export function BusinessPanel({ config, onChanged }) {
     if (draft === null) return
     setBusy(true); setError(null); setNote(null)
     try {
-      await api('/projects/save', { project: { ...draft, iterations: draft.iterations ?? [] } })
+      await api('/projects/save', { project: { ...draft, project_regulated: draft.project_regulated === true, repos: Array.isArray(draft.repos) ? draft.repos : [], iterations: draft.iterations ?? [] } })
       setNote('Saved'); toast('Saved'); await onChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
@@ -508,6 +509,7 @@ export function BusinessPanel({ config, onChanged }) {
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
   const set = (key, value) => setDraft({ ...draft, [key]: value })
+  const toggleRepo = id => setDraft({ ...draft, repos: (draft.repos ?? []).includes(id) ? draft.repos.filter(item => item !== id) : [...(draft.repos ?? []), id] })
   const setService = (index, key, value) => setDraft({
     ...draft,
     services: (draft.services ?? []).map((item, at) => (at === index ? { ...item, [key]: value } : item)),
@@ -531,7 +533,7 @@ export function BusinessPanel({ config, onChanged }) {
   const rows = projects.map(project => h('div', { className: LISTROW, key: project.id, 'data-project-row': '' },
     h('div', { className: LISTROW_MAIN },
       h('div', { className: LISTROW_TITLE }, `${project.key ? `[${project.key}] ` : ''}${project.name}`),
-      h('div', { className: HINT }, `Status ${PROJECT_STATUS_LABEL[project.status] ?? project.status}${project.lead ? ` · Owner ${project.lead}` : ''} · ${(config.projects ?? []).find(x => x.id === project.id)?.iterations?.length ?? 0} iterations · ${(project.services ?? []).length} services${(() => { const edges = (project.services ?? []).reduce((sum, one) => sum + (one.dependsOn ?? []).length, 0); return edges > 0 ? ` · ${edges} dependencies` : '' })()}${project.description ? ` · ${project.description}` : ''}`),
+      h('div', { className: HINT }, `Status ${PROJECT_STATUS_LABEL[project.status] ?? project.status}${project.lead ? ` · Owner ${project.lead}` : ''} · ${(config.projects ?? []).find(x => x.id === project.id)?.iterations?.length ?? 0} iterations · ${(project.services ?? []).length} services${(() => { const edges = (project.services ?? []).reduce((sum, one) => sum + (one.dependsOn ?? []).length, 0); return edges > 0 ? ` · ${edges} dependencies` : '' })()}${project.project_regulated === true ? ' · Regulated (PHI screen at intake)' : ''}${project.description ? ` · ${project.description}` : ''}`),
     ),
     h('div', { className: LISTROW_ACTIONS },
       tipOf('Edit project info, add iterations', h(Button, { variant: 'secondary', size: 'sm', disabled: busy, onClick: () => setDraft({ ...project }) }, 'Edit / Iterations')),
@@ -545,7 +547,7 @@ export function BusinessPanel({ config, onChanged }) {
       title: 'Business projects (a project can hold many cards and many iterations)',
       hint: 'Projects are the top-level grouping of the board: cards belong to a project, iterations are cut within a project, the board can be filtered by project and iteration, and the Projects tab shows health data for each project.',
       rows, addLabel: 'Add project',
-      onAdd: () => setDraft({ id: '', name: '', key: '', description: '', lead: '', status: 'active', repos: [], services: [], iterations: [] }),
+      onAdd: () => setDraft({ id: '', name: '', key: '', description: '', lead: '', status: 'active', repos: [], project_regulated: false, services: [], iterations: [] }),
       empty: 'No projects yet. A team running a single product can skip this and work directly on the board.',
     }),
     note !== null ? h('div', { className: OK, role: 'status' }, note) : null,
@@ -634,15 +636,15 @@ export function BusinessPanel({ config, onChanged }) {
                   repos.length === 0
                     ? null
                     : h('div', { className: FIELD, style: { flex: '0 0 150px' } },
-                      h('div', { className: LABEL }, 'GitLab repository'),
+                      h('div', { className: LABEL }, 'GitHub repository'),
                       h(SelectField, {
                         size: 'md',
                         value: service.repoId ?? '',
-                        'aria-label': `GitLab repository of service ${index + 1}`,
+                        'aria-label': `GitHub repository of service ${index + 1}`,
                         onChange: e => setService(index, 'repoId', e.target.value),
                       },
                         h('option', { value: '' }, 'Not linked'),
-                        repos.map(repo => h('option', { key: repo.id, value: repo.id }, repo.name || repo.project)),
+                        repos.map(repo => h('option', { key: repo.id, value: repo.id }, repo.name || repo.repo || repo.id)),
                       ),
                     ),
                   h(Button, { variant: 'danger', size: 'sm', type: 'button', 'aria-label': `Delete service ${index + 1}`, onClick: () => dropService(index), 'data-danger': '1' }, 'Delete'),
@@ -680,6 +682,22 @@ export function BusinessPanel({ config, onChanged }) {
           h('span', { className: HINT }, 'The service name is written into the task details; the worktree cuts a task/<number> branch from this service git path.'),
         ),
       ),
+      fieldOf(h, `GitHub repositories (${(draft.repos ?? []).length} linked)`,
+        repos.length === 0
+          ? h('div', { className: HINT, 'data-repos-empty': '' }, 'No GitHub repositories configured yet. Add them under Settings → GitHub.')
+          : h('div', { className: ROW, 'data-project-repos': '' }, repos.map(repo => h(ChipField, {
+            key: repo.id,
+            variant: 'gray',
+            'data-on': (draft.repos ?? []).includes(repo.id) ? '1' : '0',
+            'aria-pressed': (draft.repos ?? []).includes(repo.id) ? 'true' : 'false',
+            title: repo.repo,
+            style: { cursor: 'pointer' },
+            onClick: () => toggleRepo(repo.id),
+          }, `${(draft.repos ?? []).includes(repo.id) ? '✓ ' : ''}${repo.name || repo.id} · ${repo.repo}`))),
+        'Cards of this project open their branches and pull requests in the linked repositories.'),
+      h('div', { className: FIELD, 'data-project-regulated': '' },
+        h(CheckField, { checked: draft.project_regulated === true, onChange: e => set('project_regulated', e.target.checked) }, 'Regulated project (screen for PHI once at intake)'),
+        h('div', { className: HINT }, 'Leave off for ordinary software / marketing work: no PHI screening runs. Enabling it needs an admin.')),
       fieldOf(h, 'Project description',
         h(TextField, { value: draft.description ?? '', placeholder: 'What this project does and who it is for', onChange: e => set('description', e.target.value) })),
       h('div', { className: ROW },

@@ -108,7 +108,7 @@ export async function healContexts(deps) {
   }
 
   /* ② 没有活会话时（刚启动就是这样）：从在推进的卡里取会话 id，resume → 量 → 压 → 释放。
-     只碰"In Development / In Review / In Test / Awaiting Acceptance / Ready for Dev"这几列，已完成的卡不动（没必要花那次模型调用）。 */
+     只碰"In Development / Pending Review / Pending Testing / Pending Acceptance / Pending Development"这几列，已完成的卡不动（没必要花那次模型调用）。 */
   const OPEN = new Set(['dev', 'review', 'test', 'accept', 'dev_ready'])
   const tasks = deps.store?.snapshot?.().tasks ?? []
   const candidates = tasks

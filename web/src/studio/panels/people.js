@@ -740,49 +740,6 @@ export function TestingPanel({ config, onChanged }) {
   )
 }
 
-/** 通知升级：通道连续失败达到阈值时，往另一个群发一条，别和日常通知混在一起。 */
-export function EscalatePanel({ config, onChanged }) {
-  const { h, React, api, TextField } = client()
-  const feishu = config.feishu ?? {}
-  const [hook, setHook] = React.useState('')
-  const [after, setAfter] = React.useState(String(feishu.escalateAfter ?? 3))
-  const [busy, setBusy] = React.useState(false)
-  const [note, setNote] = React.useState(null)
-  const [error, setError] = React.useState(null)
-  const save = async () => {
-    setBusy(true); setNote(null); setError(null)
-    try {
-      const payload = {}
-      if (String(hook ?? '').trim() !== '') payload.escalateWebhook = String(hook).trim()
-      payload.escalateAfter = Number(after) || 3
-      await api('/config', { feishu: payload })
-      setHook('')
-      setNote('Saved: send one message to the escalation group after ' + (Number(after) || 3) + ' consecutive failures')
-      await onChanged()
-    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
-  }
-  return h('div', { className: PANE, style: { marginTop: 16 }, 'data-panel': 'people-escalate' },
-    h('div', { className: SECTION, 'data-section': 'escalate' },
-      h('div', { className: SECTION_TITLE }, 'Notification escalation'),
-      fieldOf(h, 'Escalation group Webhook',
-        h(TextField, {
-          value: hook,
-          placeholder: feishu.escalateWebhookSet === true ? 'Set (leave empty to keep unchanged)' : 'https://open.feishu.cn/open-apis/bot/v2/hook/…',
-          onChange: event => setHook(event.target.value),
-        })),
-      fieldOf(h, 'Escalate after N consecutive failures',
-        h(TextField, { style: { width: 90 }, value: after, onChange: event => setAfter(event.target.value) }),
-        'When the same channel fails this many times in a row, a message is sent to the escalation group'),
-      h('div', { className: HINT }, 'When any of Feishu notifications, GitLab, Drive archive or code isolation fails consecutively up to the threshold, one message is sent to the escalation group only at the moment the threshold is crossed, containing the channel, failure count and latest error.'),
-      h('div', { className: ROW_END },
-        h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void save() }, busy ? 'Saving…' : 'Save escalation settings'),
-      ),
-      note === null ? null : h('div', { className: OK, role: 'status' }, note),
-      error === null ? null : h('div', { className: ERR, role: 'alert' }, error),
-    ),
-  )
-}
-
 /** 部署环境：只用于登记「版本上过哪个环境」，平台不触发任何部署。 */
 export function EnvironmentsPanel({ config, onChanged }) {
   const { h, React, api, toast, TextField, SelectField, CheckField } = client()

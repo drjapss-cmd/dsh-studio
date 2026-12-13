@@ -1,6 +1,6 @@
 /* Rules for the "Product" row of the collaboration chain.
  *
- * It used to aggregate over the whole requirement: even when a card had reached "Awaiting Acceptance", if another feature point under the same requirement lacked acceptance criteria,
+ * It used to aggregate over the whole requirement: even when a card had reached "Pending Acceptance", if another feature point under the same requirement lacked acceptance criteria,
  * or the three discovery questions were unanswered, the card still showed a yellow "Incomplete" chip, which was misread as blocked (2026-11-26 device report:
  * t-9bf92908 had 10 acceptance criteria on p3 yet showed "Missing acceptance: p1/p2 · Missing three questions").
  *

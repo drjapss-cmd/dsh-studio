@@ -995,19 +995,6 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
       const config = state.config
       const [form, setForm] = React.useState({
         boardTitle: config.board.title,
-        gitlabUrl: config.gitlab.url,
-        gitlabGroup: config.gitlab.group,
-        gitlabProject: config.gitlab.project,
-        gitlabToken: '',
-        feishuAppId: config.feishu.appId,
-        feishuAppSecret: '',
-        feishuChatId: config.feishu.chatId,
-        feishuBaseToken: config.feishu.baseToken,
-        feishuTableId: config.feishu.tableId,
-        feishuWebhook: '',
-        feishuNotify: config.feishu.notifyOnChange !== false,
-        gitlabSyncEnabled: config.gitlab.syncEnabled === true,
-        gitlabSyncLabel: config.gitlab.syncLabel ?? '',
         agentsEnabled: config.agents?.enabled === true,
         agentsMaxConcurrent: String(config.agents?.maxConcurrent ?? 2),
         agentsBroadcast: String(config.agents?.broadcast ?? 'feed'),
@@ -1131,8 +1118,10 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
         teams: ['Teams', 'The lead splits and summarizes the work and members do their parts; @TeamName in a comment hands it to the lead.'],
         skills: ['Skill Library', 'A Skill is a reusable way of doing something. Once added to the library it is saved as SKILL.md; Experts load it themselves when needed and can also add new ones.'],
         columns: ['Column Owners', 'Who each board column is dispatched to by default. Choose "Default" to use the built-in one.'],
-        gitlab: ['Code Repositories', 'One record per repository: URL, path and token are independent and do not interfere during sync.'],
-        feishu: ['Feishu Bots', 'Sends a message to the group when a card status changes. You can create multiple bots per team or project.'],
+        github: ['GitHub', 'Pull requests, CI and TEST-deploy facts come from GitHub. One entry per repository; the control plane never merges and never deploys to production.'],
+        alerts: ['Human Alerts', 'A short message to a person when a card is Waiting for Human, Blocked, tripped a circuit breaker or escalated.'],
+        regulated: ['Regulated Projects (PHI)', 'PHI screening is off by default and runs once at intake, only for projects flagged as regulated.'],
+        v8registry: ['Jobs & Agents', 'The registry of jobs, agent / model profiles and tools, plus the control-plane switches (event enforcement, auto-accept, retry cap, memory).'],
         agents: ['Auto-dispatch', 'When a card enters a checked column, the work is automatically dispatched to that column owner; all columns except "Done" are checked by default, and columns with no owner are skipped.'],
         testing: ['Test Execution', 'Where API test cases run, which domains they can access, and the timeout. The executor runs on this machine (.218) and does not depend on external CI.'],
         costs: ['Cost & Budget', 'How many dispatches and how many hours are allowed per month; exceeding them lights up yellow and red on the Insights page.'],
@@ -1141,7 +1130,7 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
         access: ['Permissions & Audit', 'Once the member list is enabled, every write action requires an identified user: Read-only cannot change anything, Members can advance cards, and only Admins can change configuration, delete data and publish releases. All write actions go into the audit log below.'],
         ldap: ['Unified Sign-in (LDAP)', 'Sign in to the platform with a company account: after a successful sign-in the server remembers the person, and write actions and audit logs are attributed to their name. Passwords are stored only in the server secrets file and are never shown again.'],
         storage: ['Data & Backup', 'Where the ledger and the secrets are stored, and the snapshot left by each write action. If something breaks you can roll back to the previous version.'],
-        health: ['Integration Health', 'Whether the latest call on each of the four external channels (Feishu notifications, GitLab, Feishu Drive, code isolation) succeeded or failed. These failures used to go only into logs; now they show up here so a broken channel is visible and can be retried once.'],
+        health: ['Integration Health', 'Whether the latest call on each external channel (GitHub, human alerts, Drive, WeKnora, code isolation, outbound webhooks) succeeded or failed. These failures used to go only into logs; now they show up here so a broken channel is visible and can be retried once.'],
       }
 
       const saveBar = h(SettingsSaveBar, { busy, status, error, dirty, onSave: save })
@@ -1154,8 +1143,10 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
         { id: 'skills', label: 'Skill Library' },
         { id: 'columns', label: 'Column Owners' },
         { group: 'Integrations' },
-        { id: 'gitlab', label: 'Code Repositories', count: (config.gitlab.projects ?? []).length },
-        { id: 'feishu', label: 'Feishu Bots', count: (config.feishu.bots ?? []).length },
+        { id: 'github', label: 'GitHub', count: (config.github?.projects ?? []).length },
+        { id: 'alerts', label: 'Human Alerts', count: (config.alerts?.endpoints ?? []).length },
+        { id: 'regulated', label: 'Regulated (PHI)' },
+        { id: 'v8registry', label: 'Jobs & Agents', count: (config.v8?.jobs ?? []).length },
       { id: 'docs', label: 'Document Destination', count: (config.docs?.provider ?? 'feishu') !== 'feishu' || Object.keys(config.docs?.perProject ?? {}).length > 0 ? 1 : 0 },
         { id: 'health', label: 'Integration Health', count: state.integrations?.broken ?? 0 },
         { group: 'Operations' },
@@ -1182,8 +1173,10 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
         if (id === 'access') return h(AccessPanel, { state, config, onChanged })
         if (id === 'ldap') return h(LdapPanel, { config, onChanged })
         if (id === 'storage') return h(StoragePanel, { state, onChanged })
-        if (id === 'gitlab') return h(ReposPanel, { config, onChanged })
-        if (id === 'feishu') return h('div', null, h(BotsPanel, { config, onChanged }), h(EscalatePanel, { config, onChanged }))
+        if (id === 'github') return h(GithubPanel, { config, onChanged })
+        if (id === 'alerts') return h(AlertsPanel, { config, onChanged })
+        if (id === 'regulated') return h(RegulatedPanel, { config, onChanged })
+        if (id === 'v8registry') return h(V8RegistryPanel, { state, config, onChanged, onOpenSection: pickSection })
         if (id === 'docs') return h(DocsSinkPanel, { config, onChanged })
       if (id === 'health') return h(HealthPanel, { state, config, onChanged })
         if (id === 'board') return h(BoardAppearancePane, { form, setForm, saveBar })
@@ -1538,7 +1531,7 @@ function installKeyboardActivation() {
             ),
             h('div', { className: LOGIN_NOTE },
               mode === 'ldap'
-                ? `${config?.ldap?.url ?? '—'} · BASE：${config?.ldap?.baseDN ?? '—'}`
+                ? `${config?.ldap?.url ?? '—'} · BASE: ${config?.ldap?.baseDN ?? '—'}`
                 : 'The local account is stored in the server secrets (scrypt hash); change the password in "Settings → Unified sign-in (LDAP)"'),
         )
 
@@ -1605,6 +1598,7 @@ function installKeyboardActivation() {
       // 统一的「新建」入口：一个按钮弹出「需求 / 任务」两项，两个页面不再各放一个。
       const [newMenu, setNewMenu] = React.useState(false)
       const [newReq, setNewReq] = React.useState(0)
+      const [importSpec, setImportSpec] = React.useState(0)
       React.useEffect(() => {
         if (!newMenu) return undefined
         const off = () => setNewMenu(false)
@@ -1803,7 +1797,7 @@ function installKeyboardActivation() {
                     // 键盘聚焦时外圈还是主题蓝，蓝框配红字，看着像两个互不相干的信号。
                     className: '!border !border-status-rose-text/40 !bg-status-rose-background !text-status-rose-text hover:!bg-status-rose-background/80 focus-visible:!ring-status-rose-text',
                     'data-integration-alert': String(state.integrations.broken),
-                    title: (state.integrations.channels ?? []).filter(item => item.state === 'error').map(item => `${item.label}：${item.lastError}`).join('\n'),
+                    title: (state.integrations.channels ?? []).filter(item => item.state === 'error').map(item => `${item.label}: ${item.lastError}`).join('\n'),
                     onClick: () => { setTab('settings'); setSettingsSection('health') },
                   }, `Integration errors ${state.integrations.broken}`)
                 : null,
@@ -1829,6 +1823,10 @@ function installKeyboardActivation() {
                     h('button', { type: 'button', role: 'menuitem', className: MENU_BLOCK, title: 'Create a card directly on the board', onClick: () => { setNewMenu(false); setTab('board'); setCreating(true) } },
                       h('span', { className: MENU_BLOCK_TITLE }, 'New task'),
                       h('span', { className: C1 }, 'Create a card directly on the board'),
+                    ),
+                    h('button', { type: 'button', role: 'menuitem', className: MENU_BLOCK, title: 'Create cards from a structured Markdown spec (.md) or a .zip of specs', onClick: () => { setNewMenu(false); setTab('requirements'); setImportSpec(count => count + 1) } },
+                      h('span', { className: MENU_BLOCK_TITLE }, 'Import spec (.md / .zip)'),
+                      h('span', { className: C1 }, 'Preview, then create cards from a Markdown spec'),
                     ),
                   )
                   : null,
@@ -1893,12 +1891,12 @@ function installKeyboardActivation() {
           : null,
         tab === 'board'
           ? h('div', { className: 'flex min-h-0 flex-1 flex-col', 'data-board-page': '' },
-              h(Board, { state, initialProject: boardProject, initialIssue: boardIssue, onWip: async (status, current) => { const raw = await promptDialog(`WIP limit for this column (0 = unlimited, max 50)`, { title: 'WIP limit', defaultValue: String(current) }); if (raw === null) return; const value = Math.min(50, Math.max(0, Math.trunc(Number(String(raw).trim()) || 0))); try { await api('/columns/wip', { status, wip: value }); toast(value === 0 ? 'WIP limit removed' : `WIP limit set to ${value}`); await reload() } catch (cause) { toast(cause instanceof Error ? cause.message : String(cause), 'error') } }, onCreate: () => setCreating(true), onMove: moveTask, onOpen: setOpenId }),
+              h(Board, { state, initialProject: boardProject, initialIssue: boardIssue, onWip: async (status, current) => { const raw = await promptDialog(`WIP limit for this column (0 = unlimited, max 50)`, { title: 'WIP limit', defaultValue: String(current) }); if (raw === null) return; const value = Math.min(50, Math.max(0, Math.trunc(Number(String(raw).trim()) || 0))); try { await api('/columns/wip', { status, wip: value }); toast(value === 0 ? 'WIP limit removed' : `WIP limit set to ${value}`); await reload() } catch (cause) { toast(cause instanceof Error ? cause.message : String(cause), 'error') } }, onCreate: () => setCreating(true), onChanged: reload, onMove: moveTask, onOpen: setOpenId }),
             )
           : tab === 'dashboard'
             ? h(DashboardPage, { state, onOpenRequirement: () => setTab('requirements'), onOpenRelease: () => setTab('releases'), onOpenTask: setOpenId, onOpenBoard: filter => { setBoardIssue(String(filter?.issue ?? '')); setBoardProject(''); setTab('board') }, onOpenTarget: target => { if (target?.tab === 'settings') { setSettingsSection(String(target.section ?? 'health')); setTab('settings'); return } switchTab(String(target?.tab ?? 'board')) }, onOpenCases: () => setTab('cases') })
           : tab === 'requirements'
-            ? h(RequirementsPage, { state, onOpenTask: setOpenId, onChanged: reload, createSignal: newReq, focusReq })
+            ? h(RequirementsPage, { state, onOpenTask: setOpenId, onChanged: reload, createSignal: newReq, importSignal: importSpec, focusReq })
             : tab === 'cases'
               ? h(CasesPage, { state, onOpenTask: setOpenId, onOpenBoard: () => switchTab('board') })
             : tab === 'releases'
@@ -1928,6 +1926,7 @@ function installKeyboardActivation() {
                 if (item.kind !== 'action') return
                 if (item.id === 'new-requirement') { setTab('requirements'); setNewReq(n => n + 1); return }
                 if (item.id === 'new-task') { setTab('board'); setCreating(true); return }
+                if (item.id === 'import-spec') { setTab('requirements'); setImportSpec(n => n + 1); return }
                 if (item.id.startsWith('tab:')) { setTab(item.id.slice(4)); return }
                 if (item.id === 'export:tasks') { window.open('/studio-api/export/tasks.csv', '_blank'); return }
                 if (item.id === 'export:requirements') { window.open('/studio-api/export/requirements.csv', '_blank'); return }

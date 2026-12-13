@@ -1,4 +1,4 @@
-import { INTEGRATION, feishuPush, gitlabReady, gitlabRequest, gitlabSync, healthReport, markHealth, projectReady } from '../integrations.js'
+import { INTEGRATION, githubConfigured, healthReport, markHealth, projectReady } from '../integrations.js'
 import { cleanId } from '../domain.js'
 import { sanitizeWeKnoraSink } from '../doc-sink.js'
 import { probeWeknora } from '../weknora-sink.js'
@@ -15,7 +15,7 @@ let host = {
   getSyncTimer: () => undefined,
   upsertById: () => {},
 }
-/** 市场、集成健康、GitLab 同步、仓库与飞书机器人。宿主能力由 configureConnectRoutes() 注入。 */
+/** Market, integration health and the documents test. GitHub / alerts routes live in routes/v8.js. Host capabilities are injected by configureConnectRoutes(). */
 export function configureConnectRoutes(services) {
   host = { ...host, ...(services ?? {}) }
 }
@@ -58,18 +58,18 @@ if (method === 'GET' && route === '/integrations') {
   const config = store.snapshot().config
   host.sendJson(res, 200, {
     ok: true,
-    gitlab: {
-      ready: gitlabReady(config),
+    github: {
+      ready: githubConfigured(config),
       syncing: host.getSyncTimer() !== undefined,
-      projects: (config.gitlab.projects ?? []).map(project => ({
+      projects: (config.github.projects ?? []).map(project => ({
         id: project.id,
         ready: projectReady(config, project),
         lastSyncAt: project.lastSyncAt,
         lastSyncError: project.lastSyncError,
       })),
     },
-    feishu: {
-      ready: (config.feishu.bots ?? []).some(bot => bot.enabled && bot.webhook.length > 0),
+    alerts: {
+      ready: config.alerts.enabled === true && (config.alerts.endpoints ?? []).some(endpoint => endpoint.enabled && endpoint.url.length > 0),
       lastError: INTEGRATION.lastPushError,
     },
     health: healthReport(),
@@ -79,107 +79,6 @@ if (method === 'GET' && route === '/integrations') {
 
 if (method === 'GET' && route === '/integrations/health') {
   host.sendJson(res, 200, { ok: true, ...healthReport() })
-  return true
-}
-if (method === 'POST' && route === '/gitlab/sync') {
-  const body = await host.readJsonBody(req).catch(() => ({}))
-  /* budgetMs 可传（默认 45s）：项目多时一轮会超过反代的 60s，超预算就返回 partial，
-     剩下的下一轮定时同步继续，面板据此如实说「只同步了 K/N 个」。 */
-  const summary = await gitlabSync(store, body.project === undefined ? undefined : String(body.project), {
-    budgetMs: Number(body.budgetMs) || undefined,
-  })
-  host.sendJson(res, 200, { ok: true, summary, state: host.publicState(store) })
-  return true
-}
-if (method === 'POST' && route === '/repos/save') {
-  const body = await host.readJsonBody(req)
-  // 老前端发 {project}，新脚本发 {repo}，两个都认。
-  const incoming = body.repo ?? body.project ?? body
-  if (String(incoming.name ?? incoming.project ?? '').trim() === '') {
-    throw new Error('A repository needs at least a name (or a GitLab project path); otherwise an empty record would be saved')
-  }
-  const existing = store.snapshot().config.gitlab.projects
-  const wantedId = cleanId(incoming.id ?? incoming.name ?? incoming.project, 'repo')
-  const saved = existing.find(item => item.id === wantedId)
-  const merged = {
-    ...incoming,
-    id: wantedId,
-    /* 空 token = 「保留已存的」；要**撤销**就得显式 clearToken（令牌泄漏时界面得能撤掉，
-       以前只能删项目或改库）。 */
-    token: incoming.clearToken === true ? '' : (String(incoming.token ?? '').trim() || (saved?.token ?? '')),
-  }
-  delete merged.clearToken
-  await host.applyConfig(store, { gitlab: { projects: host.upsertById(existing, merged) } })
-  // 只回公开视图：token 不能出现在响应里。
-  const state = host.publicState(store)
-  host.sendJson(res, 200, { ok: true, repos: state.config.gitlab.projects, state })
-  return true
-}
-if (method === 'POST' && route === '/repos/delete') {
-  const body = await host.readJsonBody(req)
-  const id = cleanId(body.id, 'repo')
-  await host.applyConfig(store, { gitlab: { projects: store.snapshot().config.gitlab.projects.filter(entry => entry.id !== id) } })
-  host.sendJson(res, 200, { ok: true, state: host.publicState(store) })
-  return true
-}
-if (method === 'POST' && route === '/repos/test') {
-  const body = await host.readJsonBody(req)
-  const config = store.snapshot().config
-  const project = config.gitlab.projects.find(entry => entry.id === cleanId(body.id, 'repo'))
-  if (project === undefined) throw new Error('unknown project')
-  if (!projectReady(config, project)) throw new Error('This repository is not fully configured: URL / project path / access token')
-  const info = await gitlabRequest(config, project, '/issues?per_page=1')
-  host.sendJson(res, 200, { ok: true, reachable: true, sample: Array.isArray(info) ? info.length : 0 })
-  return true
-}
-if (method === 'POST' && route === '/bots/save') {
-  const body = await host.readJsonBody(req)
-  const incoming = body.bot ?? body
-  if (String(incoming.name ?? '').trim() === '') throw new Error('Bot name cannot be empty')
-  const existing = store.snapshot().config.feishu.bots
-  const wantedId = cleanId(incoming.id ?? incoming.name, 'bot')
-  const saved = existing.find(item => item.id === wantedId)
-  const merged = {
-    ...incoming,
-    id: wantedId,
-    /* 空 webhook = 「保留已存的」；要撤销用 clearWebhook（机器人被删/换群时省得删了重建）。 */
-    webhook: incoming.clearWebhook === true ? '' : (String(incoming.webhook ?? '').trim() || (saved?.webhook ?? '')),
-  }
-  delete merged.clearWebhook
-  await host.applyConfig(store, { feishu: { bots: host.upsertById(existing, merged) } })
-  const state = host.publicState(store)
-  host.sendJson(res, 200, { ok: true, bots: state.config.feishu.bots, state })
-  return true
-}
-if (method === 'POST' && route === '/bots/delete') {
-  const body = await host.readJsonBody(req)
-  const id = cleanId(body.id, 'bot')
-  await host.applyConfig(store, { feishu: { bots: store.snapshot().config.feishu.bots.filter(entry => entry.id !== id) } })
-  host.sendJson(res, 200, { ok: true, state: host.publicState(store) })
-  return true
-}
-if (method === 'POST' && route === '/feishu/mirror') {
-    // 把卡片镜像进飞书多维表格；dryRun 只算条数不写
-    const body = await host.readJsonBody(req)
-    const result = await host.mirrorCardsToBitable(store, { requirementId: body.requirementId ?? '', dryRun: body.dryRun === true })
-    host.sendJson(res, 200, { ok: result.ok === true, ...result, state: result.ok === true ? host.publicState(store) : undefined })
-    return true
-  }
-if (method === 'POST' && route === '/feishu/test') {
-  const body = await host.readJsonBody(req).catch(() => ({}))
-  const config = store.snapshot().config
-  const wanted = body.id === undefined ? '' : cleanId(body.id, 'bot')
-  const bots = (config.feishu.bots ?? []).filter(bot => wanted.length === 0 || bot.id === wanted)
-  const results = []
-  for (const bot of bots) {
-    try {
-      const result = await feishuPush(bot.webhook, '[Requirements & Tasks Workspace] This is a test message. If you received it, group notifications are connected.')
-      results.push({ bot: bot.id, name: bot.name, ...result })
-    } catch (error) {
-      results.push({ bot: bot.id, name: bot.name, ok: false, error: String(error?.message ?? error).slice(0, 200) })
-    }
-  }
-  host.sendJson(res, 200, { ok: results.some(entry => entry.ok === true), results })
   return true
 }
 if (method === 'POST' && route === '/docs/test') {

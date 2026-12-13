@@ -1,4 +1,5 @@
 import { openBlockedOf } from './blocked.js'
+import { pipelineStatusOf } from './change-request.js'
 import { statusFlow } from './delivery.js'
 /* Dashboard summary (lifted out of executor.js: that one has a 2000-line gate).
  *
@@ -21,7 +22,7 @@ import { requirementProgress } from './requirement-gate.js'
 import { STATUSES } from './domain.js'
 
 /**
- * Exit-gate summary for In Test / Awaiting Acceptance cards (sent with `/state`).
+ * Exit-gate summary for Pending Testing / Pending Acceptance cards (sent with `/state`).
  *
  * Why it exists: when the Board's "exit blocked" is clicked, it jumps here and must filter by this, but the Board only gets the cards in `/state` -
  * it used to read `task.gate`, a field that does not exist in `/state` at all, so clicking through always showed an **empty board**.
@@ -67,9 +68,9 @@ export function dashboardOf(state, deps = {}) {
   const overrideWindow = overrideSummary(state, { since: Date.now() - 30 * 86_400_000, config: state.config })
   const overrideMax = Number(state.config?.limits?.overrideMax) || 3
   const overrideOver = overrideWindow.total > overrideMax ? overrideWindow.total : 0
-  /* Only count the "In Test / Awaiting Acceptance" columns; the criterion shares its source with the exitGate summary sent via /state (exitGateSummary). */
+  /* Only count the "Pending Testing / Pending Acceptance" columns; the criterion shares its source with the exitGate summary sent via /state (exitGateSummary). */
   const gateFailed = open.filter(task => exitGateSummary(state, task, exitGate)?.ready === false)
-  const pipelineFailed = open.filter(task => task.gitlabMR?.pipeline?.status === 'failed')
+  const pipelineFailed = open.filter(task => pipelineStatusOf(task) === 'failed')
 
   const requirementBlocked = state.requirements.filter(item => {
     const progress = requirementProgress(state, item)

@@ -39,6 +39,7 @@ export const EVENTS = {
   'build.submitted': { ids: 'EVT-02', required: ['card_id', 'run_id', 'head_commit_sha', 'evidence_ref', 'dod_exit_code'], sources: ['agent'] },
   'review.verdict': { ids: 'EVT-03', required: ['card_id', 'run_id', 'head_commit_sha', 'verdict'], sources: ['agent'] },
   'ci.e2e_result': { ids: 'EVT-04', required: ['card_id', 'head_commit_sha', 'ci_status', 'e2e_passed'], sources: ['ci', 'control-plane'] },
+  'test.deployed': { ids: 'EVT-04b', required: ['card_id', 'head_commit_sha', 'deploy_ok'], sources: ['ci', 'control-plane'] },
   'escalate.delivery_mgr': { ids: 'EVT-05', required: ['card_id', 'retry_count'], sources: ['control-plane'] },
   'delivery.resolved': { ids: 'STATE-07', required: ['card_id', 'run_id', 'action'], sources: ['agent'] },
   'human.release_approved': { ids: 'EVT-06', required: ['card_id', 'reviewed_by'], sources: ['human'] },
@@ -93,6 +94,11 @@ const COLUMN_ROLE = { clarify: 'product', design: 'architect', dev_ready: 'dev',
 /** Move a card to a legacy column and reset the dispatch stamp so the next tick treats it as fresh work. */
 function moveTo(task, column, now, by, why) {
   const from = task.status
+  // Leaving a column ends the run that held the lease: a stale run_id must never block the next claim.
+  if (task.v8 !== undefined && task.v8 !== null) {
+    task.v8.run_id = ''
+    if (task.v8.run_state === 'Running') task.v8.run_state = 'Succeeded'
+  }
   task.status = column
   if (COLUMN_ROLE[column] !== undefined) task.role = COLUMN_ROLE[column]
   task.dispatch = null
@@ -150,7 +156,7 @@ function deps(state, task) {
  *   retry_count ≥ cap → Blocked + human alert, no further automatic run
  * Returns the action taken so the caller can report it.
  */
-export function failCard(task, { now, by, reason, runId = '', fixes = [], cap = RETRY_CAP, config = null }) {
+export function failCard(task, { now, by, reason, runId = '', fixes = [], cap = RETRY_CAP, config = null, to = null }) {
   const v8 = v8Of(task)
   v8.retry_count += 1
   v8.run_state = 'Failed'
@@ -159,15 +165,19 @@ export function failCard(task, { now, by, reason, runId = '', fixes = [], cap = 
   const action = breakerAction(v8.retry_count, cap)
   const effects = []
   if (action === 'fallback_revise') {
+    // 1st failure: the same column retries on the Agent's fallback model; a rejection (review / E2E) sends the card
+    // back to the builder with numbered fixes (`to`).
     v8.revision_count += 1
-    const buildJob = config === null ? defaultJobId({ ...task, status: 'dev' }) : (resolveJob(config.v8, { ...task, v8: { ...v8, current_job_id: '' }, status: 'dev' })?.id ?? 'JOB-CODE-API')
-    v8.current_job_id = buildJob
     v8.run_state = 'Idle'
     v8.run_id = ''
-    moveTo(task, 'dev', now, by, `/revise (failure ${v8.retry_count}/${cap - 1}): ${reason}`)
+    const target = to ?? task.status
+    v8.current_job_id = ''
+    if (target !== task.status) moveTo(task, target, now, by, `/revise (failure ${v8.retry_count}/${cap - 1}): ${reason}`)
+    else { task.dispatch = null; task.updatedAt = now; note(task, now, by, `run failed (failure ${v8.retry_count}/${cap - 1}); retrying on the fallback model: ${reason}`) }
     const list = fixes.length > 0 ? fixes.map((fix, index) => `${index + 1}. ${fix.loc ? `${fix.loc}: ` : ''}${fix.msg}`).join('\n') : String(reason)
-    comment(task, now, by, `/revise\n${list}\n\nThe next attempt uses the builder's fallback model.`)
+    comment(task, now, by, `/revise\n${list}\n\nThe next attempt uses the agent's fallback model.`)
   } else if (action === 'delivery_manager') {
+    // 2nd failure: humans stay out. The Delivery Manager rewrites the brief or splits the card.
     v8.current_job_id = JOB_DELIVERY_MGR
     v8.run_state = 'Idle'
     v8.run_id = ''
@@ -175,6 +185,7 @@ export function failCard(task, { now, by, reason, runId = '', fixes = [], cap = 
     comment(task, now, by, `Failure ${v8.retry_count}: handing the card to the Delivery Manager to clarify the brief or split it. Reasons so far:\n${v8.failure_reasons.map((item, index) => `${index + 1}. ${item}`).join('\n')}`)
     effects.push({ type: 'alert', kind: 'circuit_breaker', card: task.id, detail: `Failure ${v8.retry_count}: ${JOB_DELIVERY_MGR} took over (${reason})`, level: 'info' })
   } else {
+    // Budget spent: stop automatic runs and wake a human.
     v8.run_id = ''
     task.blocked = { at: now, by: 'System', reason: `Circuit breaker: retry budget spent (${v8.retry_count}/${cap}). ${reason}`.slice(0, 500), until: 'human-decision' }
     task.blockedReason = task.blocked.reason
@@ -187,6 +198,38 @@ export function failCard(task, { now, by, reason, runId = '', fixes = [], cap = 
 }
 
 /* ── Event handlers ───────────────────────────────────────────────────────── */
+
+/** The commit an event talks about must be the card's head commit AND carry a valid cross-family PASS. */
+function requireVerifiedHead(task, sha, label) {
+  const v8 = v8Of(task)
+  if (sha !== v8.head_commit_sha) throw new GatewayError('stale_sha', `${label} is for ${sha.slice(0, 10)} but the card's head is ${v8.head_commit_sha.slice(0, 10)}`, 409)
+  if (v8.review === null || v8.review.verdict !== 'PASS' || v8.review.voided === true || v8.review.head_commit_sha !== sha) {
+    throw new GatewayError('review_not_passed', 'No valid cross-family PASS is bound to this commit; it cannot advance toward the Human Gate', 409)
+  }
+}
+
+/**
+ * TEST is live and verified: store its URL in evidence_ref and open the single Human Gate
+ * (Pending Acceptance = Waiting for Human). The alert carries the PR link, the commit and the TEST URL.
+ */
+function completeDeploy(task, { url, sha, now, by, via }) {
+  const v8 = v8Of(task)
+  if (!/^https?:\/\/\S+$/i.test(url) && !/^test-deploy:\/\/\S+$/i.test(url)) {
+    throw new GatewayError('bad_deploy_url', 'test_deploy_url must be an http(s) URL of the TEST deployment', 422)
+  }
+  v8.deploy = { state: 'deployed', at: now, url: url.slice(0, 400), sha, error: '' }
+  v8.ci = { ...v8.ci, test_deploy_url: url.slice(0, 400) }
+  v8.evidence_ref = [v8.evidence_ref, v8.ci.e2e_report_uri || v8.ci.url, url].filter(Boolean).join(' | ').slice(0, 400)
+  const pr = task.githubPr?.url ?? ''
+  moveTo(task, 'accept', now, by, `TEST deployed (${via}) @ ${sha.slice(0, 10)}: Waiting for Human (Gate 2)`)
+  return {
+    effects: [{
+      type: 'alert', kind: 'waiting_for_human', card: task.id, level: 'attention',
+      detail: `CI and Test-Env E2E passed and TEST is deployed. Verify on TEST, then approve. Production stays manual.`,
+      pr_url: pr, head_commit_sha: sha, test_deploy_url: url,
+    }],
+  }
+}
 
 const handlers = {
   'spec.ready'({ task, payload, now, by }) {
@@ -212,7 +255,8 @@ const handlers = {
       const failing = result.checks.filter(check => !check.ok).map(check => `${check.id}: ${check.detail}`)
       throw new GatewayError('preflight_failed', `Pre-flight failed — ${failing.join('; ')}`, 422)
     }
-    const gateRequired = config.v8.designGate === true || result.risk === 'high'
+    // config.design.enabled is the ONE Design Gate toggle (off by default); a high-risk card is gated regardless.
+    const gateRequired = config.design?.enabled === true || result.risk === 'high'
     if (gateRequired && task.design?.status !== 'approved') {
       throw new GatewayError('design_gate', `Design Gate: ${result.risk === 'high' ? 'this card is high risk' : 'the Design Gate is on'} and the design is not approved yet`, 409)
     }
@@ -225,7 +269,7 @@ const handlers = {
     return { effects: [] }
   },
 
-  'card.claim'({ task, state, config, payload, now, by }) {
+  'card.claim'({ task, state, config, payload, now, by, source }) {
     requireColumn(task, ['clarify', 'design', 'dev_ready', 'dev', 'review', 'test'], 'card.claim')
     notBlocked(task)
     const v8 = v8Of(task)
@@ -234,9 +278,15 @@ const handlers = {
     if (task.blocked) throw new GatewayError('blocked', 'Card is Blocked', 409)
     const open = deps(state, task)
     if (open.length > 0) throw new GatewayError('unmet_dependency', `Depends On not Done: ${open.map(entry => entry.code || entry.id).join(', ')}`, 409)
-    if (v8.run_state === 'Running' && v8.run_id !== String(payload.run_id)) throw new GatewayError('already_claimed', `${task.code || task.id} is already claimed by ${v8.run_id}`, 409)
-    if (payload.card_sha256 !== undefined && v8.card_sha256 !== '' && payload.card_sha256 !== v8.card_sha256) {
-      throw new GatewayError('card_changed', 'The card changed after its SHA-256 lock; re-run pre-flight', 409)
+    if (v8.run_state === 'Running' && v8.run_id !== '' && v8.run_id !== String(payload.run_id)) {
+      // Only the scheduler may supersede a lease, and only because it knows no live session holds it (it checked first).
+      if (source !== 'scheduler') throw new GatewayError('already_claimed', `${task.code || task.id} is already claimed by ${v8.run_id}`, 409)
+      v8.prior_run_ids = [...v8.prior_run_ids, v8.run_id].slice(-10)
+      note(task, now, by, `stale lease ${v8.run_id} superseded (its session ended without reporting)`)
+    }
+    // The lock covers title, goal, acceptance criteria, boundaries and context slice: change any and the build is refused.
+    if (v8.card_sha256 !== '' && (cardSha256(task) !== v8.card_sha256 || (payload.card_sha256 !== undefined && payload.card_sha256 !== v8.card_sha256))) {
+      throw new GatewayError('card_changed', 'The card changed after its SHA-256 lock; re-run pre-flight before building', 409)
     }
     const job = config.v8.jobs.find(entry => entry.id === String(payload.job_id) && entry.enabled !== false)
     if (job === undefined) throw new GatewayError('unknown_job', `Unknown or disabled job ${payload.job_id}`, 404)
@@ -251,13 +301,14 @@ const handlers = {
     } else if (job.id !== JOB_DELIVERY_MGR) {
       v8.builder_agent = agent.id
     }
+    // Move first (moving releases any lease), then take the lease.
+    if (task.status === 'dev_ready') moveTo(task, 'dev', now, by, `card.claim ${payload.run_id} by ${agent.id}`)
+    else note(task, now, by, `card.claim ${payload.run_id} (${job.id}, ${agent.id})`)
     v8.current_job_id = job.id
     v8.execution_lane = job.lane
     v8.run_id = String(payload.run_id)
     v8.run_state = 'Running'
     v8.claimed_at = now
-    if (task.status === 'dev_ready') moveTo(task, 'dev', now, by, `card.claim ${payload.run_id} by ${agent.id}`)
-    else note(task, now, by, `card.claim ${payload.run_id} (${job.id}, ${agent.id})`)
     return { effects: [] }
   },
 
@@ -317,7 +368,7 @@ const handlers = {
       moveTo(task, 'test', now, by, `review.verdict PASS @ ${sha.slice(0, 10)} by ${reviewer}`)
       return { effects: [{ type: 'github_status', card: task.id, sha, state: 'success', context: 'studio/review', description: `Cross-family review PASS (${reviewer})` }] }
     }
-    const failed = failCard(task, { now, by, reason: `Review REVISE: ${fixes.map(fix => fix.msg).join('; ')}`.slice(0, 300), runId: String(payload.run_id), fixes, config })
+    const failed = failCard(task, { now, by, reason: `Review REVISE: ${fixes.map(fix => fix.msg).join('; ')}`.slice(0, 300), runId: String(payload.run_id), fixes, config, to: 'dev' })
     return { effects: [{ type: 'github_status', card: task.id, sha, state: 'failure', context: 'studio/review', description: `Review REVISE (${reviewer})` }, { type: 'github_comment', card: task.id, body: `/revise @ ${sha.slice(0, 10)}\n${fixes.map((fix, index) => `${index + 1}. ${fix.loc ? `${fix.loc}: ` : ''}${fix.msg}`).join('\n')}` }, ...failed.effects] }
   },
 
@@ -326,31 +377,61 @@ const handlers = {
     notBlocked(task)
     const v8 = v8Of(task)
     const sha = String(payload.head_commit_sha).trim()
-    if (sha !== v8.head_commit_sha) throw new GatewayError('stale_sha', `CI result is for ${sha.slice(0, 10)} but the card's head is ${v8.head_commit_sha.slice(0, 10)}`, 409)
-    if (v8.review === null || v8.review.verdict !== 'PASS' || v8.review.voided === true || v8.review.head_commit_sha !== sha) {
-      throw new GatewayError('review_not_passed', 'No valid cross-family PASS is bound to this commit; E2E results cannot advance the card', 409)
-    }
-    const green = String(payload.ci_status).toLowerCase() === 'green' || String(payload.ci_status).toLowerCase() === 'success'
+    requireVerifiedHead(task, sha, 'CI result')
+    const status = String(payload.ci_status).toLowerCase()
+    const green = status === 'green' || status === 'success'
     const casesFailed = ctx?.casesFailed?.(task) ?? 0
-    const deployed = String(payload.test_deploy_url ?? '').trim() !== ''
     v8.ci = {
       status: green ? 'green' : String(payload.ci_status).slice(0, 20),
       url: String(payload.ci_run_url ?? payload.ci_url ?? '').slice(0, 400),
-      test_deploy_url: String(payload.test_deploy_url ?? '').slice(0, 400),
+      test_deploy_url: '',
       e2e_report_uri: String(payload.e2e_report_uri ?? '').slice(0, 400),
       e2e_passed: payload.e2e_passed === true && casesFailed === 0,
       head_commit_sha: sha,
       at: now,
     }
-    if (green && deployed && payload.e2e_passed === true && casesFailed === 0) {
-      v8.run_state = 'Succeeded'
-      v8.evidence_ref = [v8.evidence_ref, v8.ci.e2e_report_uri || v8.ci.url, v8.ci.test_deploy_url].filter(Boolean).join(' | ').slice(0, 400)
-      moveTo(task, 'accept', now, by, `ci.e2e_result green @ ${sha.slice(0, 10)}: Waiting for Human (Gate 2)`)
-      return { effects: [{ type: 'alert', kind: 'waiting_for_human', card: task.id, detail: `CI + TEST E2E passed @ ${sha.slice(0, 10)}. Verify on TEST: ${v8.ci.test_deploy_url}`, level: 'attention' }] }
+    if (!(green && payload.e2e_passed === true && casesFailed === 0)) {
+      const reason = !green ? `CI is ${v8.ci.status || 'not green'}` : casesFailed > 0 ? `${casesFailed} executable test case(s) failed` : 'Test-environment E2E suite failed'
+      const failed = failCard(task, { now, by, reason, config, to: 'dev' })
+      return { effects: [{ type: 'github_status', card: task.id, sha, state: 'failure', context: 'studio/e2e', description: reason.slice(0, 120) }, ...failed.effects] }
     }
-    const reason = !green ? `CI is ${v8.ci.status || 'not green'}` : !deployed ? 'TEST deploy did not report a URL' : casesFailed > 0 ? `${casesFailed} executable test case(s) failed` : 'E2E suite failed'
-    const failed = failCard(task, { now, by, reason, config })
-    return { effects: [{ type: 'github_status', card: task.id, sha, state: 'failure', context: 'studio/e2e', description: reason.slice(0, 120) }, ...failed.effects] }
+    // CI green + Test-Env E2E green on the verified head commit. Only now may the card be deployed to TEST.
+    v8.run_state = 'Succeeded'
+    const reported = String(payload.test_deploy_url ?? '').trim()
+    if (reported !== '') return completeDeploy(task, { url: reported, sha, now, by, via: 'ci' })
+    if (ctx?.deployConfigured?.(task) === true) {
+      v8.deploy = { state: 'requested', at: now, url: '', sha, error: '' }
+      note(task, now, by, `ci.e2e_result green @ ${sha.slice(0, 10)}: requesting TEST deployment (TEST only; never production)`)
+      return { effects: [{ type: 'github_status', card: task.id, sha, state: 'success', context: 'studio/e2e', description: 'CI + Test-Env E2E passed' }, { type: 'test_deploy', card: task.id, sha }] }
+    }
+    task.blocked = { at: now, by: 'System', reason: 'CI and E2E passed, but no TEST deployment is configured (GitHub → TEST deploy) and CI reported no test_deploy_url.', until: 'human-decision' }
+    task.blockedReason = task.blocked.reason
+    note(task, now, by, 'ci.e2e_result green but TEST deployment is not configured: Blocked')
+    return { effects: [{ type: 'alert', kind: 'blocked', card: task.id, detail: task.blocked.reason, level: 'critical' }] }
+  },
+
+  'test.deployed'({ task, payload, now, by }) {
+    requireColumn(task, ['test'], 'test.deployed')
+    notBlocked(task)
+    const v8 = v8Of(task)
+    const sha = String(payload.head_commit_sha).trim()
+    requireVerifiedHead(task, sha, 'TEST deploy result')
+    if (v8.ci.e2e_passed !== true || v8.ci.status !== 'green' || v8.ci.head_commit_sha !== sha) {
+      throw new GatewayError('e2e_not_green', 'A TEST deployment result is only accepted after CI + Test-Env E2E passed on this exact commit', 409)
+    }
+    // TEST only. A payload that names any other environment is refused outright.
+    const environment = String(payload.environment ?? 'test').toLowerCase()
+    if (environment !== 'test') throw new GatewayError('not_test_env', `Only the TEST environment may be deployed automatically (got "${environment}"). Production is always a manual human step.`, 403)
+    if (payload.deploy_ok !== true) {
+      const reason = String(payload.error ?? payload.blocker_note ?? 'TEST deployment failed').slice(0, 300)
+      v8.deploy = { state: 'failed', at: now, url: '', sha, error: reason }
+      task.blocked = { at: now, by: 'System', reason: `TEST deployment failed (rolled back): ${reason}`, until: 'human-decision' }
+      task.blockedReason = task.blocked.reason
+      v8.evidence_ref = [v8.evidence_ref, `incident: ${reason}`].filter(Boolean).join(' | ').slice(0, 400)
+      note(task, now, by, `test.deployed failed: ${reason}`)
+      return { effects: [{ type: 'alert', kind: 'blocked', card: task.id, detail: task.blocked.reason, level: 'critical' }] }
+    }
+    return completeDeploy(task, { url: String(payload.test_deploy_url ?? '').trim(), sha, now, by, via: 'deploy' })
   },
 
   'escalate.delivery_mgr'({ task, payload, now, by, config }) {
@@ -380,12 +461,15 @@ const handlers = {
       if (criteria.length > 0) v8.acceptance_criteria = criteria
       if (payload.boundaries !== undefined) v8.boundaries = sanitizeBoundaries(payload.boundaries)
       if (payload.context_index_ref !== undefined) v8.context_index_ref = String(payload.context_index_ref).slice(0, 300)
-      v8.card_sha256 = cardSha256(task)
+      // Back through pre-flight: the brief changed, so the SHA-256 lock must be recomputed before anyone builds.
+      v8.card_sha256 = ''
       v8.current_job_id = ''
       v8.run_state = 'Idle'
       v8.run_id = ''
       // The budget is NOT reset: one more attempt remains, then the breaker trips for a human.
-      moveTo(task, 'dev_ready', now, by, 'delivery.resolved: brief rewritten and re-queued to Ready')
+      task.dispatch = null
+      task.updatedAt = now
+      note(task, now, by, 'delivery.resolved: brief rewritten; re-queued to Pending Design (Ready) for pre-flight')
       comment(task, now, by, `Brief rewritten by the Delivery Manager.\nGoal: ${v8.card_goal}\n${v8.acceptance_criteria.map((item, index) => `${index + 1}) ${item.text}`).join('\n')}`)
       return { effects: [] }
     }
@@ -506,10 +590,60 @@ export function applyEvent(state, event, options = {}) {
     if (v8.applied_events.includes(key)) return { task, effects: [], duplicate: true }
   }
   const by = event.actor || (event.source === 'agent' ? String(event.payload.agent_id ?? event.payload.reviewer_agent ?? 'agent') : event.source === 'human' ? String(event.payload.reviewed_by ?? 'User') : 'System')
-  const result = handlers[event.name]({ task, state, config, payload: event.payload, now, by, ctx: options.ctx ?? {} })
+  const result = handlers[event.name]({ task, state, config, payload: event.payload, now, by, source: event.source, ctx: options.ctx ?? {} })
   v8.applied_events = [...v8.applied_events, key].slice(-50)
   task.updatedAt = now
   return { task, effects: result.effects ?? [], duplicate: false, column: task.status, name: event.name, id: spec.ids }
+}
+
+/**
+ * Track the PR's head commit (control-plane internal, called by GitHub sync and the GitHub webhook).
+ * A review pass or CI result is bound to ONE commit: when the head moves, both are void. A card that
+ * had already passed review (Pending Testing / Waiting for Human) goes back to Pending Review so the new code is
+ * re-judged by a fresh cross-family reviewer. Returns true when the head actually changed.
+ */
+export function applyHeadUpdate(task, sha, now = Date.now(), by = 'GitHub') {
+  const next = String(sha ?? '').trim()
+  if (next === '') return false
+  const v8 = v8Of(task)
+  if (v8.head_commit_sha === next) return false
+  const previous = v8.head_commit_sha
+  v8.head_commit_sha = next
+  if (previous === '') return true // first sighting: nothing was bound to an older commit
+  const hadPass = v8.review !== null && v8.review.verdict === 'PASS' && v8.review.voided !== true
+  if (v8.review !== null && v8.review.head_commit_sha !== next) v8.review = { ...v8.review, voided: true }
+  v8.ci = { ...v8.ci, status: '', e2e_passed: false, head_commit_sha: '' }
+  if (hadPass && ['test', 'accept'].includes(task.status)) {
+    v8.current_job_id = ''
+    v8.run_state = 'Idle'
+    v8.run_id = ''
+    moveTo(task, 'review', now, by, `head commit changed ${previous.slice(0, 10)} → ${next.slice(0, 10)}: review pass and CI result are void, re-review required`)
+  } else {
+    note(task, now, by, `head commit changed ${previous.slice(0, 10)} → ${next.slice(0, 10)}`)
+  }
+  task.updatedAt = now
+  return true
+}
+
+/**
+ * Guard for the legacy move path (a human dragging a card in the panel / calling /task/update).
+ * The single Human Gate must stay behind GitHub CI + Test-Env E2E: neither a drag nor an agent can open it, and
+ * Done is reachable only from Pending Acceptance after E2E passed. A human may still force a move by giving an
+ * explicit override reason (recorded on the card); agents have no such path (the tool layer blocks them).
+ * Returns '' when the move is fine, otherwise the reason.
+ */
+export function humanMoveBlockers(config, task, target, override = '') {
+  if (config?.v8?.enforceEvents === false || String(override).trim() !== '') return ''
+  const from = String(task?.status ?? '')
+  if (target === from) return ''
+  const v8 = task?.v8 ?? {}
+  if (target === 'accept') {
+    return 'Pending Acceptance is the Human Gate and only opens after GitHub CI and the Test-Env E2E passed on the verified commit (the control plane moves the card). To force it, provide an override with a reason.'
+  }
+  if (target === 'done' && !(from === 'accept' && v8.ci?.e2e_passed === true)) {
+    return 'A card can only be completed from Pending Acceptance, after CI + Test-Env E2E passed and a human approved it on TEST. To force it, provide an override with a reason.'
+  }
+  return ''
 }
 
 /** Convenience for the dispatcher: mint a run id. */

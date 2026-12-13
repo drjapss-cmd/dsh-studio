@@ -22,8 +22,15 @@ export function sanitizeWebhooks(raw) {
 /** Private / link-local / loopback addresses: blindly hitting them would let the platform scan the internal network for the caller (SSRF).
  *  testing.allowHosts in the config can explicitly allow them (by default only 127.0.0.1 / localhost). */
 function isPrivateHost(hostname) {
-  const host = String(hostname ?? '').replace(/^\[|\]$/g, '').toLowerCase()
-  if (host === 'localhost' || host === '::1' || host.endsWith('.localhost')) return true
+  const host = String(hostname ?? '').replace(/^\[|\]$/g, '').toLowerCase().replace(/\.+$/, '')
+  if (host === 'localhost' || host === '::1' || host === '::' || host === '0.0.0.0' || host.endsWith('.localhost')) return true
+  // IPv4-mapped IPv6 (::ffff:127.0.0.1 or ::ffff:7f00:1) is judged by the address it wraps.
+  const mapped = /^::ffff:(?:(\d+\.\d+\.\d+\.\d+)|([0-9a-f]{1,4}):([0-9a-f]{1,4}))$/.exec(host)
+  if (mapped !== null) {
+    const v4 = mapped[1] ?? `${parseInt(mapped[2], 16) >> 8}.${parseInt(mapped[2], 16) & 255}.${parseInt(mapped[3], 16) >> 8}.${parseInt(mapped[3], 16) & 255}`
+    return isPrivateHost(v4)
+  }
+  if (/^0\./.test(host)) return true
   if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host)) return true
   if (/^172\.(1[6-9]|2[0-9]|3[01])\./.test(host)) return true
   if (/^169\.254\./.test(host)) return true          // cloud metadata
