@@ -10,7 +10,9 @@
 // card is explicitly marked historical / archived.
 
 import { createHash } from 'node:crypto'
-import { normalizeLane, DEPENDENCY_TYPES, V8_DOMAINS, WORK_TYPES } from './v8-contract.js'
+import { normalizeLane, DEPENDENCY_TYPES, WORK_TYPES } from './v8-contract.js'
+import { checkDependencies, childTypeFor, parentAllowed } from './card-graph.js'
+import { findDomain } from './domains.js'
 import { cardSha256, preflight, resolveJob, resolveProfile, modelForRun, riskOf, routeLane, sanitizeAcceptanceCriteria, sanitizeBoundaries } from './v8-card.js'
 import { readZipTextFiles } from './zip-read.js'
 
@@ -200,7 +202,7 @@ export function normalizePriority(value, workType) {
   return { priority: level === 0 ? 'urgent' : level === 1 ? 'normal' : 'relaxed', severity: workType === 'Bug' ? `p${level}` : '' }
 }
 
-const TYPE_FOR_WORK = { Feature: 'dev', 'Requirement / Subtask': 'dev', Bug: 'bug', Task: 'dev', Subtask: 'dev', Research: 'design', Marketing: 'ops' }
+const TYPE_FOR_WORK = { Epic: 'epic', Feature: 'feature', Story: 'story', 'Requirement / Subtask': 'task', Bug: 'bug', Task: 'task', Subtask: 'task', Spike: 'spike', Research: 'spike', Marketing: 'task' }
 
 export function importKeyFor(file, title, parentTitle = '') {
   return createHash('sha256').update(`${file}\n${parentTitle}\n${title}`.toLowerCase()).digest('hex').slice(0, 24)
@@ -229,9 +231,12 @@ export function planImport(drafts, { config, tasks = [], options = {} }) {
     const f = draft.fields
     const defaults = draft.defaults ?? {}
     const pick = (...names) => { for (const name of names) { if (f[name] !== undefined && f[name] !== '') return f[name] } for (const name of names) { if (defaults[name] !== undefined && defaults[name] !== '') return defaults[name] } return '' }
+    // Domains come from Settings -> Domains. An unknown or archived one is not created silently: the card is imported without a domain and says why.
     const domainRaw = pick('domain') || options.domain || ''
-    const domain = V8_DOMAINS.find(name => name.toLowerCase() === String(domainRaw).toLowerCase()) ?? 'Software'
-    if (domainRaw !== '' && !V8_DOMAINS.some(name => name.toLowerCase() === String(domainRaw).toLowerCase())) warnings.push(`Unknown domain "${domainRaw}"; using Software`)
+    const registry = (config.domains ?? []).filter(entry => entry.status !== 'archived')
+    const known = findDomain(registry, domainRaw)
+    const domain = known?.name ?? (domainRaw === '' ? (findDomain(registry, 'Software')?.name ?? '') : '')
+    if (domainRaw !== '' && known === undefined) warnings.push(`Unknown or archived domain "${domainRaw}" (add it in Settings -> Domains); the card is imported without a domain`)
     const workType = pickWorkType(draft, domain)
     const { priority, severity } = normalizePriority(pick('priority', 'severity'), workType)
     const statusField = String(f.status ?? defaults.status ?? '').trim()
@@ -280,7 +285,7 @@ export function planImport(drafts, { config, tasks = [], options = {} }) {
     const explicitJob = String(pick('job', 'current_job_id', 'job_id')).toUpperCase()
     const jobCard = { ...probe, status: column === 'done' ? 'dev' : column, v8: { ...probe.v8, current_job_id: v8cfg.jobs.some(job => job.id === explicitJob) ? explicitJob : '' } }
     if (explicitJob !== '' && jobCard.v8.current_job_id === '') warnings.push(`Unknown job "${explicitJob}"; chosen from the registry instead`)
-    const job = resolveJob(v8cfg, jobCard)
+    const job = resolveJob(v8cfg, jobCard, config.domains)
     const profile = resolveProfile(v8cfg, job)
     const model = profile === null ? null : modelForRun(profile, 0)
     const laneField = pick('lane', 'execution_lane')
@@ -373,7 +378,8 @@ export async function applyImport(store, items, deps) {
     const parentId = parentTask?.id ?? item.parent_existing
     const input = {
       title: item.title,
-      type: item.type,
+      // A child keeps its own type when its parent may hold it, otherwise it takes the type that fits under that parent.
+      type: parentTask !== null && !parentAllowed(item.type, parentTask.type) ? childTypeFor(parentTask.type) : item.type,
       status: item.column,
       priority: item.priority,
       severity: item.severity || undefined,
@@ -409,7 +415,10 @@ export async function applyImport(store, items, deps) {
       task.importKey = item.import_key
       task.importSource = { file: item.source.file, line: item.source.line }
       const deps2 = item.depends_on.map(ref => keyToId.get(ref) ?? codeToId.get(ref) ?? state.tasks.find(entry => entry.id === ref || entry.code === ref)?.id).filter(Boolean)
-      if (deps2.length > 0) task.dependsOn = [...new Set(deps2)]
+      if (deps2.length > 0) {
+        // Same rules as every other write: no self-edge, no cycle, no edge to an ancestor. A bad edge is dropped with a warning, the card stays.
+        try { task.dependsOn = checkDependencies(state.tasks, { id: task.id }, deps2) } catch (error) { (item.warnings ??= []).push(`Dependencies ignored: ${error.message}`) }
+      }
       if (item.column === 'dev_ready') task.v8.card_sha256 = cardSha256(task)
       if (item.historical && item.proof !== null) {
         Object.assign(task.v8, { run_id: item.proof.run_id, claimed_at: item.proof.claimed_at, evidence_ref: item.proof.evidence_ref, reviewed_by: item.proof.reviewed_by, revision_count: item.proof.revision_count })

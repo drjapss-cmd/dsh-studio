@@ -72,7 +72,7 @@ export function registerV8Tools({ register, store, getHost }) {
       return JSON.stringify({
         id: card.id, code: card.code, title: card.title, column: card.status, domain: card.domain, type: card.type, blocked: card.blocked ?? null,
         dependsOn: card.dependsOn ?? [], parent: card.parent ?? '', githubPr: card.githubPr ?? null,
-        v8: publicV8(card, state.config.v8, state.config.projects),
+        v8: publicV8(card, state.config.v8, state.config.projects, state.config.domains),
       }, null, 2)
     },
   }))

@@ -39,7 +39,7 @@ test('需求交付时长：按项目筛需求（同一份函数，两种口径�
 })
 
 test('源码守卫：四个指标 + 上下文都用当前项目口径', () => {
-  const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8') + readFileSync(new URL('../src/host/analytics.js', import.meta.url), 'utf8')
   assert.match(index, /dispatch: dispatchWeekly\(inScope,/, '派单周活要用 inScope（以前是全量）')
   assert.match(index, /delivery: requirementDelivery\(scopedRequirements\)/, '交付时长要按项目收需求')
   assert.match(index, /scopedRequirements\.filter\(item => \['delivered', 'closed'\]/, '自动化率要用项目内的需求 id')

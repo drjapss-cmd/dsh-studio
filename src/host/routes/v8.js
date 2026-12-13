@@ -7,6 +7,7 @@ import { MEMORY_FALLBACK_RULE } from '../memory-loader.js'
 import { sanitizeGithub, matchPrToCard, parseWebhook, verifySignature, getCiStatus, githubReady } from '../github.js'
 import { sanitizeAlerts, sendTestAlert } from '../alerts.js'
 import { PhiError, sanitizeRegulated, screenIntake } from '../regulated.js'
+import { findDomain, setDomainArchived, upsertDomain } from '../domains.js'
 import { applyImport, previewImport } from '../spec-import.js'
 import { INTEGRATION, githubCall, githubConfigured, githubSync, healthReport, markHealth, openCardPullRequest, recordPullRequest, projectReady } from '../integrations.js'
 
@@ -47,7 +48,7 @@ export async function handleV8Route({ method, route, req, res, store, url }) {
     const domain = String(url.searchParams.get('domain') ?? '').toLowerCase()
     const rows = store.snapshot().tasks
       .filter(task => domain === '' || String(task.domain ?? '').toLowerCase() === domain)
-      .map(task => toV8Row(task, config.v8))
+      .map(task => toV8Row(task, config.v8, config.domains))
     host.sendJson(res, 200, { ok: true, columns: V8_COLUMNS, count: rows.length, rows })
     return true
   }
@@ -56,7 +57,7 @@ export async function handleV8Route({ method, route, req, res, store, url }) {
     const state = store.snapshot()
     const card = state.tasks.find(task => task.id === id || task.code === id)
     if (card === undefined) { host.sendJson(res, 404, { ok: false, error: 'no_such_card', message: `No card ${id}` }); return true }
-    host.sendJson(res, 200, { ok: true, card: { id: card.id, code: card.code, title: card.title, column: card.status, domain: card.domain, parent: card.parent, dependsOn: card.dependsOn ?? [], githubPr: card.githubPr ?? null, blocked: card.blocked ?? null, v8: publicV8(card, state.config.v8, state.config.projects) }, row: toV8Row(card, state.config.v8) })
+    host.sendJson(res, 200, { ok: true, card: { id: card.id, code: card.code, title: card.title, column: card.status, domain: card.domain, parent: card.parent, dependsOn: card.dependsOn ?? [], githubPr: card.githubPr ?? null, blocked: card.blocked ?? null, v8: publicV8(card, state.config.v8, state.config.projects, state.config.domains) }, row: toV8Row(card, state.config.v8) })
     return true
   }
   if (method === 'POST' && route === '/v8/preflight') {
@@ -79,6 +80,37 @@ export async function handleV8Route({ method, route, req, res, store, url }) {
     await host.applyConfig(store, { v8: body.v8 ?? body })
     const v8 = store.snapshot().config.v8
     host.sendJson(res, 200, { ok: true, v8, problems: auditRegistry(v8), state: host.publicState(store) })
+    return true
+  }
+
+  /* ── Settings → Domains registry (admin; archive, never delete) ────────────── */
+  if (method === 'GET' && route === '/domains') {
+    const state = store.snapshot()
+    const used = new Map()
+    const bump = (value, key) => { const found = findDomain(state.config.domains, value); if (found !== undefined) { const row = used.get(found.id) ?? { cards: 0, requirements: 0 }; row[key] += 1; used.set(found.id, row) } }
+    for (const task of state.tasks) bump(task.domain, 'cards')
+    for (const requirement of state.requirements) bump(requirement.domain, 'requirements')
+    host.sendJson(res, 200, { ok: true, domains: state.config.domains.map(entry => ({ ...entry, ...(used.get(entry.id) ?? { cards: 0, requirements: 0 }) })) })
+    return true
+  }
+  if (method === 'POST' && route === '/domains/save') {
+    const body = await host.readJsonBody(req)
+    const incoming = body.domain ?? body
+    const config = store.snapshot().config
+    // Defaults must point at things that exist: a typo would otherwise silently route nothing.
+    const job = String(incoming.defaultJob ?? '').trim().toUpperCase()
+    if (job !== '' && !(config.v8?.jobs ?? []).some(entry => entry.id === job)) throw new Error(`Default job "${job}" is not in the Jobs registry (Settings -> Jobs & Agents)`)
+    const experts = (Array.isArray(incoming.defaultExperts) ? incoming.defaultExperts : []).map(item => String(item ?? '').trim()).filter(Boolean)
+    const missing = experts.filter(id => !(config.experts ?? []).some(entry => entry.id === id))
+    if (missing.length > 0) throw new Error(`Unknown expert(s): ${missing.join(', ')}`)
+    await store.mutate(state => { state.config.domains = upsertDomain(state.config.domains, incoming) })
+    host.sendJson(res, 200, { ok: true, domains: store.snapshot().config.domains, state: host.publicState(store) })
+    return true
+  }
+  if (method === 'POST' && route === '/domains/archive') {
+    const body = await host.readJsonBody(req)
+    await store.mutate(state => { state.config.domains = setDomainArchived(state.config.domains, String(body.id ?? ''), body.archived !== false) })
+    host.sendJson(res, 200, { ok: true, domains: store.snapshot().config.domains, state: host.publicState(store) })
     return true
   }
 

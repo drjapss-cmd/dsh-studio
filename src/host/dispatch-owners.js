@@ -3,6 +3,7 @@
 
 import { ROLE_IDS, normalizeStrategy } from './domain.js'
 import { stripQuotedCode } from './mention-note.js'
+import { findDomain } from './domains.js'
 
 /** 这个角色在当前配置下认不认识（config.roles 优先，默认四岗 + 运营）。 */
 export function isKnownRole(config, role) {
@@ -16,7 +17,9 @@ export function isKnownRole(config, role) {
 export function roleCandidates(config, role, domain) {
   const pool = (config.experts ?? []).filter(expert => expert.enabled !== false && (expert.role ?? '') === role)
   const want = String(domain ?? '').trim()
-  const rank = expert => (want !== '' && expert.domain === want ? 2 : (expert.domain ?? '') === '' ? 1 : 0)
+  // Settings -> Domains can name preferred experts for a domain; they come first, then experts whose own domain matches, then generalists.
+  const preferred = new Set(findDomain(config.domains, want)?.defaultExperts ?? [])
+  const rank = expert => (preferred.has(expert.id) ? 3 : want !== '' && expert.domain === want ? 2 : (expert.domain ?? '') === '' ? 1 : 0)
   return pool.slice().sort((a, b) => rank(b) - rank(a))
 }
 
@@ -145,7 +148,7 @@ export function ownerFor(config, task, column, load, state) {
   const raw = config.columns?.[column.id]
   const domain = taskDomain(task, state)
   const candidates = columnCandidates(config, column, domain)
-  let resolved = pickFromPool(candidates, raw, task, column, load, domain)
+  let resolved = pickFromPool(candidates, raw, task, column, load, domain, findDomain(config.domains, domain)?.defaultExperts ?? [])
   // 卡片标了业务领域、而挑出来的这位没有领域归属时，去全员里找同领域、角色位对得上的。
   if (domain.length > 0 && resolved?.kind !== 'team' && (resolved === undefined || (resolved.expert?.domain ?? '') === '')) {
     const sameDomain = (config.experts ?? []).filter(entry => entry.enabled !== false && entry.domain === domain)
@@ -194,8 +197,11 @@ export function columnCandidates(config, column, domain) {
 }
 
 /** 按策略从候选池里挑一个：轮询看手上活多少，匹配看专长，或交给专家团团长。 */
-export function pickFromPool(candidates, raw, task, column, load, domain = '') {
+export function pickFromPool(candidates, raw, task, column, load, domain = '', preferredExperts = []) {
   if (candidates.length === 0) return undefined
+  // Experts that Settings -> Domains prefers for this card's domain are picked from first, whatever the pool strategy is.
+  const favored = candidates.filter(entry => preferredExperts.includes(entry.expert?.id))
+  if (favored.length > 0) candidates = favored
   if (candidates.length === 1) return candidates[0]
   const strategy = normalizeStrategy(raw?.strategy)
   if (strategy === 'lead') {
@@ -204,7 +210,7 @@ export function pickFromPool(candidates, raw, task, column, load, domain = '') {
   }
   if (strategy === 'best_match') {
     // 打分按「有效领域」（含从需求继承的那一份），与 columnCandidates 展开候选池的口径一致（issue #155）。
-    const scored = candidates.map(entry => ({ entry, score: matchScore(entry, task, column, domain) }))
+    const scored = candidates.map(entry => ({ entry, score: matchScore(entry, task, column, domain, preferredExperts) }))
     const top = Math.max(...scored.map(item => item.score))
     return leastLoaded(scored.filter(item => item.score === top).map(item => item.entry), load)
   }
@@ -222,7 +228,7 @@ export function leastLoaded(candidates, load) {
   return best
 }
 
-export function matchScore(entry, task, column, domain = '') {
+export function matchScore(entry, task, column, domain = '', preferredExperts = []) {
   const expert = entry.expert
   if (expert === undefined) return 0
   let score = 0
@@ -230,6 +236,7 @@ export function matchScore(entry, task, column, domain = '') {
   // 不传才退回卡自己的 domain（老调用方/tests 兼容）。
   const wanted = String(domain ?? '').trim() || String(task?.domain ?? '').trim()
   if (expert.domain && wanted && expert.domain === wanted) score += 50
+  if (preferredExperts.includes(expert.id)) score += 60
   if ((column?.role ?? '') !== '' && (expert.role ?? '') === column.role) score += 20
   const text = `${task.title ?? ''} ${task.requirement ?? ''}`.toLowerCase()
   if (text.trim() !== '') {

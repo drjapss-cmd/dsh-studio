@@ -18,6 +18,8 @@ import { ProgressTrack } from '../components/base/progress/progress'
 import { archiveFailureNotice, archiveNotice, archivePendingNotice } from './archive-copy.js'
 import { productChainRow } from './collab-chain.js'
 import { Disclosure, deliveryDefaultOpen, deliverySummary } from './disclosure.js'
+import { DependsOnField, DomainSelect, LinksField, ParentSelect, TypeSelect, cardLabel, incomingLinks, openBlockers } from './card-fields.js'
+import { blockedByText, childCardsOf, completeLinks, linksReadyToSave, linksSignature, relationsSummary } from './relations-summary.js'
 
 /* 抽屉版面：token + Tailwind（4px 档）。这一版起不再用手写类：
    小节是圆角卡片，说明文字是 caption-1，字段是「标签 + 控件」两行。
@@ -530,16 +532,29 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     try {
       await api('/task/update', { id: task.id, patch, ...(Number.isInteger(Number(task.version)) ? { ifVersion: Number(task.version) } : {}) })
       await onChanged()
+      return true
     } catch (cause) {
       if (cause?.code === 'version_conflict') {
         /* 乐观锁：卡片在我编辑期间被 AI/同事改过。刷新拿到最新版，让人重做这次修改，
            而不是把对方刚写的内容静默覆盖掉。 */
         setError('This card was just changed (you were looking at an old version): refreshed, please redo this change')
         await onChanged()
-        return
+        return false
       }
       setError(cause instanceof Error ? cause.message : String(cause))
+      return false
     } finally { setBusy(false) }
+  }
+  /* Related links are edited as rows; a half-filled row (no card yet) stays local and is only sent once every row is complete.
+     The rows follow the saved links again whenever they change on the server (or a save was refused). */
+  const savedLinks = Array.isArray(task.links) ? task.links : []
+  const savedLinksKey = linksSignature(savedLinks)
+  const [linkRows, setLinkRows] = React.useState(savedLinks)
+  React.useEffect(() => { setLinkRows(Array.isArray(task.links) ? task.links : []) }, [task.id, savedLinksKey])
+  const changeLinks = async rows => {
+    setLinkRows(rows)
+    if (!linksReadyToSave(rows) || linksSignature(rows) === savedLinksKey) return
+    if (!(await push({ links: completeLinks(rows) }))) setLinkRows(savedLinks)
   }
   /* 推进到某列：门禁拦住时给「写原因强推」的出口，与看板拖拽同一套流程。
      以前这里只 setError，而抽屉的错误只在「讨论」页可见，看起来就是按钮没反应。 */
@@ -2085,6 +2100,49 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   const testUrl = String(ciInfo?.test_deploy_url ?? v8.deploy?.url ?? '')
   const gateSha = String(v8.head_commit_sha ?? githubPr?.head_commit_sha ?? '')
 
+  /* Type + Domain: edited here with the same selects as the New task dialog; the server re-validates every change (parent type rules, active domains). */
+  const itemTypesAll = Array.isArray(state.itemTypes) ? state.itemTypes : []
+  const ownType = itemTypesAll.find(entry => entry.id === task.type)
+  const typeEditable = itemTypesAll.length > 0 && ownType?.legacy !== true
+  const renderClassification = () => h(Section, { pane: 'overview', current: pane, id: 'classification', 'data-drawer-classification': '' },
+    h(SectionHead, null, 'Type and domain', h('span', { className: HINT }, 'The domain decides which same-domain expert the card is dispatched to')),
+    h('div', { className: 'grid min-w-0 gap-3 sm:grid-cols-2' },
+      typeEditable
+        ? h(TypeSelect, { itemTypes: itemTypesAll, value: task.type, onChange: type => { if (type !== task.type) void push({ type }) } })
+        : h('div', { className: C4 }, h('div', { className: LABEL }, 'Type'), h('div', { className: 'text-body-2-regular text-text-primary', 'data-legacy-type': task.type ?? '' }, `${ownType?.label ?? TYPE_LABEL[task.type] ?? task.type ?? '—'} (legacy type, not editable)`)),
+      h(DomainSelect, { domains: state.config?.domains ?? [], value: task.domain ?? '', onChange: domain => { if (domain !== (task.domain ?? '')) void push({ domain }) } })))
+
+  /* Relations: parent, children, blocking dependencies and related links. Collapsed unless the card has any (summary line says what is inside). */
+  const relationsInfo = relationsSummary(task, state.tasks ?? [])
+  const openCardButton = (item, key, extra = '') => (typeof onOpenTask === 'function'
+    ? h('button', { key, type: 'button', className: LINK, 'data-open-card': item.id, onClick: () => onOpenTask(item.id) }, `${cardLabel(item)}${extra}`)
+    : h('span', { key, className: 'text-caption-1-regular text-text-primary' }, `${cardLabel(item)}${extra}`))
+  const renderRelations = () => {
+    const tasksAll = state.tasks ?? []
+    const parent = String(task.parent ?? '') === '' ? null : (tasksAll.find(item => item.id === task.parent) ?? null)
+    const children = childCardsOf(tasksAll, task)
+    const open = openBlockers(tasksAll, task)
+    const incoming = incomingLinks(tasksAll, task.id, state.linkKinds ?? [])
+    return h(Section, { pane: 'overview', current: pane, id: 'relations' },
+      h(Disclosure, { id: 'drawer-relations', defaultOpen: relationsInfo.defaultOpen, summary: h('span', { className: SECTION_TITLE, 'data-relations-summary': '' }, relationsInfo.text) },
+        h('div', { className: SECTION_BODY },
+          open.length === 0 ? null : h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-border-error-default bg-background-secondary-default p-3 text-body-2-semibold text-text-error-primary', role: 'alert', 'data-blocked-by': String(open.length) },
+            h('span', { key: 'text' }, blockedByText(open).split(':')[0] + ':'),
+            open.map(item => (item.status === 'missing' ? h('span', { key: item.id }, item.id) : openCardButton(item, item.id, ` (${statusLabelOf(item.status)})`)))),
+          h(ParentSelect, { tasks: tasksAll, itemTypes: itemTypesAll, type: task.type, selfId: task.id, value: task.parent ?? '', onChange: value => { if (value !== (task.parent ?? '')) void push({ parent: value }) } }),
+          parent === null ? null : h('div', { className: C1, 'data-parent-card': parent.id },
+            h('span', { className: HINT }, 'Open parent:'), openCardButton(parent, 'parent', ` (${statusLabelOf(parent.status)})`)),
+          children.length === 0 ? null : h('div', { className: C4, 'data-relations-children': '' },
+            h('div', { className: LABEL }, `Child cards (${children.length})`),
+            h('div', { className: 'flex flex-wrap items-center gap-2' }, children.map(item => openCardButton(item, item.id, ` (${statusLabelOf(item.status)})${item.status === 'done' ? ' ✓' : ''}`)))),
+          h(DependsOnField, { tasks: tasksAll, selfId: task.id, parentId: String(task.parent ?? ''), value: Array.isArray(task.dependsOn) ? task.dependsOn : [], onChange: dependsOn => void push({ dependsOn }) }),
+          h(LinksField, { tasks: tasksAll, linkKinds: state.linkKinds ?? [], selfId: task.id, value: linkRows, onChange: rows => void changeLinks(rows) }),
+          incoming.length === 0 ? null : h('div', { className: C4, 'data-linked-from': String(incoming.length) },
+            h('div', { className: LABEL }, 'Linked from'),
+            incoming.map((entry, index) => h('div', { key: `${entry.from.id}:${entry.kind}:${index}`, className: C1 },
+              h('span', { className: HINT }, entry.label), openCardButton(entry.from, 'from')))))))
+  }
+
   const renderHumanGate = () => (task.status !== 'accept' ? null : h('div', {
     key: 'human-gate',
     'data-human-gate': '',
@@ -2327,13 +2385,8 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
           }, ['p0', 'p1', 'p2', 'p3'].map(value => h('option', { key: value, value }, SEVERITY_LABEL[value])))
           : null,
         h(ChipField, { variant: 'gray' }, PRIORITY_LABEL[task.priority] ?? task.priority),
-        h(ChipField, {
-          variant: 'gray', title: 'Click to change the business domain (decides which same-domain expert it is dispatched to)', style: { cursor: 'pointer' },
-          onClick: async () => {
-            const next = await promptDialog('Business domain (e.g. Payments / Risk / Membership); leave empty for no restriction', { title: 'Change business domain', defaultValue: task.domain || '' })
-            if (next !== null) void push({ domain: next })
-          },
-        }, task.domain ? `Domain: ${task.domain}` : 'Domain: not set'),
+        h(ChipField, { variant: 'gray', 'data-drawer-domain': task.domain ?? '', title: 'The business domain decides which same-domain expert the card is dispatched to; change it under Type, domain and relations below' },
+          task.domain ? `Domain: ${task.domain}` : 'Domain: not set'),
         h('span', {}, `Created ${fmtTime(task.createdAt)}`),
         h('span', {}, `Updated ${fmtTime(task.updatedAt)}`),
       ),
@@ -3239,6 +3292,8 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
           testPlanBlock(),
         ),
       ),
+      renderClassification(),
+      renderRelations(),
       h(Section, { pane: 'overview', current: pane, id: 'meta' },
         h(SectionHead, null, 'Other information'),
       h('dl', {

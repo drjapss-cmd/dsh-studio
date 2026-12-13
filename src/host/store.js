@@ -29,6 +29,7 @@ import { sanitizeMergeGate } from './merge-gate.js'
 import { sanitizeDesign } from './design.js'
 import { sanitizeTestPlan } from './test-plan.js'
 import { sanitizeV8Card, syncLegacyFields } from './v8-card.js'
+import { legacyDomainsFrom, sanitizeDomains } from './domains.js'
 import { looksHashed, sessionTokenHash } from './sessions.js'
 
 /** 持久化层：SQLite 台账（单写者 + 快照）与 0600 密钥文件。 */
@@ -464,6 +465,20 @@ export class StudioStore {
         this.state.audit = [{ id: `au-${at.toString(36)}-mig11`, at, by: 'System', route: 'migration:schema-11', level: 'admin', status: 200, ok: true, summary: 'Hardened default: dispatch escalation approval changed from Auto-approve (danger-full-access) to Auto-deny (workspace-write). Re-enable it in Settings > Auto-dispatch only inside an isolated container / VM.' }, ...(Array.isArray(this.state.audit) ? this.state.audit : [])].slice(0, 1000)
       }
       this.state.config.schema = 11
+    }
+    if (Number(this.state.config.schema ?? 1) < 12) {
+      /* Domains registry: the Domain dropdowns now read config.domains. Free-text domains that already exist on cards, requirements and
+         experts are imported once as `legacy` active domains, so no existing card ends up with a value the registry does not know
+         and expert routing by domain keeps working. */
+      const config = this.state.config
+      config.domains = sanitizeDomains(config.domains)
+      const sources = [...(this.state.tasks ?? []).map(task => task.domain), ...(this.state.requirements ?? []).map(requirement => requirement.domain), ...(config.experts ?? []).map(expert => expert.domain)]
+      config.domains = sanitizeDomains([...config.domains, ...legacyDomainsFrom(config.domains, sources)])
+      config.schema = 12
+    }
+    for (const task of this.state.tasks ?? []) {
+      // Card relations (typed links) default to empty on boards created before they existed.
+      if (!Array.isArray(task.links)) task.links = []
     }
   }
 

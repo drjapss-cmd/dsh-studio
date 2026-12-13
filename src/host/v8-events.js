@@ -9,12 +9,13 @@
 // comments, child-card creation) are performed by the caller AFTER the commit.
 
 import { randomBytes } from 'node:crypto'
+import { blockerMessage } from './card-graph.js'
 import {
   EVENT_MAX_BYTES, JOB_DELIVERY_MGR, JOB_SECURITY, RETRY_CAP, columnForV8, isReviewJob,
 } from './v8-contract.js'
 import {
   breakerAction, cardSha256, defaultJobId, mayStartRun, pickReviewerProfile, preflight, resolveJob,
-  routeLane, securityPassed, securityPending, securityReason, sanitizeAcceptanceCriteria, sanitizeBoundaries, sanitizeV8Card, syncLegacyFields,
+  routeLane, writeSetViolations, securityPassed, securityPending, securityReason, sanitizeAcceptanceCriteria, sanitizeBoundaries, sanitizeV8Card, syncLegacyFields,
 } from './v8-card.js'
 
 export class GatewayError extends Error {
@@ -131,7 +132,7 @@ function requireLease(task, runId, { allowIdle = false } = {}) {
 function requireAgentIdentity(config, task, payload) {
   const v8cfg = config.v8
   const agentId = String(payload.agent_id ?? payload.reviewer_agent ?? '')
-  const job = resolveJob(v8cfg, task)
+  const job = resolveJob(v8cfg, task, config.domains)
   if (job === null) throw new GatewayError('no_job', `No enabled Job resolves for ${task.code || task.id}`, 409)
   if (payload.job_id !== undefined && String(payload.job_id) !== job.id) {
     throw new GatewayError('job_mismatch', `Card's current job is ${job.id}, the event says ${payload.job_id}`, 409)
@@ -141,11 +142,6 @@ function requireAgentIdentity(config, task, payload) {
   if (profile === undefined) throw new GatewayError('unknown_agent', `Unknown or disabled agent profile ${agentId}`, 403)
   if (!profile.jobs.includes(job.id)) throw new GatewayError('agent_not_allowed', `${profile.id} may not run ${job.id}`, 403)
   return { job, profile }
-}
-
-function deps(state, task) {
-  const open = (task.dependsOn ?? []).map(id => state.tasks.find(entry => entry.id === id || entry.code === id)).filter(Boolean).filter(entry => entry.status !== 'done')
-  return open
 }
 
 /* ── Failure handling: the circuit breaker ────────────────────────────────── */
@@ -305,8 +301,9 @@ const handlers = {
     const cap = config.v8.retryCap
     if (!mayStartRun(task, cap)) throw new GatewayError('circuit_breaker', `retry_count is ${v8.retry_count} (cap ${cap}); no further automatic runs. A human must decide.`, 409)
     if (task.blocked) throw new GatewayError('blocked', 'Card is Blocked', 409)
-    const open = deps(state, task)
-    if (open.length > 0) throw new GatewayError('unmet_dependency', `Depends On not Done: ${open.map(entry => entry.code || entry.id).join(', ')}`, 409)
+    // Blocking dependencies: the card cannot be claimed while any blocker is not Done (an unknown blocker counts as open).
+    const held = blockerMessage(state.tasks, task)
+    if (held !== '') throw new GatewayError('unmet_dependency', held, 409)
     if (v8.run_state === 'Running' && v8.run_id !== '' && v8.run_id !== String(payload.run_id)) {
       // Only the scheduler may supersede a lease, and only because it knows no live session holds it (it checked first).
       if (source !== 'scheduler') throw new GatewayError('already_claimed', `${task.code || task.id} is already claimed by ${v8.run_id}`, 409)
@@ -351,6 +348,14 @@ const handlers = {
     const sha = String(payload.head_commit_sha).trim()
     if (!/^[0-9a-f]{6,64}$/i.test(sha)) throw new GatewayError('bad_sha', 'head_commit_sha must be a hex commit id (6-64 chars)', 422)
     const v8 = v8Of(task)
+    // Allowed write set: when the card has one, the build must say which files it changed and every one must be inside the set.
+    // (changed_files from the event, else the files the builder recorded with studio_task_coding.)
+    if ((v8.write_set ?? []).length > 0) {
+      const reported = Array.isArray(payload.changed_files) ? payload.changed_files.map(file => String(file ?? '')) : (task.coding?.files ?? []).map(file => String(file?.path ?? ''))
+      if (reported.filter(Boolean).length === 0) throw new GatewayError('changed_files_required', `This card has an allowed write set (${v8.write_set.join(', ')}): build.submitted must include changed_files so the control plane can check it`, 422)
+      const outside = writeSetViolations(v8.write_set, reported)
+      if (outside.length > 0) throw new GatewayError('write_set_violation', `Changed files outside the allowed write set (${v8.write_set.join(', ')}): ${outside.slice(0, 5).join(', ')}${outside.length > 5 ? ', …' : ''}`, 422)
+    }
     // A new head commit voids any earlier review pass: the verdict was bound to a different SHA.
     if (v8.review !== null && v8.review.head_commit_sha !== sha) v8.review = { ...v8.review, voided: true }
     v8.head_commit_sha = sha
@@ -360,7 +365,7 @@ const handlers = {
     v8.run_id = ''
     v8.ci = { ...v8.ci, status: '', e2e_passed: false, head_commit_sha: '' }
     v8.current_job_id = ''
-    v8.current_job_id = (resolveJob(config.v8, { ...task, status: 'review', v8: { ...v8, current_job_id: '' } })?.id) ?? 'JOB-CODE-REVIEW'
+    v8.current_job_id = (resolveJob(config.v8, { ...task, status: 'review', v8: { ...v8, current_job_id: '' } }, config.domains)?.id) ?? 'JOB-CODE-REVIEW'
     moveTo(task, 'review', now, by, `build.submitted @ ${sha.slice(0, 10)} (${v8.evidence_ref})`)
     return { effects: [] }
   },
@@ -607,7 +612,7 @@ const handlers = {
     v8.run_id = ''
     if (v8.review !== null) v8.review = { ...v8.review, voided: true }
     v8.ci = { ...v8.ci, status: '', e2e_passed: false }
-    v8.current_job_id = resolveJob(config.v8, { ...task, status: 'dev', v8: { ...v8, current_job_id: '' } })?.id ?? 'JOB-CODE-API'
+    v8.current_job_id = resolveJob(config.v8, { ...task, status: 'dev', v8: { ...v8, current_job_id: '' } }, config.domains)?.id ?? 'JOB-CODE-API'
     comment(task, now, String(payload.reviewed_by), `Rejected on TEST:\n${String(payload.feedback).slice(0, 2000)}`)
     moveTo(task, 'dev', now, String(payload.reviewed_by), 'human.rejected: feedback posted, back to Build / Draft')
     return { effects: [] }

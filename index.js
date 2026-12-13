@@ -37,16 +37,13 @@ import { Dispatcher, RUN_LOG, attachRunLog, claimDispatchLock, clearAgentFailure
 import { worktreeBaseFor, worktreeRepoFor } from './src/host/dispatch-cwd.js'
 import { mirrorCards } from './src/host/bitable.js'
 import { bugSeverityFor } from './src/host/bugs.js'
-import { automationRate } from './src/host/intervention.js'
-import { dispatchWeekly, gateFirstPass, requirementDelivery } from './src/host/delivery.js'
-import { coverageStrength } from './src/host/case-strength.js'
+import { DAY, buildAnalytics } from './src/host/analytics.js'
 import { createIdempotencyGate, findIdempotent, normalizeIdempotencyKey, rememberIdempotent, IDEMPOTENCY_SIDE_KEY } from './src/host/idempotency.js'
 
 /* 同一个 Idempotency-Key 的并发闸：执行前先占住，后来的挡回（issue #18）。 */
 const IDEMPOTENCY_GATE = createIdempotencyGate()
 import { queryLedger, EVENT_LEDGER_SIDE_KEY } from './src/host/event-ledger.js'
 import { configureEventLedger } from './src/host/events.js'
-import { overrideSummary } from './src/host/override.js'
 import { toolAccessTable, toolLevel } from './src/host/tool-access.js'
 import { isStudioProfile } from './src/host/profile-detect.js'
 import { isStalled } from './src/host/dispatch-state.js'
@@ -86,6 +83,8 @@ import { applySeedAtBoot } from './src/host/seed.js'
 import { INTEGRATION, markHealth, escalateHealth, healthReport, restoreHealth, projectReady, githubConfigured, githubSync, githubPullRequestDetail, publishMergeGate, mergePullRequest, notifyHumans, broadcastChange, configureIntegrations, runEffects, openCardPullRequest, changeRequestOf } from './src/host/integrations.js'
 import { configureV8Routes, handleV8Route } from './src/host/routes/v8.js'
 import { submitEvent } from './src/host/v8-gateway.js'
+import { ITEM_TYPES, LINK_KINDS, openBlockers } from './src/host/card-graph.js'
+import { resolveRelationPatch } from './src/host/card-relations.js'
 import { applyIntegrationsPatch } from './src/host/config-integrations.js'
 import { screenIntake } from './src/host/regulated.js'
 import { publicV8, sanitizeV8Card } from './src/host/v8-card.js'
@@ -415,6 +414,7 @@ function publicConfig(config) {
     },
     regulated: config.regulated,
     v8: config.v8,
+    domains: config.domains,
     /** Dormant document-archive settings (Feishu Drive). Off unless an admin configures lark-cli; no bots or webhooks any more. */
     feishu: {
       driveFolder: config.feishu.driveFolder,
@@ -570,265 +570,7 @@ function buildMetrics(state) {
   return { projects, unassigned: projectMetrics(loose, now), all: projectMetrics(state.tasks, now) }
 }
 
-// --------------------------------------------------------------- analytics
-// 效能看的是「过程和返工」，不是卡片数：一次通过率、返工率、周期分布、
-// 每一列停留多久、AI 交付物被人采纳多少。
-
-const ANALYTICS_DAYS = [7, 30, 90]
-
-function percentile(values, ratio) {
-  if (values.length === 0) return 0
-  const sorted = [...values].sort((a, b) => a - b)
-  const index = Math.min(sorted.length - 1, Math.max(0, Math.round((sorted.length - 1) * ratio)))
-  return sorted[index]
-}
-
-const DAY = 86_400_000
-
-/** 把一张卡的历史折成「走过哪些列、倒退过几次、每列待了多久」。 */
-function taskTimeline(task) {
-  const history = Array.isArray(task.history) ? task.history : []
-  const steps = []
-  for (const entry of history) {
-    const status = String(entry?.status ?? '')
-    if (status === '' || !STATUS_IDS.includes(status)) continue
-    if (steps.length > 0 && steps[steps.length - 1].status === status) {
-      // 同一列重复记录（比如阻塞/解除）合并，但保留最后一次时间
-      steps[steps.length - 1].at = Number(entry.at) || steps[steps.length - 1].at
-      continue
-    }
-    steps.push({ status, at: Number(entry.at) || 0, by: String(entry?.by ?? ''), note: String(entry?.note ?? '') })
-  }
-  if (steps.length === 0) {
-    steps.push({ status: task.status, at: Number(task.createdAt) || 0, by: '', note: '' })
-  }
-  const rank = status => STATUS_IDS.indexOf(status)
-  let backward = 0
-  let reviewBack = 0
-  let testBack = 0
-  const dwell = {}
-  for (let index = 0; index < steps.length; index += 1) {
-    const step = steps[index]
-    const next = steps[index + 1]
-    const until = next === undefined ? Date.now() : next.at
-    const span = Math.max(0, until - step.at)
-    if (step.status !== 'done') dwell[step.status] = (dwell[step.status] ?? 0) + span // 终态无停留
-    if (next === undefined) continue
-    if (rank(next.status) < rank(step.status)) {
-      backward += 1
-      if (step.status === 'review') reviewBack += 1
-      if (step.status === 'test' || step.status === 'accept') testBack += 1
-    }
-  }
-  const doneStep = steps.find(step => step.status === 'done')
-  return {
-    steps,
-    backward,
-    reviewBack,
-    testBack,
-    dwell,
-    doneAt: doneStep === undefined ? 0 : doneStep.at,
-    columns: steps.length,
-  }
-}
-
-function buildAnalytics(state, options = {}) {
-  const now = Date.now()
-  const requested = Number(options.days)
-  const days = ANALYTICS_DAYS.includes(requested) ? requested : 30
-  const since = now - days * DAY
-  const project = String(options.project ?? '').trim()
-  const inScope = state.tasks.filter(task => {
-    if (project !== '' && task.project !== project) return false
-    const createdAt = Number(task.createdAt) || 0
-    return createdAt >= since || task.status !== 'done'
-  })
-
-  /* 需求侧同样按项目收：项目为空时是全量（全公司口径）。 */
-  const scopedRequirements = project === ''
-    ? (state.requirements ?? [])
-    : (state.requirements ?? []).filter(item => String(item.project ?? '') === project)
-  const expertNames = new Set((state.config.experts ?? []).map(expert => expert.name))
-  let moved = 0
-  let reworked = 0
-  let reviewRework = 0
-  let testRework = 0
-  let done = 0
-  let doneFirstPass = 0
-  const cycleValues = []
-  const buckets = { fast: 0, normal: 0, slow: 0, verySlow: 0 }
-  const dwellTotals = {}
-  const dwellCounts = {}
-  const worst = []
-
-  for (const task of inScope) {
-    const timeline = taskTimeline(task)
-    if (timeline.steps.length > 1) moved += 1
-    if (timeline.backward > 0) {
-      reworked += 1
-      worst.push({ id: task.id, code: task.code ?? '', title: task.title, backward: timeline.backward, status: task.status })
-    }
-    if (timeline.reviewBack > 0) reviewRework += 1
-    if (timeline.testBack > 0) testRework += 1
-    for (const [status, span] of Object.entries(timeline.dwell)) {
-      if (span <= 0) continue
-      dwellTotals[status] = (dwellTotals[status] ?? 0) + span
-      dwellCounts[status] = (dwellCounts[status] ?? 0) + 1
-    }
-    if (timeline.doneAt > 0 && timeline.doneAt >= since) {
-      done += 1
-      const cycle = Math.max(0, timeline.doneAt - (Number(task.createdAt) || timeline.doneAt))
-      cycleValues.push(cycle)
-      if (timeline.backward === 0) doneFirstPass += 1
-      const cycleDays = cycle / DAY
-      if (cycleDays <= 1) buckets.fast += 1
-      else if (cycleDays <= 3) buckets.normal += 1
-      else if (cycleDays <= 7) buckets.slow += 1
-      else buckets.verySlow += 1
-    }
-  }
-
-  // AI 产出：交付物是谁登记的、有没有被人验收；Coding 记录评审通过率。
-  let artifactsTotal = 0
-  let artifactsAi = 0
-  let artifactsAiAccepted = 0
-  let artifactsAiEmpty = 0
-  let artifactsEmpty = 0
-  let codingTasks = 0
-  let codingApproved = 0
-  let codingChanges = 0
-  let testsTotal = 0
-  let testsPassed = 0
-  let merged = 0
-  for (const task of inScope) {
-    for (const artifact of task.artifacts ?? []) {
-      if (typeof artifact !== 'object' || artifact === null) continue
-      artifactsTotal += 1
-      const by = String(artifact.by ?? '')
-      const empty = String(artifact.content ?? '').trim() === ''
-      if (empty) artifactsEmpty += 1
-      const isAi = expertNames.has(by) || by.trim().toLowerCase() === 'agent'
-      if (!isAi) continue
-      artifactsAi += 1
-      if (artifact.status === 'accepted') artifactsAiAccepted += 1
-      if (empty) artifactsAiEmpty += 1
-    }
-    const coding = task.coding
-    if (coding !== null && typeof coding === 'object') {
-      codingTasks += 1
-      if (coding.review?.status === 'approved') codingApproved += 1
-      if (coding.review?.status === 'changes_requested') codingChanges += 1
-      testsTotal += Number(coding.unitTests?.total) || 0
-      testsPassed += Number(coding.unitTests?.passed) || 0
-      if (coding.mergedAt > 0) merged += 1
-    }
-  }
-
-  const throughput = []
-  for (let offset = Math.min(days, 14) - 1; offset >= 0; offset -= 1) {
-    const start = new Date(now - offset * DAY)
-    start.setHours(0, 0, 0, 0)
-    const from = start.getTime()
-    const to = from + DAY
-    let count = 0
-    for (const task of inScope) {
-      const timeline = taskTimeline(task)
-      if (timeline.doneAt >= from && timeline.doneAt < to) count += 1
-    }
-    throughput.push({ day: `${start.getMonth() + 1}-${String(start.getDate()).padStart(2, '0')}`, from, count })
-  }
-
-  const columnDwell = STATUS_IDS.filter(status => status !== 'done').map(status => ({
-    status,
-    label: STATUSES.find(entry => entry.id === status)?.label ?? status,
-    avgDays: dwellCounts[status] > 0 ? dwellTotals[status] / dwellCounts[status] / DAY : 0,
-    cards: dwellCounts[status] ?? 0,
-  }))
-
-  const rate = (value, total) => (total > 0 ? value / total : 0)
-
-  return {
-    days,
-    project,
-    generatedAt: now,
-    scope: { tasks: inScope.length, moved, done },
-    overrides: overrideSummary(state, { since, project, config: state.config, max: state.config.limits?.overrideMax ?? 3 }),
-    // 交付节奏三把尺子（产品定义 #9 / #10 / #14）：口径写在 src/host/delivery.js 的注释里。
-    gate: gateFirstPass(inScope),
-    /* 下面三处以前恒用全量（不管项目筛选），页面上却写着「项目筛选对所有分区生效」。 */
-    dispatch: dispatchWeekly(inScope, { weeks: 8, now }),
-    delivery: requirementDelivery(scopedRequirements),
-    // 自动化率（产品定义第 13 条）：已交付需求里零人工介入的占比。「没数据」返回 null，不冒充 0%。
-    automation: automationRate(
-      state,
-      scopedRequirements.filter(item => ['delivered', 'closed'].includes(String(item.status ?? ''))).map(item => item.id),
-      state.config,
-    ),
-    // 用例覆盖强度（产品定义第 8 条）：带可执行断言的用例 ÷ 全部。
-    // 口径只在 src/host/case-strength.js 里定义一份，这里不另算。
-    cases: (() => {
-      const all = inScope.flatMap(task => Array.isArray(task.cases) ? task.cases : [])
-      const strength = coverageStrength(all)
-      // 缺口清单：哪些卡的用例还没有可执行断言（按缺得多排序）。覆盖率低的时候，
-      // 光给一个百分比没法行动，得告诉人先补哪几张。
-      const byCard = inScope.map(task => {
-        const own = coverageStrength(Array.isArray(task.cases) ? task.cases : [])
-        return {
-          id: task.id,
-          code: task.code ?? '',
-          title: task.title,
-          total: own.total,
-          executable: own.executable,
-          missing: own.total - own.executable,
-        }
-      }).filter(row => row.missing > 0).sort((a, b) => b.missing - a.missing)
-      /* 清单只回 10 条，但**总数要一起给**：前端以前拿 rows.length 当总数，
-         11 张卡缺断言时界面会写「10 张卡」（与 dashboard 的 listTotal 同一类静默低报）。 */
-      return { ...strength, byCard: byCard.slice(0, 10), byCardTotal: byCard.length }
-    })(),
-    cycle: {
-      count: cycleValues.length,
-      avgDays: cycleValues.length > 0 ? cycleValues.reduce((sum, value) => sum + value, 0) / cycleValues.length / DAY : 0,
-      medianDays: percentile(cycleValues, 0.5) / DAY,
-      p90Days: percentile(cycleValues, 0.9) / DAY,
-      buckets: [
-        { id: 'fast', label: '≤1 day', count: buckets.fast },
-        { id: 'normal', label: '1–3 days', count: buckets.normal },
-        { id: 'slow', label: '3–7 days', count: buckets.slow },
-        { id: 'verySlow', label: '>7 days', count: buckets.verySlow },
-      ],
-    },
-    rework: {
-      moved,
-      reworked,
-      rate: rate(reworked, moved),
-      reviewRework,
-      testRework,
-      firstPassRate: rate(doneFirstPass, done),
-      worst: worst.sort((a, b) => b.backward - a.backward).slice(0, 8),
-    },
-    columns: columnDwell,
-    throughput,
-    ai: {
-      artifactsTotal,
-      artifactsAi,
-      artifactsEmpty,
-      aiShare: rate(artifactsAi, artifactsTotal),
-      accepted: artifactsAiAccepted,
-      acceptedRate: rate(artifactsAiAccepted, artifactsAi),
-      emptyBody: artifactsEmpty,
-      aiEmptyBody: artifactsAiEmpty,
-      codingTasks,
-      codingApproved,
-      codingChanges,
-      codingApprovedRate: rate(codingApproved, codingTasks),
-      unitTests: testsTotal,
-      unitPassed: testsPassed,
-      unitPassRate: rate(testsPassed, testsTotal),
-      merged,
-    },
-  }
-}
+// Analytics (cycle time, rework, dwell per column, AI adoption) lives in src/host/analytics.js.
 
 // ------------------------------------------------------------ releases
 // 版本不是「打个 tag」：它把一批卡、它们的验收结果、缺陷状态捆在一起，
@@ -951,6 +693,9 @@ function publicState(store) {
     statuses: STATUSES,
     roles: state.config.roles ?? ROLE_IDS,
     priorities: PRIORITIES,
+    /* Card types and typed-link kinds come from the server so the create modal and the drawer never hardcode them. */
+    itemTypes: ITEM_TYPES,
+    linkKinds: LINK_KINDS,
     /* 两道闸门当前是否生效：默认关上时要能一眼看见「现在是裸奔状态」，
        而不是靠 agent 读源码才知道（issue #9 第 3 条）。 */
     gates: {
@@ -976,7 +721,7 @@ function publicState(store) {
       return {
         ...rest,
         /* v8: derived Stage / Status, the resolved Job + Lane, DoD status and the retry budget left (see v8-card.js publicV8). */
-        v8view: publicV8(task, state.config.v8, state.config.projects),
+        v8view: { ...publicV8(task, state.config.v8, state.config.projects, state.config.domains), blockers_open: openBlockers(state.tasks, task).map(entry => entry.id) },
         ...publicComments(task),
         ...publicCases(task),
         ...publicChecklist(task),
@@ -1211,6 +956,13 @@ async function createTask(store, input) {
   if (title === undefined) throw new Error('title is required')
   // 角色位白名单来自配置：自定义岗位（运营 / 财务…）在 config.roles 里登记后卡上也能用。
   const patch = normalizePatch(input, roleIdsOf(store.snapshot().config))
+  // Domain (from Settings -> Domains), parent hierarchy, blocking dependencies and links are validated in one place for create, update and import.
+  resolveRelationPatch(store.snapshot(), null, patch)
+  // A child card belongs to its parent's requirement unless it says otherwise.
+  if ((patch.requirementId ?? '') === '' && (patch.parent ?? '') !== '') {
+    const parentRecord = store.snapshot().tasks.find(entry => entry.id === patch.parent)
+    if (String(parentRecord?.requirementId ?? '') !== '') patch.requirementId = parentRecord.requirementId
+  }
   /* PHI boundary: ONE screen at the intake door, and only for projects flagged project_regulated (default false).
      Cards derived from a requirement or a parent card were already covered by that intake, so they are not screened again. */
   if ((patch.requirementId ?? '') === '' && (patch.parent ?? '') === '' && input.screened !== true) {
@@ -1271,6 +1023,7 @@ async function createTask(store, input) {
     iteration: patch.iteration ?? '',
     service: patch.service ?? '',
     parent: patch.parent ?? '',
+    links: patch.links ?? [],
     dueAt: patch.dueAt ?? 0,
     gitlabIssue: patch.gitlabIssue ?? '',
     gitlabMR: patch.gitlabMR ?? { iid: 0, url: '', title: '', state: '' },

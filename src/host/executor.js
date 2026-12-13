@@ -2,6 +2,8 @@
 // 代码事实核对、用例执行、缺陷回流、健康检查。宿主级依赖通过 configureExecutor() 注入。
 
 import { COVERAGE_TARGET, coverageStrength, draftCasesFromCriteria, isExecutable, normalizeCaseTitle, stripExecutableMarker } from './case-strength.js'
+import { resolveDomain } from './domains.js'
+import { resolveRelationPatch } from './card-relations.js'
 import { humanMoveBlockers } from './v8-events.js'
 import { changeRequestOf, pipelineStatusOf } from './change-request.js'
 import { sanitizeV8Card, syncLegacyFields } from './v8-card.js'
@@ -586,6 +588,8 @@ export async function saveRequirement(store, input) {
   let saved
   await store.mutate(state => {
     const existing = state.requirements.find(item => item.id === draft.id)
+    // The domain comes from Settings -> Domains (an existing requirement keeps a value that has since been archived).
+    draft.domain = resolveDomain(state.config.domains, draft.domain, existing?.domain ?? '')
     if (existing === undefined) {
       const now = Date.now()
       /* 以前没有 PRD 的新需求会被自动置成 status=review + review.pending（by「系统」），
@@ -1465,6 +1469,8 @@ export async function updateTask(store, id, patch) {
     const previous = task.status
     const previousRequirement = task.requirementId ?? ''
     const previousType = task.type
+    // Domain / parent / dependencies / links: one validator for every write path. Throws (and the mutation rolls back) on a bad edge.
+    resolveRelationPatch(state, task, normalized)
     // v8 brief fields merge into task.v8 (control-plane-owned fields are not patchable); the PR link merges too.
     if (normalized.v8Fields !== undefined) {
       task.v8 = sanitizeV8Card({ ...(task.v8 ?? {}), ...normalized.v8Fields }, task)

@@ -155,9 +155,16 @@ test('plan: re-importing the same spec is idempotent (duplicates are detected)',
 test('plan: unknown job / parent / domain are warned about, never trusted', () => {
   const text = '## Card: A\n- job: JOB-NOPE\n- parent: Missing card\n- domain: Legal\n**Goal:** g\n### Acceptance Criteria\n1. x\n### Boundaries\n- Never: y\n'
   const [item] = planImport(parseSpecUpload({ name: 'w.md', text }).drafts, { config: config(), tasks: [] })
-  assert.equal(item.domain, 'Software')
+  assert.equal(item.domain, '', 'an unregistered domain is not invented: the card is imported without one')
+  assert.ok(item.warnings.some(text => /Unknown or archived domain "Legal".*Settings -> Domains/.test(text)))
   assert.equal(item.current_job_id, 'JOB-CODE-API', 'falls back to the registry choice')
   assert.ok(item.warnings.length >= 3)
+  // A registered domain (Settings -> Domains) is used under its canonical name; an archived one is refused.
+  const registered = planImport(parseSpecUpload({ name: 'w.md', text: text.replace('Legal', 'payments') }).drafts, { config: config(), tasks: [] })[0]
+  assert.equal(registered.domain, 'Payments')
+  const archivedConfig = config()
+  archivedConfig.domains = archivedConfig.domains.map(entry => (entry.id === 'payments' ? { ...entry, status: 'archived' } : entry))
+  assert.equal(planImport(parseSpecUpload({ name: 'w.md', text: text.replace('Legal', 'Payments') }).drafts, { config: archivedConfig, tasks: [] })[0].domain, '')
 })
 
 test('creation order: parents are always created before their children', () => {

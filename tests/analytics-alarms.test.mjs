@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 const analytics = () => readFileSync(new URL('../web/src/studio/pages/analytics.js', import.meta.url), 'utf8')
-const host = () => readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+const host = () => readFileSync(new URL('../index.js', import.meta.url), 'utf8') + readFileSync(new URL('../src/host/analytics.js', import.meta.url), 'utf8')
 
 test('告警线只有一份（ALARM），结论条与 KPI 都读它', () => {
   const s = analytics()

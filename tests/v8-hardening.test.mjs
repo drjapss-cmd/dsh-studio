@@ -280,7 +280,7 @@ test('migration: a database that stored the old default (allow) is hardened once
   await writeFile(file, JSON.stringify({ revision: 3, updatedAt: Date.now(), config: { schema: 10, agents: { enabled: true, escalation: 'allow', sandbox: 'workspace-write' } }, tasks: [], requirements: [], releases: [], audit: [] }), 'utf8')
   let store = new StudioStore(file, { dbFile: join(dir, 'state.db'), secrets: new SecretStore(join(dir, '.secrets.json')) })
   await store.ready
-  assert.equal(store.snapshot().config.schema, 11)
+  assert.equal(store.snapshot().config.schema, 12)
   assert.equal(store.snapshot().config.agents.escalation, 'deny', 'hardened once')
   assert.match(store.snapshot().audit[0].summary, /Hardened default.*Auto-approve.*Auto-deny/, 'the change is recorded in the audit log')
   await store.mutate(state => { state.config.agents.escalation = 'allow' }) // an admin opts in explicitly (e.g. inside a VM)

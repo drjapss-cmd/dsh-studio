@@ -655,7 +655,7 @@ export class Dispatcher {
           if (plan.waitMs > 0) continue
           await this.dispatchCard(task, column, `${task.id}:${task.status}:nudge:${plan.attempts + 1}`, {
             nudge: true,
-            instruction: nudgeInstruction(column, plan, task, resolveJob(state.config.v8, task)),
+            instruction: nudgeInstruction(column, plan, task, resolveJob(state.config.v8, task, state.config.domains)),
           })
           continue
         }

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { REQUIREMENT_OPTIONAL_TYPES, resolveCard } from '../card-graph.js'
 import { appendPointAcceptance } from '../acceptance.js'
 import { readArtifactImage } from '../artifact-image.js'
 import { artifactInputFromBody, clearDeletedReferences } from '../domain.js'
@@ -116,9 +117,12 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     /* Cards used to be creatable without a requirementId: the card's requirementId/code were both empty,
        the requirement side could never see it, and the card showed "No requirement linked" (issue #5 item 6).
        Requirement cards must now be linked to a requirement; bugs are the exception (bugs often have no requirement yet). */
-    const createType = String(body.type ?? 'requirement')
-    if (createType !== 'bug' && String(body.requirementId ?? '').trim() === '') {
-      throw new Error('A card must be linked to a requirement: pick or create a requirement first (bugs may be left unlinked)')
+    const createType = String(body.type ?? body.item_type_key ?? 'requirement')
+    const parentRef = String(body.parent ?? body.parent_id ?? '').trim()
+    const parentCard = parentRef === '' ? undefined : resolveCard(store.snapshot().tasks, parentRef)
+    // Epics, bugs and spikes may stand alone; any other card needs a requirement, either its own or its parent's.
+    if (!REQUIREMENT_OPTIONAL_TYPES.includes(createType) && String(body.requirementId ?? '').trim() === '' && String(parentCard?.requirementId ?? '') === '') {
+      throw new Error('A card must be linked to a requirement (or sit under a parent card that is): pick or create a requirement first. Epics, bugs and spikes may be left unlinked')
     }
     /* The requirement code must be normalised to the internal id before it is stored as a foreign key: previously REQ-2026-002 was stored as-is,
        the card became a dangling reference, and the requirement summary showed "cards 0/0" without any error (issue #9 item 2). */

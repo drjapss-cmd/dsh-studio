@@ -5,6 +5,7 @@
 // nothing here writes to the store.
 
 import { createHash } from 'node:crypto'
+import { findDomain } from './domains.js'
 import {
   JOB_SECURITY, DEPENDENCY_TYPES, DOD_STATUSES, JOB_DELIVERY_MGR, RETRY_CAP, RUN_STATES, V8_DOMAINS, WORK_TYPES,
   isReviewJob, modelFamily, normalizeLane, v8PositionOf,
@@ -58,6 +59,57 @@ export function sanitizeDodGate(input) {
   return { status, ref: str(input?.ref, 200) }
 }
 
+/* ── Allowed write set ─────────────────────────────────────────────────────── */
+
+/**
+ * The paths a builder may change for this card (globs: `*` within a segment, `**` across segments, `?` one character).
+ * Relative to the repository root only; absolute paths, drive letters and `..` are refused. Accepts an array or a comma / newline list.
+ */
+export function sanitizeWriteSet(input) {
+  const list = Array.isArray(input) ? input : (typeof input === 'string' ? input.split(/[\n,]+/) : [])
+  const out = []
+  for (const raw of list.slice(0, 60)) {
+    const path = String(raw ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '').slice(0, 200)
+    if (path === '' || path.startsWith('/') || /^[A-Za-z]:/.test(path) || path.split('/').includes('..') || /[\0]/.test(path)) continue
+    if (!out.includes(path)) out.push(path)
+  }
+  return out.slice(0, 30)
+}
+
+function globToRegExp(glob) {
+  let source = ''
+  for (let i = 0; i < glob.length; i += 1) {
+    const c = glob[i]
+    if (c === '*') {
+      if (glob[i + 1] === '*') { source += '.*'; i += 1; if (glob[i + 1] === '/') i += 1 } else source += '[^/]*'
+    } else if (c === '?') source += '[^/]'
+    else source += c.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+  }
+  return new RegExp(`^${source}$`)
+}
+
+/** True when `file` is covered by one of the write-set patterns (a pattern without glob characters also covers everything under that directory). */
+export function inWriteSet(file, writeSet) {
+  const path = String(file ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '')
+  return (writeSet ?? []).some(pattern => (/[*?]/.test(pattern) ? globToRegExp(pattern).test(path) : (path === pattern || path.startsWith(`${pattern.replace(/\/$/, '')}/`))))
+}
+
+/** Files that fall outside the write set ([] when the set is empty: no restriction). */
+export function writeSetViolations(writeSet, files) {
+  if (!Array.isArray(writeSet) || writeSet.length === 0) return []
+  return (files ?? []).map(file => String(file ?? '').trim()).filter(file => file !== '' && !inWriteSet(file, writeSet))
+}
+
+/** Two write sets overlap when some pair of patterns could touch the same file (conservative: compares the literal prefix before the first glob). */
+export function writeSetsOverlap(a, b) {
+  const literal = pattern => pattern.split(/[*?]/)[0]
+  return (a ?? []).some(left => (b ?? []).some(right => {
+    const x = literal(left)
+    const y = literal(right)
+    return x.startsWith(y) || y.startsWith(x)
+  }))
+}
+
 /** Fresh v8 block. Unknown / invalid input collapses to safe defaults. */
 export function sanitizeV8Card(raw, task = {}) {
   const input = raw !== null && typeof raw === 'object' ? raw : {}
@@ -84,6 +136,7 @@ export function sanitizeV8Card(raw, task = {}) {
     est_duration_min: Number.isFinite(est) && est > 0 ? Math.min(Math.round(est), 10_000) : 0,
     card_goal: str(input.card_goal, 600),
     context_index_ref: str(input.context_index_ref, 300),
+    write_set: sanitizeWriteSet(input.write_set),
     context_tags: (Array.isArray(input.context_tags) ? input.context_tags : (typeof input.context_tags === 'string' ? input.context_tags.split(',') : []))
       .map(tag => str(tag, 40)).filter(Boolean).slice(0, 20),
     boundaries: sanitizeBoundaries(input.boundaries),
@@ -155,7 +208,7 @@ export function sanitizeV8Card(raw, task = {}) {
  */
 export const V8_PATCH_KEYS = [
   'parent_card_id', 'work_type', 'epic_id', 'initiative_id', 'wave_id', 'current_job_id', 'execution_lane', 'card_goal',
-  'context_index_ref', 'context_tags', 'boundaries', 'acceptance_criteria', 'dod_gate', 'dependency_type', 'related_links',
+  'context_index_ref', 'write_set', 'context_tags', 'boundaries', 'acceptance_criteria', 'dod_gate', 'dependency_type', 'related_links',
   'est_duration_min', 'review_owner', 'risk',
 ]
 
@@ -210,9 +263,16 @@ export function defaultJobId(task) {
   }
 }
 
-export function resolveJob(v8Config, task) {
+/** The Job a card's domain prefers for Build (Settings -> Domains -> default job), when that job is enabled. */
+function domainBuildJob(v8Config, task, domains) {
+  if (!['dev_ready', 'dev'].includes(String(task?.status ?? ''))) return ''
+  const wanted = findDomain(domains, task?.domain)?.defaultJob ?? ''
+  return wanted !== '' && (v8Config?.jobs ?? []).some(job => job.id === wanted && job.enabled !== false) ? wanted : ''
+}
+
+export function resolveJob(v8Config, task, domains = []) {
   const jobs = v8Config?.jobs ?? []
-  const wanted = String(task?.v8?.current_job_id ?? '') || defaultJobId(task)
+  const wanted = String(task?.v8?.current_job_id ?? '') || domainBuildJob(v8Config, task, domains) || defaultJobId(task)
   return jobs.find(job => job.id === wanted && job.enabled !== false)
     ?? jobs.find(job => job.id === defaultJobId(task) && job.enabled !== false)
     ?? null
@@ -284,6 +344,7 @@ export function cardSha256(task) {
     acceptance_criteria: (v8.acceptance_criteria ?? []).map(item => item.text),
     boundaries: v8.boundaries ?? {},
     context_index_ref: v8.context_index_ref ?? '',
+    write_set: v8.write_set ?? [],
     parent_card_id: v8.parent_card_id ?? '',
   })
   return createHash('sha256').update(body).digest('hex')
@@ -318,8 +379,9 @@ export function preflight(task, { siblings = [], baseGitOk = true } = {}) {
   checks.push({ id: 'risk', ok: true, risk, detail: risk === 'high' ? 'high risk: design approval required before build' : `risk ${risk}` })
 
   const ref = str(v8.context_index_ref, 300)
-  const collisions = ref === '' ? [] : siblings.filter(other => other.id !== task.id && other.status !== 'done' && other.v8?.context_index_ref === ref && other.status === 'dev')
-  checks.push({ id: 'collision', ok: collisions.length === 0, detail: collisions.length === 0 ? 'no other in-progress card shares this write set' : `shares context slice with ${collisions.map(other => other.code || other.id).join(', ')}` })
+  const mine = v8.write_set ?? []
+  const collisions = siblings.filter(other => other.id !== task.id && other.status === 'dev' && ((ref !== '' && other.v8?.context_index_ref === ref) || (mine.length > 0 && writeSetsOverlap(mine, other.v8?.write_set ?? []))))
+  checks.push({ id: 'collision', ok: collisions.length === 0, detail: collisions.length === 0 ? 'no other in-progress card shares this slice or write set' : `shares a context slice or write set with ${collisions.map(other => other.code || other.id).join(', ')}` })
 
   checks.push({ id: 'base_git', ok: baseGitOk === true, detail: baseGitOk === true ? 'base branch readable' : 'base branch not readable' })
   return { ok: checks.every(check => check.ok), risk, checks, sha256: cardSha256(task) }
@@ -349,7 +411,7 @@ export function routeLane(task, { hasChildren = false } = {}) {
   const risk = riskOf(task)
   if (risk === 'high') return { lane: 'Slow Lane', reason: 'high risk (schema / auth / production / billing / PHI)' }
   const type = workTypeOf(task)
-  if (type === 'Feature' || type === 'Research') return { lane: 'Slow Lane', reason: `${type.toLowerCase()} work needs reasoning and E2E` }
+  if (type === 'Feature' || type === 'Research' || type === 'Epic' || type === 'Spike') return { lane: 'Slow Lane', reason: `${type.toLowerCase()} work needs reasoning and E2E` }
   if ((v8.acceptance_criteria ?? []).length >= SLOW_LANE_MIN_CRITERIA) return { lane: 'Slow Lane', reason: `large brief (${v8.acceptance_criteria.length} acceptance criteria)` }
   if ((Number(v8.est_duration_min) || 0) >= SLOW_LANE_MIN_MINUTES) return { lane: 'Slow Lane', reason: `long estimate (${v8.est_duration_min} min)` }
   if (hasChildren) return { lane: 'Slow Lane', reason: 'has sub-cards' }
@@ -416,7 +478,8 @@ const PRIORITY_LABEL = { urgent: 'P0', normal: 'P1', relaxed: 'P2' }
 
 export function workTypeOf(task) {
   if (task?.v8?.work_type !== undefined && task.v8.work_type !== '') return task.v8.work_type
-  if (task?.type === 'bug') return 'Bug'
+  const TYPE_WORK = { bug: 'Bug', epic: 'Epic', feature: 'Feature', story: 'Story', spike: 'Spike' }
+  if (TYPE_WORK[task?.type] !== undefined) return TYPE_WORK[task.type]
   const nested = String(task?.parent ?? task?.v8?.parent_card_id ?? '') !== ''
   if (isMarketing(task)) return nested ? 'Subtask' : 'Task'
   if (nested) return 'Requirement / Subtask'
@@ -424,10 +487,10 @@ export function workTypeOf(task) {
 }
 
 /** One card as a v8 board row. Keys are the workbook headers, so the row exports straight to CSV/XLSX. */
-export function toV8Row(task, v8Config = null) {
+export function toV8Row(task, v8Config = null, domains = []) {
   const v8 = task.v8 ?? sanitizeV8Card(null, task)
   const position = v8PositionOf(task)
-  const job = v8Config === null ? null : resolveJob(v8Config, task)
+  const job = v8Config === null ? null : resolveJob(v8Config, task, domains)
   const jobId = v8.current_job_id || job?.id || defaultJobId(task)
   const lane = v8.execution_lane || job?.lane || 'Slow Lane'
   const boundaries = ['always', 'ask', 'never'].map(key => (v8.boundaries[key] === '' ? '' : `${key[0].toUpperCase()}${key.slice(1)}: ${v8.boundaries[key]}`)).filter(Boolean).join('. ')
@@ -453,7 +516,7 @@ export function toV8Row(task, v8Config = null) {
     'Owner / Assigned Agent': task.expert || task.owner || '',
     'Depends On IDs': (task.dependsOn ?? []).join(', '),
     'Dependency Type': v8.dependency_type,
-    'Related Links (Idea/PR/Doc)': [...v8.related_links, task.gitlabIssue, task.githubPr?.url].filter(Boolean).join(' | '),
+    'Related Links (Idea/PR/Doc)': [...v8.related_links, task.gitlabIssue, task.githubPr?.url, ...(task.links ?? []).map(link => `${link.kind} ${link.target}`)].filter(Boolean).join(' | '),
     'Card Goal / Objective (Observable Outcome)': v8.card_goal,
     'Context Index Ref (Progressive Disclosure)': v8.context_index_ref,
     'Context Tags': v8.context_tags.join(','),
@@ -473,10 +536,10 @@ export function toV8Row(task, v8Config = null) {
 }
 
 /** Public view for the API/UI: the v8 block plus the derived position, job and lane. */
-export function publicV8(task, v8Config = null, projects = []) {
+export function publicV8(task, v8Config = null, projects = [], domains = []) {
   const v8 = task.v8 ?? sanitizeV8Card(null, task)
   const position = v8PositionOf(task)
-  const job = v8Config === null ? null : resolveJob(v8Config, task)
+  const job = v8Config === null ? null : resolveJob(v8Config, task, domains)
   const profile = (() => {
     if (job === null) return null
     if (isReviewJob(job)) return pickReviewerProfile(v8Config, job, v8.builder_agent).profile ?? resolveProfile(v8Config, job)
@@ -485,6 +548,10 @@ export function publicV8(task, v8Config = null, projects = []) {
   const model = profile === null ? null : modelForRun(profile, v8.retry_count)
   return {
     ...v8,
+    // HeyMogul names for the same relations (stored as type / parent / dependsOn / links).
+    item_type_key: String(task.type ?? ''),
+    parent_id: String(task.parent ?? v8.parent_card_id ?? ''),
+    edges: (Array.isArray(task.dependsOn) ? task.dependsOn : []).map(blocker => ({ blocked_item_id: task.id, blocker_item_id: blocker })),
     work_type: workTypeOf(task),
     agent_id: profile?.id ?? '',
     model: model === null ? null : { gateway: model.gateway, current: model.model, primary: profile.primary, fallback: profile.fallback, usedFallback: model.usedFallback },

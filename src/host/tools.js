@@ -1,4 +1,5 @@
 import { CODING_REVIEW_VERDICT, isSelfReview, reviewDecision } from './quality.js'
+import { ITEM_TYPE_IDS } from './card-graph.js'
 import { randomBytes } from 'node:crypto'
 import {
   CASE_RESULTS, CODING_REVIEW_STATUS, FALLBACK_AGENT_MODEL, RELEASE_STATUS_LABEL, REQ_STATUS_LABEL, ROLE_IDS, STATUSES, STATUS_IDS,
@@ -681,18 +682,20 @@ export function registerTools(ctx, store) {
     parameters: {
       title: { type: 'string', required: true, description: 'Short imperative title.' },
       requirement: { type: 'string', description: 'What the task involves: background, acceptance criteria, links.' },
-      type: { type: 'string', description: `requirement | bug | design | dev | test | ops (default requirement). Use bug for a defect: it starts in Pending Development and the owning agent is told to reproduce, find the root cause and fix it.` },
+      type: { type: 'string', description: `${ITEM_TYPE_IDS.join(' | ')} (default requirement; epic / feature / story / task / bug / spike / requirement are the current types, design / dev / test / ops are legacy). A card nests under a parent with the parent field: a feature under an epic, a story under a feature or epic, a task under any of those. Use bug for a defect: it starts in Pending Development and the owning agent is told to reproduce, find the root cause and fix it.` },
       severity: { type: 'string', description: 'For bug tasks: p0 | p1 | p2 | p3 (default p2, p0 auto-sets urgency to urgent).' },
       role: { type: 'string', description: 'Owning role id (default product / architect / dev / qa / ops; add custom positions to config.roles first)' },
       status: { type: 'string', description: `Initial status (default clarify): ${STATUS_IDS.join(' / ')}` },
       priority: { type: 'string', description: 'urgent | normal | relaxed (default normal)' },
       githubIssue: { type: 'string', description: 'Related GitHub issue URL or number.' },
-      domain: { type: 'string', description: 'Business domain (e.g. payments / risk control / membership), used to route the card to experts of the same domain.' },
+      domain: { type: 'string', description: 'Business domain: the name of an ACTIVE domain from Settings → Domains (for example Software, Payments, Clinical / PHI), used to route the card to experts of the same domain. An unknown domain is refused.' },
       owner: { type: 'string', description: 'Human or agent accountable for the next step.' },
       project: { type: 'string', description: 'Project id (look it up with studio_project_list). With several projects in parallel, every card must be attached to a project.' },
       iteration: { type: 'string', description: 'Iteration id (belonging to the project above).' },
       service: { type: 'string', description: 'Service id: when a project has several services, specifies which service this change targets (decides which git path the worktree is cut from).' },
-      parent: { type: 'string', description: 'Parent task id: attach a bug to the card it was found on.' },
+      parent: { type: 'string', description: 'Parent card id or code: nest this card under an epic / feature / story (type rules apply), or attach a bug to the card it was found on. Self-parenting and cycles are refused.' },
+      dependsOn: { type: 'array', items: { type: 'string' }, description: 'BLOCKING dependencies: ids or codes of cards that must be Done before this card can be claimed. Self-edges, cycles and edges to this card\'s own ancestors are refused.' },
+      links: { type: 'array', items: { type: 'object' }, description: 'NON-blocking links: [{ kind, target }] with kind one of relates_to / discovered_from / follow_on_of / duplicates / supersedes and target a card id or code.' },
       requirementId: { type: 'string', description: 'Which requirement to attach to (the REQ id). Once attached, a code is assigned automatically: requirement cards get "requirement code-NN" (REQ-2026-003-01), other types get DEV-001 / TEST-001 / BUG-001 etc.' },
       pointId: { type: 'string', description: 'Which feature point of the requirement to attach to (the traceability matrix aligns on it).' },
       dueAt: { type: 'number', description: 'Expected completion time (epoch milliseconds).' },
@@ -718,7 +721,10 @@ export function registerTools(ctx, store) {
       status: { type: 'string', description: `New column: ${STATUS_IDS.join(' / ')}` },
       role: { type: 'string', description: 'New owning role.' },
       priority: { type: 'string', description: 'urgent | normal | relaxed' },
-      dependsOn: { type: 'array', items: { type: 'string' }, description: 'List of prerequisite card ids (issue #225): this card is dispatched only after all of them are done; this is not a block.' },
+      dependsOn: { type: 'array', items: { type: 'string' }, description: 'BLOCKING dependencies (replaces the list): cards that must be Done before this card can be claimed or dispatched. Self-edges, cycles and edges to this card\'s own ancestors are refused.' },
+      parent: { type: 'string', description: 'Parent card id or code (empty string clears it). Type rules, self-parenting and cycles are validated.' },
+      links: { type: 'array', items: { type: 'object' }, description: 'NON-blocking links (replaces the list): [{ kind, target }], kind = relates_to / discovered_from / follow_on_of / duplicates / supersedes.' },
+      domain: { type: 'string', description: 'Domain name from Settings → Domains (active). An unknown domain is refused.' },
       blocked: { type: 'boolean', description: 'true = cannot continue, mark the card Blocked (it stays in its column, waiting for a person); false = unblock.' },
       blockedReason: { type: 'string', description: 'Why the work cannot continue (used together with blocked=true).' },
       githubIssue: { type: 'string', description: 'GitHub issue URL or number.' },

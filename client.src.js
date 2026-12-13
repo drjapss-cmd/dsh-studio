@@ -1122,6 +1122,7 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
         alerts: ['Human Alerts', 'A short message to a person when a card is Waiting for Human, Blocked, tripped a circuit breaker or escalated.'],
         regulated: ['Regulated Projects (PHI)', 'PHI screening is off by default and runs once at intake, only for projects flagged as regulated.'],
         v8registry: ['Jobs & Agents', 'The registry of jobs, agent / model profiles and tools, plus the control-plane switches (event enforcement, auto-accept, retry cap, memory).'],
+        domains: ['Domains', 'The business domains offered in the Domain dropdowns and used for expert routing. Archiving never deletes: existing cards keep their value.'],
         agents: ['Auto-dispatch', 'When a card enters a checked column, the work is automatically dispatched to that column owner; all columns except "Done" are checked by default, and columns with no owner are skipped.'],
         testing: ['Test Execution', 'Where API test cases run, which domains they can access, and the timeout. The executor runs on this machine (.218) and does not depend on external CI.'],
         costs: ['Cost & Budget', 'How many dispatches and how many hours are allowed per month; exceeding them lights up yellow and red on the Insights page.'],
@@ -1147,6 +1148,7 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
         { id: 'alerts', label: 'Human Alerts', count: (config.alerts?.endpoints ?? []).length },
         { id: 'regulated', label: 'Regulated (PHI)' },
         { id: 'v8registry', label: 'Jobs & Agents', count: (config.v8?.jobs ?? []).length },
+        { id: 'domains', label: 'Domains', count: (config.domains ?? []).filter(entry => entry.status !== 'archived').length },
       { id: 'docs', label: 'Document Destination', count: (config.docs?.provider ?? 'feishu') !== 'feishu' || Object.keys(config.docs?.perProject ?? {}).length > 0 ? 1 : 0 },
         { id: 'health', label: 'Integration Health', count: state.integrations?.broken ?? 0 },
         { group: 'Operations' },
@@ -1177,6 +1179,7 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
         if (id === 'alerts') return h(AlertsPanel, { config, onChanged })
         if (id === 'regulated') return h(RegulatedPanel, { config, onChanged })
         if (id === 'v8registry') return h(V8RegistryPanel, { state, config, onChanged, onOpenSection: pickSection })
+        if (id === 'domains') return h(DomainsPanel, { state, config, onChanged })
         if (id === 'docs') return h(DocsSinkPanel, { config, onChanged })
       if (id === 'health') return h(HealthPanel, { state, config, onChanged })
         if (id === 'board') return h(BoardAppearancePane, { form, setForm, saveBar })

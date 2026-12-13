@@ -281,7 +281,7 @@ test('store: schema 7 drops the retired role templates and keeps their models on
     store = new StudioStore(file, { dbFile: join(dir, 'dsh-studio.db'), secrets: new SecretStore(join(dir, '.secrets.json')) })
     await store.ready
     const config = store.snapshot().config
-    assert.equal(config.schema, 11, 'schema bumps to 11 (7 moves role templates, 8 widens the default auto-dispatch columns, 9 renumbers requirement cards, 10 turns the Design Gate off by default and adds the v8 card block, 11 hardens the escalation default)')
+    assert.equal(config.schema, 12, 'schema bumps to 12 (7 moves role templates, 8 widens the default auto-dispatch columns, 9 renumbers requirement cards, 10 turns the Design Gate off by default and adds the v8 card block, 11 hardens the escalation default)')
     /* schema 7 起 `config.roles` 换了个意思：从「角色模板对象」变成「角色位白名单数组」。
        旧库里的模板对象不许漏进 state（模板的模型已经抄到专家上了，见下面几条），
        而新的白名单要按默认值补上 —— 旧库读进来不会缺这个键。 */
@@ -320,7 +320,7 @@ test('store: schema 8 把「旧默认自动派单列」扩成除已完成外全�
   }
   const legacy = await bootstrap(['design', 'dev_ready', 'test'])
   try {
-    assert.equal(legacy.config.schema, 11)
+    assert.equal(legacy.config.schema, 12)
     assert.deepEqual(
       legacy.config.agents.autoStatuses,
       ['clarify', 'design', 'dev_ready', 'dev', 'review', 'test', 'accept'],

@@ -5,6 +5,7 @@
 //   • Alerts  – generic / Slack-style webhooks for Waiting for Human, Blocked and circuit-breaker escalations.
 //
 // This module does not import index.js; host capabilities are injected via configureIntegrations().
+import { childTypeFor } from './card-graph.js'
 
 import { STATUSES } from './domain.js'
 import { MERGE_GATE_NAME, mergeGateFor, mergeGateLine, mergeGateNeedsRefresh, sanitizeMergeGate } from './merge-gate.js'
@@ -508,7 +509,7 @@ export async function runEffects(store, effects, { byName = 'System' } = {}) {
           for (const child of effect.children) {
             await host.createTask(store, {
               title: child.title,
-              type: parent.type,
+              type: childTypeFor(parent.type), // a feature splits into stories, a story into tasks, legacy types stay as they are
               requirementId: parent.requirementId,
               project: parent.project,
               iteration: parent.iteration,

@@ -20,7 +20,7 @@ const CLAIMABLE = ['clarify', 'design', 'dev_ready', 'dev', 'review', 'test']
  */
 export function planV8Run(task, config) {
   if (!CLAIMABLE.includes(String(task.status)) || task.v8?.cancelled || config.v8 === undefined) return null
-  const job = resolveJob(config.v8, task)
+  const job = resolveJob(config.v8, task, config.domains)
   if (job === null) return null
   let profile = resolveProfile(config.v8, job)
   if (isReviewJob(job)) {

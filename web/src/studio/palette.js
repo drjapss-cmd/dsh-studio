@@ -101,6 +101,7 @@ const SETTINGS_PANES = [
   { id: 'alerts', label: 'Human Alerts' },
   { id: 'regulated', label: 'Regulated Projects (PHI)' },
   { id: 'v8registry', label: 'Jobs & Agents' },
+  { id: 'domains', label: 'Domains' },
   { id: 'health', label: 'Integration Health' },
   { id: 'agents', label: 'Auto-dispatch' },
   { id: 'testing', label: 'Test Execution' },

@@ -45,7 +45,7 @@ export function eventGuide(job, task) {
       return base('preflight.passed', 'card_id', ' The control plane re-runs the deterministic pre-flight itself; your claim is not trusted. If the Design Gate is on (or the card is high risk) the design must be approved first.')
     case 'dev_ready':
     case 'dev':
-      return base('build.submitted', `card_id:"${card}", run_id, head_commit_sha, evidence_ref (PR link / test log), dod_exit_code (0 = local DoD passed)`, ' If the run fails, emit run.heartbeat_or_fail with run_state "Failed" and a blocker_note.')
+      return base('build.submitted', `card_id:"${card}", run_id, head_commit_sha, evidence_ref (PR link / test log), dod_exit_code (0 = local DoD passed), changed_files[] (required when the card has an allowed write set)`, ' If the run fails, emit run.heartbeat_or_fail with run_state "Failed" and a blocker_note.')
     case 'review':
       if (id === JOB_SECURITY) return base('security.verdict', `card_id:"${card}", run_id, head_commit_sha (the EXACT commit you reviewed), verdict "PASS" | "REVISE", fixes[] ({loc, msg}: one concrete security / PHI / migration finding each, required for REVISE)`, ' This is the security / HIPAA review that runs AFTER the code review passed; a PASS moves the card to testing. A verdict for any other commit is void.')
       return base('review.verdict', `card_id:"${card}", run_id, head_commit_sha (the EXACT commit you reviewed), verdict "PASS" | "REVISE", fixes[] ({loc, msg}, required for REVISE)`, ' A verdict for any other commit is void.')
@@ -78,6 +78,7 @@ export function jobBlock(job, profile, task, { model = null, isolated = false } 
   if ((v8.acceptance_criteria ?? []).length > 0) lines.push('Acceptance criteria (pass/fail):', ...v8.acceptance_criteria.map((item, index) => `  ${index + 1}) ${item.text}`))
   const b = v8.boundaries ?? {}
   if (b.always || b.ask || b.never) lines.push(`Boundaries — Always: ${b.always || '-'}; Ask first: ${b.ask || '-'}; Never: ${b.never || '-'}`)
+  if ((v8.write_set ?? []).length > 0) lines.push(`Allowed write set (change ONLY these paths; build.submitted is refused if changed_files falls outside): ${v8.write_set.join(', ')}`)
   if (v8.head_commit_sha) lines.push(`Head commit (bind everything you report to it): ${v8.head_commit_sha}`)
   if (task.githubPr?.url) lines.push(`Pull request: ${task.githubPr.url}`)
   if (isolated || isReviewJob(job)) {

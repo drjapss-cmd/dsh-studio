@@ -9,9 +9,10 @@
  * 与抽屉/命令面板同一套规则（issue #4）。
  */
 import { Button } from '../../boardui/index'
-import { PRIORITY_LABEL, SEVERITY_LABEL, TYPE_LABEL } from '../labels.js'
+import { PRIORITY_LABEL, SEVERITY_LABEL } from '../labels.js'
 import { fromDateInput } from '../roster.js'
 import { client } from '../context.js'
+import { AdvancedSection, DomainSelect, ParentSelect, TypeSelect, isTopLevelType, parentAllowed, relationPayload } from '../card-fields.js'
 
 const OVERLAY = 'fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-6'
 /* 桌面客户端把覆盖层下沉，别钻到系统标题栏下面（普通浏览器里 env() 为 0，行为不变）。 */
@@ -28,15 +29,23 @@ const GRID = 'grid grid-cols-1 gap-3 sm:grid-cols-2'
 const FULL = 'sm:col-span-2'
 const FOOT = 'flex items-center gap-3 pt-1'
 
+/* Types whose cards may exist without a requirement (the server enforces the same rule). */
+const NO_REQUIREMENT_TYPES = ['bug', 'epic', 'spike']
+
 export function NewTaskDialog({ state, onClose, onCreated }) {
   const { h, React, api, TextField, SelectField, DateField, MdField } = client()
   const projects = state?.config?.projects ?? []
+  const tasks = state?.tasks ?? []
+  const itemTypes = state?.itemTypes ?? []
   const [title, setTitle] = React.useState('')
   const [requirement, setRequirement] = React.useState('')
-  const [type, setType] = React.useState('requirement')
+  /* Default type is "task" (a generic unit of work). The old default "requirement" is still offered in the Type list. */
+  const [type, setType] = React.useState('task')
   const [priority, setPriority] = React.useState('normal')
   const [severity, setSeverity] = React.useState('p2')
   const [domain, setDomain] = React.useState('')
+  /* Parent, depends-on, links and the control-plane fields live in one object so AdvancedSection / relationPayload can share it. */
+  const [rel, setRel] = React.useState({ parent: '', dependsOn: [], links: [], lane: '', job: '', contextRef: '', writeSet: '' })
   const requirements = state?.requirements ?? []
   const [requirementId, setRequirementId] = React.useState('')
   const [project, setProject] = React.useState(projects.length === 1 ? projects[0].id : '')
@@ -53,18 +62,33 @@ export function NewTaskDialog({ state, onClose, onCreated }) {
   const [error, setError] = React.useState(null)
   const [busy, setBusy] = React.useState(false)
   const isBug = type === 'bug'
+  const isEpic = type === 'epic'
   const projectIterations = (projects.find(item => item.id === project)?.iterations ?? [])
+  /* A card without its own requirement inherits the parent's: show it as pre-selected and do not demand a choice. */
+  const parentTask = rel.parent === '' ? undefined : tasks.find(item => item.id === rel.parent)
+  const inheritedRequirementId = String(parentTask?.requirementId ?? '')
+  const effectiveRequirementId = requirementId !== '' ? requirementId : inheritedRequirementId
+  const needsRequirement = !NO_REQUIREMENT_TYPES.includes(type)
+  const inheritedFrom = requirementId === '' && inheritedRequirementId !== ''
+    ? requirements.find(item => item.id === inheritedRequirementId)
+    : undefined
+  const onTypeChange = next => {
+    setType(next)
+    /* A top-level type (epic) has no parent; a parent that the new type may not sit under is dropped rather than refused later. */
+    if (rel.parent !== '' && (isTopLevelType(itemTypes, next) || (parentTask !== undefined && !parentAllowed(itemTypes, next, parentTask.type)))) setRel({ ...rel, parent: '' })
+  }
   const submit = async () => {
     setBusy(true); setError(null)
     try {
       await api('/task/create', {
-        title, requirement, type, priority, domain,
+        title, requirement: isEpic ? '' : requirement, type, priority, domain,
         severity: isBug ? severity : '',
         role: isBug ? 'dev' : 'product',
         status: isBug ? 'dev_ready' : 'clarify',
         project, iteration: project === '' ? '' : iteration,
         owner: owner.trim(), dueAt: fromDateInput(due),
-        requirementId,
+        requirementId: effectiveRequirementId,
+        ...relationPayload(rel),
       })
       await onCreated()
       onClose()
@@ -81,40 +105,42 @@ export function NewTaskDialog({ state, onClose, onCreated }) {
         onChange: e => setTitle(e.target.value),
         onKeyDown: e => { if (e.key === 'Enter' && !e.isComposing) void submit() },
       })),
-      fieldOf(isBug ? 'Repro steps / symptoms' : 'Requirement / background', h(MdField, {
-        'aria-label': isBug ? 'Repro steps / symptoms' : 'Requirement / background', rows: 5,
-        placeholder: isBug
-          ? 'Repro steps: 1… 2…\nActual result:\nExpected result:\nImpact / environment (version, account, data conditions):'
-          : 'Background, expected result, acceptance criteria. The expert will start work from this.',
-        value: requirement, onChange: e => setRequirement(e.target.value),
-      })),
       h('div', { className: GRID },
-        fieldOf('Type', h(SelectField, { 'aria-label': 'Type', value: type, onChange: e => setType(e.target.value) },
-          Object.keys(TYPE_LABEL).map(v => h('option', { key: v, value: v }, TYPE_LABEL[v])))),
+        h(TypeSelect, { itemTypes, value: type, onChange: onTypeChange }),
+        h(DomainSelect, { domains: state?.config?.domains ?? [], value: domain, onChange: setDomain }),
+        h(ParentSelect, { tasks, itemTypes, type, value: rel.parent, onChange: parent => setRel({ ...rel, parent }) }),
         isBug
           ? fieldOf('Severity', h(SelectField, { 'aria-label': 'Severity', value: severity, onChange: e => setSeverity(e.target.value) },
             Object.keys(SEVERITY_LABEL).map(v => h('option', { key: v, value: v }, SEVERITY_LABEL[v]))))
-          : fieldOf('Priority', h(SelectField, { 'aria-label': 'Priority', value: priority, onChange: e => setPriority(e.target.value) },
-            Object.keys(PRIORITY_LABEL).map(v => h('option', { key: v, value: v }, PRIORITY_LABEL[v])))),
-        isBug
-          ? fieldOf('Priority', h(SelectField, { 'aria-label': 'Priority', value: priority, onChange: e => setPriority(e.target.value) },
-            Object.keys(PRIORITY_LABEL).map(v => h('option', { key: v, value: v }, PRIORITY_LABEL[v]))))
           : null,
+        fieldOf('Priority', h(SelectField, { 'aria-label': 'Priority', value: priority, onChange: e => setPriority(e.target.value) },
+          Object.keys(PRIORITY_LABEL).map(v => h('option', { key: v, value: v }, PRIORITY_LABEL[v])))),
+      ),
+      isEpic
+        ? h('div', { className: HINT }, 'An epic only needs a title: it groups other cards and does not need a requirement text.')
+        : fieldOf(isBug ? 'Repro steps / symptoms' : 'Requirement / Acceptance Criteria', h(MdField, {
+          'aria-label': isBug ? 'Repro steps / symptoms' : 'Requirement / Acceptance Criteria', rows: 5,
+          placeholder: isBug
+            ? 'Repro steps: 1… 2…\nActual result:\nExpected result:\nImpact / environment (version, account, data conditions):'
+            : 'Background, expected result, acceptance criteria. The expert will start work from this.',
+          value: requirement, onChange: e => setRequirement(e.target.value),
+        })),
+      h('div', { className: GRID },
         h('div', { className: FIELD + ' ' + FULL },
           h('div', { className: LABEL }, 'Linked requirement'),
           requirements.length === 0
-            ? h('div', { className: HINT }, 'No requirements yet. Create one on the Requirements page first, and this card will get a number like DEV-001.')
-            : h(SelectField, { 'aria-label': 'Linked requirement', value: requirementId, onChange: e => setRequirementId(e.target.value) },
-              h('option', { value: '' }, isBug ? 'No requirement for now (optional for bugs)' : (requirements.length === 0 ? 'No requirements yet: create one on the Requirements page first' : 'Select a requirement (required)')),
+            ? h('div', { className: HINT }, needsRequirement && inheritedRequirementId === ''
+              ? 'No requirements yet. Create one on the Requirements page first, and this card will get a number like DEV-001.'
+              : 'No requirements yet.')
+            : h(SelectField, { 'aria-label': 'Linked requirement', value: effectiveRequirementId, onChange: e => setRequirementId(e.target.value) },
+              h('option', { value: '' }, needsRequirement ? 'Select a requirement (required)' : 'No requirement for now (optional for this type)'),
               requirements.map(item => h('option', { key: item.id, value: item.id }, `${item.code || item.id} · ${item.title}`)),
             ),
-        ),
-        h('div', { className: FIELD + ' ' + FULL },
-          h('div', { className: LABEL }, 'Business domain (optional)'),
-          h(TextField, {
-            'aria-label': 'Business domain', placeholder: 'e.g. Payments / Membership / Fulfillment; cards are auto-dispatched to experts in the same domain',
-            value: domain, onChange: e => setDomain(e.target.value),
-          }),
+          inheritedRequirementId !== ''
+            ? h('div', { className: HINT, 'data-hint': 'inherited-requirement' }, requirementId === ''
+              ? `Taken from the parent card${inheritedFrom !== undefined ? `: ${inheritedFrom.code || inheritedFrom.id}` : ''}. Pick another one only if this card belongs elsewhere.`
+              : 'The parent card has its own requirement; this card is linked to the one chosen here.')
+            : null,
         ),
         projects.length === 0
           ? null
@@ -140,6 +166,7 @@ export function NewTaskDialog({ state, onClose, onCreated }) {
         })),
         fieldOf('Target date (optional)', h(DateField, { 'aria-label': 'Target date', value: due, onChange: e => setDue(e.target.value) })),
       ),
+      h(AdvancedSection, { form: rel, setForm: setRel, jobs: state?.config?.v8?.jobs ?? [], tasks, linkKinds: state?.linkKinds ?? [] }),
       isBug
         ? h('div', { className: HINT }, 'Bug cards go straight to "Pending Development": the developer reproduces the bug and finds the root cause before fixing it, then hands it to QA for verification automatically.')
         : null,
@@ -147,7 +174,7 @@ export function NewTaskDialog({ state, onClose, onCreated }) {
         error !== null ? h('span', { className: 'text-caption-1-regular text-text-error-primary' }, error) : null,
         h('div', { className: 'flex-1' }),
         h(Button, { variant: 'secondary', size: 'sm', 'data-action': 'cancel', onClick: onClose }, 'Cancel'),
-        h(Button, { variant: 'primary', size: 'sm', 'data-action': 'submit', disabled: busy || title.trim() === '' || (!isBug && requirementId === ''), onClick: () => void submit() },
+        h(Button, { variant: 'primary', size: 'sm', 'data-action': 'submit', disabled: busy || title.trim() === '' || (needsRequirement && effectiveRequirementId === ''), onClick: () => void submit() },
           busy ? 'Creating…' : (isBug ? 'Report bug' : 'Create')),
       ),
     ),

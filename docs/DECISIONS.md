@@ -111,3 +111,16 @@ Flagged Slow Lane cards (regulated project, or PHI / HIPAA / security / database
 **Status:** Accepted.
 
 Dispatched agents run in `workspace-write` and every escalation request is auto-denied and written to the card. `danger-full-access` requires an explicit admin choice and is meant for isolated containers / VMs. Missing or unrecognised settings resolve to *deny*, never *allow*. Worktree isolation no longer raises the sandbox on its own. *Why:* the previous default ran unattended agents with full filesystem and command access, and the worktree rule widened it again regardless of the setting; both silently undid the isolation the rest of the control plane assumes. *Cost:* the old behaviour existed because auto-denied approvals stalled unattended runs and worktree commits need the main repository's `.git`; some workflows will need the opt-in, and the settings page and run log now say so. Existing databases are reset once (schema 11, audited). **Code:** `src/host/escalation.js`, `src/host/dispatcher.js`, `src/host/store.js`.
+
+## D9. Relations are validated at one door, and dependencies block
+
+**Status:** Accepted.
+
+Domain, parent, blocking dependencies and links are checked by one function (`resolveRelationPatch`) that create, update and import all call, and every check refuses with a message a person can act on; the mutation then rolls back, so a refused edit leaves nothing half-written. `dependsOn` now means *blocking*: a card is not claimed or dispatched while a blocker is not Done (previously it only ordered dispatch). Edges to a card's own ancestors are refused because a parent cannot finish before its children. Typed links are deliberately non-blocking, so "relates to" can never stall a board. *Why:* hierarchy and dependency bugs (cycles, a child blocked by its own parent) are silent until a board stops moving; refusing them at write time is cheaper than diagnosing them later, and one validator avoids the three write paths drifting apart. **Code:** `src/host/card-graph.js`, `src/host/card-relations.js`. **Open:** a cancelled blocker keeps blocking until someone removes the edge; there is no automatic release.
+
+## D10. Domains are a registry, not free text
+
+**Status:** Accepted.
+
+Domains live in Settings (SQLite-backed `config.domains`) and every domain field is a dropdown fed from it. Archive, never delete, so existing cards keep a valid value. A domain may carry a default job and preferred experts. Existing free-text values were imported once as `legacy` entries so no card ended up with an unknown domain. *Why:* free text produced near-duplicates ("Payments", "payments ", "Payment") that silently broke expert routing, which compares domains by exact name. **Code:** `src/host/domains.js`, `src/host/store.js` (schema 12). **Open:** renaming a domain does not rewrite the cards that carry the old name.
+

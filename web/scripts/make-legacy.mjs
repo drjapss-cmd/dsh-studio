@@ -104,6 +104,7 @@ const imports = [
   "import { AccessPanel, ColumnsPanel, StoragePanel, HealthPanel } from './studio/panels/governance.js'",
   "import { GithubPanel, AlertsPanel, RegulatedPanel, SkillsPanel, DocsSinkPanel } from './studio/panels/integrations.js'",
   "import { V8RegistryPanel } from './studio/panels/v8-registry.js'",
+  "import { DomainsPanel } from './studio/panels/domains.js'",
   "import { DashboardPage } from './studio/pages/insights.js'",
   "import { CasesPage } from './studio/pages/cases.js'",
   "import { BurnChart, ProgressField } from './studio/charts.js'",

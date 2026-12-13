@@ -168,4 +168,9 @@ Every module is listed here (a repo test enforces it). New in this fork are mark
 - `worktree-gc.js`
 - `zip-read.js` — dependency-free ZIP reader (stored + deflate, bounded, path-safe)
 - `zstd-log.js`
+- `analytics.js` — delivery analytics (first-pass, rework, cycle time, dwell per column)
+- `auth-config.js` — LDAP and local super-admin sign-in settings, scrypt password hashing
+- `card-graph.js` — item types, parent hierarchy, blocking dependencies (cycle-safe), typed links
+- `card-relations.js` — the one validator for domain / parent / dependsOn / links on every card write
+- `domains.js` — Settings -> Domains registry (archive, defaults per domain)
 - `routes/` — HTTP handlers by prefix: `v8.js` (board gateway, registry, GitHub/alerts settings, signed webhooks, Spec Importer), `tasks.js`, `coding.js`, `requirements.js`, `releases.js`, `insights.js`, `agents.js`, `admin.js`, `connect.js`, `auth.js`, `skills.js`, `state.js`, `exports.js`

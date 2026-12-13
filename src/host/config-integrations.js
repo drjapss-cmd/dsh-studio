@@ -2,12 +2,14 @@
 // Extracted from index.js's applyConfig. Runs INSIDE store.mutate on the live config draft.
 
 import { sanitizeProjectFolders } from './domain.js'
+import { sanitizeDomains } from './domains.js'
 import { sanitizeGithub } from './github.js'
 import { sanitizeAlerts } from './alerts.js'
 import { sanitizeRegulated } from './regulated.js'
 import { sanitizeV8Config } from './v8-contract.js'
 
 export function applyIntegrationsPatch(config, patch) {
+  if (patch.domains !== undefined) config.domains = sanitizeDomains(patch.domains)
     if (patch.github !== undefined && typeof patch.github === 'object') {
       const g = patch.github
       const current = config.github

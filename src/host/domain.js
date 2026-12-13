@@ -18,7 +18,7 @@ export { publicCases }
 import { DEFAULT_ROLES } from './role-playbooks.js'
 /* 角色手册住在 role-playbooks.js（domain 有 2000 行闸门）；这里 re-export 保持既有 import 不变。 */
 export { DEFAULT_ROLES }
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { sanitizeDbCase } from './db-runner.js'
 import { sanitizeDiscovery } from './discovery.js'
 import { sanitizeOverride } from './override.js'
@@ -33,6 +33,10 @@ import { sanitizeGithub, defaultGithubConfig } from './github.js'
 import { sanitizeAlerts, defaultAlertsConfig } from './alerts.js'
 import { sanitizeRegulated, sanitizeProjectRegulated } from './regulated.js'
 import { defaultV8Config, sanitizeV8Config } from './v8-contract.js'
+import { ITEM_TYPE_IDS, LINK_KIND_IDS, dropReferences } from './card-graph.js'
+import { sanitizeDomains } from './domains.js'
+import { LOCAL_DEFAULT_PASSWORD, hashLocalPassword, sanitizeLdap, sanitizeLocalAuth, verifyLocalPassword } from './auth-config.js'
+export { LOCAL_DEFAULT_PASSWORD, hashLocalPassword, sanitizeLdap, sanitizeLocalAuth, verifyLocalPassword }
 import { pickV8Fields, sanitizeV8Card } from './v8-card.js'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -64,7 +68,7 @@ import { ROLE_IDS, ROLE_ID_PATTERN, ROLE_LABELS, sanitizeRoles, roleIdsOf, roles
 export { ROLE_IDS, ROLE_ID_PATTERN, ROLE_LABELS, sanitizeRoles, roleIdsOf, rolesInColumns, roleLabelsFor }
 export const PRIORITIES = ['urgent', 'normal', 'relaxed']
 /** 卡片类型：需求与缺陷走同一条流水线，但派单提示词和默认落列不同。 */
-export const TASK_TYPES = ['requirement', 'bug', 'design', 'dev', 'test', 'ops']
+export const TASK_TYPES = ITEM_TYPE_IDS
 /** 缺陷严重级别，P0 最高。 */
 export const SEVERITIES = ['p0', 'p1', 'p2', 'p3']
 
@@ -98,7 +102,7 @@ export const ADMIN_ROUTES = new Set([
   '/seed/import',
   /* 凭证与可执行内容：普通成员改仓库地址（空 token 会沿用旧值）等于能把服务端令牌发到别的域名；
      技能正文会落盘并注入派单提示词；团记忆/共享套件是公共资产。 */
-  '/github/save', '/github/repo/save', '/alerts/save', '/alerts/endpoint/save', '/regulated/save', '/v8/registry/save', '/skills/save', '/skills/sync', '/team/memory/clear', '/suite/delete',
+  '/domains/save', '/domains/archive', '/github/save', '/github/repo/save', '/alerts/save', '/alerts/endpoint/save', '/regulated/save', '/v8/registry/save', '/skills/save', '/skills/sync', '/team/memory/clear', '/suite/delete',
   '/projects/delete', '/github/repo/delete', '/alerts/endpoint/delete', '/requirement/delete', '/projects/save',
   '/release/delete', '/release/approve', '/release/publish', '/release/rollback', '/release/gray', '/workspace/delete', '/workspace/detach',
   '/market/install', '/market/uninstall', '/audit/clear', '/snapshot/restore', '/task/merge', '/reset',
@@ -116,7 +120,7 @@ export const REQ_REVIEW_LABEL = { pending: 'Pending Review', approved: 'Approved
 /** 卡片编号前缀：同一需求下 DEV-001、TEST-001、BUG-001 各自递增。
     需求卡（拆卡产物，type=requirement）不用这里的前缀，而是「需求编号-NN」（`REQ-2026-003-01`），
     见 nextRequirementTaskCode()：卡号自带需求归属，也不会和需求编号本身混成一个。 */
-export const CODE_PREFIX = { requirement: 'REQ', design: 'DES', dev: 'DEV', test: 'TEST', bug: 'BUG', ops: 'OPS' }
+export const CODE_PREFIX = { requirement: 'REQ', design: 'DES', dev: 'DEV', test: 'TEST', bug: 'BUG', ops: 'OPS', epic: 'EPIC', feature: 'FEAT', story: 'STORY', task: 'TASK', spike: 'SPIKE' }
 
 /** 每种卡片默认要交什么，建卡时铺成验收清单（可在设置里改）。 */
 export function defaultTemplates() {
@@ -204,6 +208,8 @@ export function defaultConfig() {
     regulated: sanitizeRegulated({}),
     /** v8 control plane: Jobs, Agent/Model profiles, tool registry, memory and circuit-breaker settings. */
     v8: defaultV8Config(),
+    /** Domains registry (Settings -> Domains): the values behind every Domain dropdown. Archive, never delete. */
+    domains: sanitizeDomains(null),
     feishu: { appId: '', appSecret: '', chatId: '', baseToken: '', tableId: '', webhook: '', notifyOnChange: true, bots: [], driveFolder: '', autoSyncArtifacts: true,
     /** 项目级云盘文件夹缓存：{ [项目 id 或 __unassigned__]: { token, url, name, at } }。 */
     projectFolders: {}, escalateWebhook: '', escalateAfter: 3 },
@@ -304,73 +310,6 @@ export function defaultConfig() {
   }
 }
 
-/** LDAP 设置：只收白名单字段，URL 必须是 ldap(s)://，过滤器里的 {user} 由调用方替换。 */
-export function sanitizeLdap(raw) {
-  const input = raw !== null && typeof raw === 'object' ? raw : {}
-  const url = String(input.url ?? '').trim().slice(0, 200)
-  const baseDN = String(input.baseDN ?? '').trim().slice(0, 200)
-  const bindDN = String(input.bindDN ?? '').trim().slice(0, 200)
-  const filterRaw = String(input.userFilter ?? '').trim().slice(0, 300)
-  const userFilter = filterRaw.includes('{user}') ? filterRaw : '(|(sAMAccountName={user})(uid={user})(mail={user}))'
-  const timeout = Number(input.timeoutMs)
-  return {
-    enabled: input.enabled === true,
-    url: /^ldaps?:\/\/[^\s]+$/i.test(url) ? url : 'ldap://localhost:389',
-    baseDN: baseDN === '' ? 'DC=LYF,DC=COM' : baseDN,
-    bindDN: bindDN === '' ? 'cn=root' : bindDN,
-    bindPassword: String(input.bindPassword ?? '').trim().slice(0, 200),
-    userFilter,
-    nameAttr: String(input.nameAttr ?? 'displayName').trim().slice(0, 60) || 'displayName',
-    mailAttr: String(input.mailAttr ?? 'mail').trim().slice(0, 60) || 'mail',
-    deptAttr: String(input.deptAttr ?? 'department').trim().slice(0, 60) || 'department',
-    defaultRole: ACCESS_ROLES.includes(input.defaultRole) ? input.defaultRole : 'member',
-    requireLogin: input.requireLogin === true,
-    timeoutMs: Number.isFinite(timeout) ? Math.max(1000, Math.min(Math.round(timeout), 30000)) : 6000,
-  }
-}
-
-/** 本地超管：默认账号 admin、默认口令 admin；口令用 scrypt + 随机盐存，不落明文。 */
-export const LOCAL_DEFAULT_PASSWORD = 'admin'
-
-export function sanitizeLocalAuth(raw) {
-  const input = raw !== null && typeof raw === 'object' ? raw : {}
-  const username = String(input.username ?? 'admin').trim().toLowerCase().slice(0, 40) || 'admin'
-  const stored = input.password !== null && typeof input.password === 'object' ? input.password : null
-  const password =
-    stored !== null && typeof stored.salt === 'string' && typeof stored.hash === 'string'
-      ? { salt: String(stored.salt).slice(0, 64), hash: String(stored.hash).slice(0, 256), at: Number(stored.at) || 0 }
-      : null
-  return {
-    enabled: input.enabled !== false,
-    username,
-    password,
-    mustChange: password === null ? true : input.mustChange === true,
-    updatedAt: Number(input.updatedAt) || 0,
-  }
-}
-
-export function hashLocalPassword(password) {
-  const salt = randomBytes(16).toString('hex')
-  const hash = scryptSync(String(password), salt, 64).toString('hex')
-  return { salt, hash, at: Date.now() }
-}
-
-/** 校验本地超管：用户名大小写不敏感；没设过口令时比对默认口令。 */
-export function verifyLocalPassword(localAuth, username, password) {
-  const local = sanitizeLocalAuth(localAuth)
-  if (local.enabled !== true) return { ok: false, reason: 'disabled' }
-  if (String(username ?? '').trim().toLowerCase() !== local.username) return { ok: false, reason: 'nouser' }
-  const given = String(password ?? '')
-  if (local.password === null) {
-    return { ok: given === LOCAL_DEFAULT_PASSWORD, reason: given === LOCAL_DEFAULT_PASSWORD ? '' : 'badpass' }
-  }
-  const hash = scryptSync(given, local.password.salt, 64).toString('hex')
-  const stored = Buffer.from(local.password.hash, 'hex')
-  const computed = Buffer.from(hash, 'hex')
-  const ok = stored.length === computed.length && timingSafeEqual(stored, computed)
-  return { ok, reason: ok ? '' : 'badpass' }
-}
-
 /** Shallow-merge one section of a saved settings object over the defaults. */
 export function mergeSection(defaults, saved) {
   if (saved === null || typeof saved !== 'object' || Array.isArray(saved)) return defaults
@@ -415,6 +354,7 @@ export function mergeConfig(saved) {
     alerts: sanitizeAlerts(saved.alerts),
     regulated: sanitizeRegulated(saved.regulated),
     v8: sanitizeV8Config(saved.v8),
+    domains: sanitizeDomains(saved.domains),
     feishu,
     docs: sanitizeDocsConfig(saved.docs, base.docs),
     market: mergeSection(base.market, saved.market),
@@ -1045,15 +985,20 @@ export function clearDeletedReferences(tasks, deletedId) {
   if (id === '') return []
   const touched = []
   for (const task of tasks) {
-    if (String(task.parent ?? '') === id) {
+    if (String(task.parent ?? '') === id || String(task.v8?.parent_card_id ?? '') === id) {
       task.parent = ''
+      if (task.v8 !== undefined && task.v8 !== null) task.v8.parent_card_id = ''
       touched.push({ task, field: 'parent' })
     }
     if (String(task.duplicateOf ?? '') === id) {
       task.duplicateOf = ''
       touched.push({ task, field: 'duplicateOf' })
     }
+    if ((task.dependsOn ?? []).includes(id)) touched.push({ task, field: 'dependsOn' })
+    if (Array.isArray(task.links) && task.links.some(link => link.target === id)) touched.push({ task, field: 'links' })
   }
+  // Blocking edges and related links to a deleted card go too (a dangling blocker would hold the card forever).
+  dropReferences(tasks, id)
   return touched
 }
 
@@ -1713,6 +1658,10 @@ export function text(value, max = 2000) {
 /** Coerce one arbitrary input object into a well-formed task patch. */
 export function normalizePatch(input, roles = ROLE_IDS) {
   const patch = {}
+  // HeyMogul aliases: item_type_key -> type, parent_id -> parent, blocked_by -> dependsOn.
+  if (input.item_type_key !== undefined && input.type === undefined) input = { ...input, type: input.item_type_key }
+  if (input.parent_id !== undefined && input.parent === undefined) input = { ...input, parent: input.parent_id }
+  if (input.blocked_by !== undefined && input.dependsOn === undefined) input = { ...input, dependsOn: input.blocked_by }
   if (input.title !== undefined) {
     const title = text(input.title, 200)
     if (title === undefined) throw new Error('title must not be empty')
@@ -1745,7 +1694,12 @@ export function normalizePatch(input, roles = ROLE_IDS) {
   }
   if (input.blocked !== undefined) patch.blocked = input.blocked === true
   /* 卡间依赖与排序权重（issue #225）：以前没有依赖表达，拆完卡会先派最后那张报告卡。 */
-  if (input.dependsOn !== undefined) patch.dependsOn = (Array.isArray(input.dependsOn) ? input.dependsOn : []).map(id => String(id ?? '').trim().slice(0, 40)).filter(id => id !== '').slice(0, 20)
+  if (input.dependsOn !== undefined) patch.dependsOn = (Array.isArray(input.dependsOn) ? input.dependsOn : []).map(id => String(id ?? '').trim().slice(0, 40)).filter(id => id !== '').slice(0, 40)
+  /* Non-blocking typed links to other cards: [{ kind, target }]. Kinds are checked here; the targets are resolved against the board in card-graph.js. */
+  if (input.links !== undefined) {
+    patch.links = (Array.isArray(input.links) ? input.links : []).map(item => ({ kind: String(item?.kind ?? '').trim(), target: String(item?.target ?? item?.card ?? '').trim().slice(0, 60) })).filter(item => item.kind !== '' || item.target !== '').slice(0, 60)
+    for (const item of patch.links) if (!LINK_KIND_IDS.includes(item.kind)) throw new Error(`unknown link type ${item.kind}`)
+  }
   if (input.order !== undefined) patch.order = Number.isFinite(Number(input.order)) ? Number(input.order) : 0
   if (input.priority !== undefined) {
     const priority = String(input.priority)

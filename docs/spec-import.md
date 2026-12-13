@@ -31,6 +31,8 @@ A card is a heading that starts with one of these words followed by `:` or `-`, 
 ## FEAT-102 - Add coupon stacking        (key = FEAT-102: capital letters, dash, number)
 ```
 
+Imported cards get the HeyMogul item types: Feature → `feature`, Story → `story`, Epic → `epic`, Task / Subtask / Requirement / Subtask / Marketing → `task`, Bug → `bug`, Research / Spike → `spike`. A child keeps its type when its parent may hold it (see `docs/V8.md` §3a), otherwise it takes the type that fits under that parent.
+
 The word picks the work type unless `work_type` is given (Feature/Story → Feature, Bug, Task, Subtask, Research, Marketing, Requirement → Requirement / Subtask). A file with **no** card headings is imported as **one card**, titled by its first heading (or the file name), with its prose as the goal.
 
 A card's **key** (used by `parent` and `depends_on`) is the id in an id-style heading such as `## FEAT-102 - Title`; otherwise it is generated (`c1`, `c2`, … per file). Avoid id prefixes that are also type words (`CARD-`, `TASK-`, `STORY-`, `BUG-`, …): the importer reads those as a typed heading and the number ends up in the title.
@@ -42,7 +44,7 @@ A card's **key** (used by `parent` and `depends_on`) is the id in an id-style he
 | Field | Meaning |
 | --- | --- |
 | `work_type` | Feature, Bug, Task, Subtask, Research, Marketing, Requirement / Subtask |
-| `domain` | `Software` or `Marketing` (unknown values fall back to Software with a warning) |
+| `domain` | A domain from **Settings → Domains** (case-insensitive; stored under its canonical name). An unknown or archived domain is not invented: the card is imported without a domain and the preview says so. No `domain` line = `Software` when that domain exists |
 | `priority` | `P0`–`P3` (P0 urgent, P1 normal, P2/P3 relaxed; bugs also get a severity) |
 | `parent` | Another card's id or title in the same file, or an existing card code/id |
 | `epic`, `initiative`, `wave`, `release` | Grouping ids |
@@ -50,7 +52,7 @@ A card's **key** (used by `parent` and `depends_on`) is the id in an id-style he
 | `job` | A Job id from the registry (unknown → chosen from the registry, with a warning) |
 | `context_index_ref` | `file.md#§anchor`; default is `<file>#§<slug of the title>` |
 | `context_tags` | Comma-separated tags |
-| `depends_on` | Comma-separated card keys or codes (linked after all cards exist) |
+| `depends_on` | Comma-separated card keys or codes: **blocking** dependencies (linked after all cards exist). A self-edge, a cycle or an edge to an ancestor is dropped with a warning and the card is still created |
 | `estimate` | Estimated minutes |
 | `status` | `historical` or `archived` marks the card historical (see below) |
 

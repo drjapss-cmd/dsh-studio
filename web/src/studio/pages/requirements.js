@@ -11,6 +11,7 @@ const C6 = 'flex min-w-0 flex-col gap-2' // ×4
 import { fmtTime, fmtDate } from '../format.js'
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from '../../components/base/table/table'
 import { client } from '../context.js'
+import { DomainSelect } from '../card-fields.js'
 import { ImportSpecDialog } from '../dialogs/import-spec.js'
 import { REQ_STATUS_LABEL, REQ_STATUS_ORDER, DOC_KIND_LABEL, DOC_KIND_ORDER, DOC_STATUS_LABEL, ARTIFACT_KIND_LABEL, ARTIFACT_STATUS_LABEL } from '../labels.js'
 import { caseSummaryOf, checkSummaryOf } from '../roster.js'
@@ -769,14 +770,13 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
               h('div', { className: LABEL }, 'Business owner'),
               h(TextField, { 'aria-label': 'Business owner', value: form.owner, onChange: e => setForm({ ...form, owner: e.target.value }) }),
             ),
-            h('div', { className: FIELD, style: { flex: 1 } },
-              h('div', { className: LABEL }, 'Business domain'),
-              h(TextField, { placeholder: 'Payments / Risk control / Membership (decides which domain Expert gets the dispatch)', value: form.domain ?? '', onChange: e => setForm({ ...form, domain: e.target.value }) }),
+            h('div', { style: { flex: 1, minWidth: 0 } },
+              h(DomainSelect, { domains: state.config.domains ?? [], value: form.domain ?? '', onChange: domain => setForm({ ...form, domain }) }),
             ),
           ),
           h('div', { className: FIELD },
             h('div', { className: LABEL }, 'PRD link'),
-            h(TextField, { placeholder: 'https://… (Feishu cloud doc)', value: form.prd, onChange: e => setForm({ ...form, prd: e.target.value }) }),
+            h(TextField, { placeholder: 'https://... (Spec / PRD URL)', value: form.prd, onChange: e => setForm({ ...form, prd: e.target.value }) }),
           ),
           h('div', { className: ROW },
             h('div', { className: FIELD, style: { flex: 1 } },
@@ -1237,7 +1237,7 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
             )
           })(),
           h('div', { 'data-req-panel': 'artifacts', className: C3 },
-          h('div', { className: SECTION }, 'Deliverable Archive (Feishu Drive)',
+          h('div', { className: SECTION }, 'Deliverable Archive (Document Drive)',
             h('div', { className: ACTIONS },
               folder.url ? h('a', { className: LINK, href: folder.url, target: '_blank', rel: 'noreferrer' }, 'Open folder') : null,
               h(Button, { variant: 'ghost', size: 'sm', disabled: driveBusy, onClick: () => void createFolder() }, folder.url ? 'Verify folder' : 'Create folder'),
@@ -1365,8 +1365,8 @@ export     function RequirementsPage({ state, onOpenTask, onChanged, createSigna
               ),
               h('div', { className: ROW, style: { gap: 12 } },
                 h('div', { className: FIELD, style: { flex: '1 1 auto' } },
-                  h('div', { className: LABEL }, 'Feishu document link'),
-                  h(TextField, { value: docForm.url, placeholder: 'https://<tenant>.feishu.cn/wiki/…', onChange: e => setDocForm({ ...docForm, url: e.target.value }) }),
+                  h('div', { className: LABEL }, 'Document link'),
+                  h(TextField, { value: docForm.url, placeholder: 'https://…', onChange: e => setDocForm({ ...docForm, url: e.target.value }) }),
                 ),
                 h('div', { className: FIELD, style: { flex: '0 0 auto', justifyContent: 'flex-end' } },
                   h('div', { className: LABEL }, ' '),
