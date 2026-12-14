@@ -158,7 +158,7 @@ export const HOST_ENTRY_POINTS = Object.freeze([
   { id: 'delivery-releases', group: 'delivery', label: 'Requirements, Test Cases, Releases, Insights', desktop: 'studio:tab:releases', phone: 'studio:tab:releases', phoneNote: '' },
   // overflow modules (More). Pin-to-rail was removed in D22 and is NOT restored: each module is mapped to the home it has now.
   { id: 'overflow-sites', group: 'overflow', label: 'Sites', desktop: 'account:module:sites', phone: 'phone-account:module:sites', phoneNote: 'pin-to-rail: not restored (D22, D24); the module lives in the account menu\'s More modules' },
-  { id: 'overflow-knowledge', group: 'overflow', label: 'Knowledge', desktop: 'account:module:knowledge', phone: 'phone-account:module:knowledge', phoneNote: 'same' },
+  { id: 'overflow-knowledge', group: 'overflow', label: 'Knowledge (curated references to canonical artifacts; a real page, no copies)', desktop: 'account:module:knowledge', phone: 'phone-account:module:knowledge', phoneNote: 'same' },
   { id: 'overflow-automation', group: 'overflow', label: 'Automation', desktop: 'more:automation-tasks', phone: 'more:automation-tasks', phoneNote: 'the host\'s Automation tasks panel, in More' },
 ])
 

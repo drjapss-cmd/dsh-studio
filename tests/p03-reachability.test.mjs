@@ -27,6 +27,8 @@ const rendererOf = route => {
   if (surface === 'apps' || surface === 'app') return 'AppsDirectory'
   if (surface === 'team' || surface === 'team-routing') return 'TeamPage'
   if (surface === 'inbox') return 'CommandPage'
+  if (surface === 'drive') return 'DrivePage'
+  if (surface === 'knowledge') return 'KnowledgePage'
   return 'SurfaceScaffold'
 }
 
@@ -53,7 +55,7 @@ test('the studio fallback panel serves every surface that has no rail destinatio
   }
   assert.equal(rendererOf(at('/automation')), 'AutomationPage')
   assert.equal(rendererOf(at('/sites')), 'SurfaceScaffold')
-  assert.equal(rendererOf(at('/knowledge')), 'SurfaceScaffold')
+  assert.equal(rendererOf(at('/knowledge')), 'KnowledgePage', 'Knowledge is a real page over the canonical library (panel-knowledge.js), no longer a scaffold')
   assert.deepEqual(OVERFLOW_MODULES.map(item => panelIdForSurface(item.surface)), [FALLBACK_PANEL_ID, FALLBACK_PANEL_ID, FALLBACK_PANEL_ID])
 })
 

@@ -59,6 +59,18 @@ Verify **Apps | Installed | Marketplace** and specifically that **Apps → Insta
 
 Exercise the P06 lifecycle matrix with synthetic local fixtures: discover, install, installed, activate, pin/unpin, integrate, disable, and reactivate. Confirm that installation/activation/pinning grant no authorization, host permission and confirmation rules remain intact, disable preserves shared canonical data, reactivation does not duplicate contributions, and no app introduces a competing Project, card, run, approval, document, or evidence store. Existing DSH host capabilities and entry points must remain reachable until their mapped replacements verify.
 
+## 3A. UI–API–persistence boundary
+
+Verify from source and exact-HEAD tests:
+
+- Every screen, core app, and third-party plugin accesses canonical data only through existing or versioned DSH host application APIs or typed control-plane service interfaces.
+- Presentation code has no database-client, SQL/query-builder, ORM-model, database-credential, or direct storage-bucket imports or calls.
+- Stable API DTOs/canonical IDs isolate the UI from physical tables, columns, and persistence choices; browser-local state holds only ephemeral presentation/unfinished form state.
+- Authentication context, workspace/location scope, authorization, validation, lifecycle, idempotency, and audit/evidence recording are enforced at the host boundary, including direct route/API invocation—not only through UI-disabled controls.
+- Apps → Installed and app lifecycle operations use the same host-registry service boundary.
+- Architecture/import checks, negative direct-API tests, and an existing host test double or synthetic persistence adapter prove the boundary without creating another canonical store.
+- HTTP/microservices are not mandatory; an in-process typed host interface is acceptable if it preserves these guarantees.
+
 ## 4. Document and artifact traceability
 
 Verify:
@@ -104,7 +116,8 @@ Specifically recheck the previously reported phone account menu, blank scroll, d
 
 Independently run or inspect reproducible evidence for:
 
-- Focused P03/P03A contract and capability-preservation tests
+- Focused P03/P03A contract and capability-preservation tests, including P03A tests 15–17 and P06 tests 43–45
+- UI → host API/control-plane → persistence architecture/import checks, negative direct-API enforcement results, inspected interface definitions, and synthetic-adapter evidence
 - Full existing local test suite, including exact skips/failures
 - Web build and bundle cap
 - Current-HEAD desktop and 390 px screenshots

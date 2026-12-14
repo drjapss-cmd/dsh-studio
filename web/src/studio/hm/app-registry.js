@@ -23,12 +23,12 @@ const BANNED = ['projects', 'cards', 'runs', 'approvals', 'documents', 'artifact
 const ID = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$/
 const mk = entry => Object.freeze({ kind: 'app', owner: 'studio', pinnable: true, pinned: false, ...entry })
 
-/** The registered-at-build apps. Core apps are pinned by default; everything else starts in More. `stub` = the destination is a labelled placeholder (Drive is a real local-records page now; Sites and Knowledge are still scaffolds). */
+/** The registered-at-build apps. Core apps are pinned by default; everything else starts in More. `stub` = the destination is a labelled placeholder (Drive and Knowledge are real pages now; Sites is still a scaffold). */
 export const BUILTIN_APPS = Object.freeze([
   ...CORE_RAIL.map(item => mk({ id: item.id, label: item.label, iconKey: item.iconKey, hint: item.hint, kind: 'core', surface: item.surface, pinned: true })),
   mk({ id: 'analytics', label: 'Analytics', iconKey: 'ChartColumn', hint: 'Insights: cycle time, rework, team load, AI cost (all projects)', surface: 'app-page', params: Object.freeze({ appSlug: DSH_APP_SLUG, page: 'insights' }) }),
   mk({ id: 'drive', label: 'Drive', iconKey: 'HardDrive', hint: 'Canonical artifact library. Local records only, no external Drive', surface: 'drive' }),
-  ...OVERFLOW_MODULES.filter(entry => entry.id !== 'automation').map(entry => mk({ id: entry.id, label: entry.label, iconKey: entry.iconKey, hint: entry.desc, stub: true, surface: entry.surface })),
+  ...OVERFLOW_MODULES.filter(entry => entry.id !== 'automation').map(entry => mk({ id: entry.id, label: entry.label, iconKey: entry.iconKey, hint: entry.desc, stub: entry.id === 'sites', surface: entry.surface })),
   mk({ id: 'automation', label: 'Automation tasks', iconKey: 'Clock', hint: 'The host\'s scheduled messages', owner: 'host', host: 'automation-tasks', pinnable: false }),
   mk({ id: 'plugins', label: 'Plugins', iconKey: 'Puzzle', hint: 'The host\'s Plugins page', owner: 'host', host: 'plugins', pinnable: false }),
 ])
@@ -114,3 +114,13 @@ export function createAppRegistry({ storage = null, key = APP_PREFS_KEY } = {}) 
   }
   return registry
 }
+
+/* THE one registry of this browser: the rail (rail-runtime.js) and Apps → Installed (installed-apps.js) read and write the SAME object, so a pin made on one shows on the other and nothing is kept twice.
+   main.jsx creates it with the browser's storage; a page rendered without it (a test, a host that has not wired it yet) gets one with no storage (the pin then lasts for the page only). */
+let sharedRegistry = null
+export function appRegistryShared(storage = null) {
+  if (sharedRegistry === null) sharedRegistry = createAppRegistry({ storage })
+  return sharedRegistry
+}
+/** Test seam: replace the shared registry (null forgets it). */
+export function setAppRegistry(next) { sharedRegistry = next }

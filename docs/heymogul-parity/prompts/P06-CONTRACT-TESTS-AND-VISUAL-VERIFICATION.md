@@ -60,6 +60,14 @@ Use only synthetic local fixtures and the existing host app/plugin registry. Rec
 | Disable | Contributed functionality becomes unavailable or explicitly disabled, dependencies fail safely, and all shared canonical data remains intact |
 | Reactivate | The same installed identity and contributions return without duplicates, duplicated stores, or new authority |
 
+### UI → host API/control-plane → persistence proof
+
+43. Architecture/import checks prove that screens, built-in/core apps, and third-party plugin UI do not import or invoke database clients, SQL/query builders, ORM models, database credentials, or direct storage-bucket APIs; canonical reads/writes use host application APIs or typed control-plane interfaces with stable DTOs and IDs.
+44. Negative direct-route/API tests prove that authentication context, workspace/location scope, authorization, validation, lifecycle, idempotency, and audit/evidence rules are enforced independently of UI-disabled controls, with truthful UI failure handling.
+45. An existing host test double or synthetic persistence adapter demonstrates that UI contracts do not depend on physical tables/columns or a particular persistence implementation; no browser-local or second canonical store is introduced. HTTP/microservices are not required.
+
+Apps → Installed and all lifecycle operations must cross the same host-registry service boundary. Record the inspected API/interface definitions and the exact architecture, negative-enforcement, and adapter evidence.
+
 ## 1. Canonical contract tests
 
 Run or add focused deterministic tests for:
@@ -161,6 +169,7 @@ Return:
 - Files changed in P06
 - Exact test/build commands and results
 - Canonical contract matrix
+- UI → host API/control-plane → persistence architecture/import checks, inspected interface definitions, negative direct-API enforcement results, and synthetic-adapter evidence for tests 43–45
 - Shared-record journey evidence
 - Desktop and 390 px visual matrix
 - Remaining defects and explicit unknowns

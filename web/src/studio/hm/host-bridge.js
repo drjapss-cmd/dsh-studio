@@ -8,6 +8,10 @@
    Pure and framework-free: the generated plugin entry feeds it service getters, tests feed it fakes. */
 
 import { HOST_CAPABILITIES, entryById } from './host-capabilities.js'
+import { railPluginPanels } from './rail-plugin-panels.js'
+
+/** The ONLY host methods the page may invoke with an argument of its own (Apps → Installed: open a bundle's page, select a panel). Anything else is refused: the bridge is navigation, never a lifecycle call. */
+export const BRIDGE_CALLS = Object.freeze({ layout: Object.freeze(['selectPanel']), pluginNavigation: Object.freeze(['openList', 'openBundle']) })
 
 /** Result of running a bridge: { ok:true } | { ok:false, reason:'unavailable'|'unknown_action'|'failed', message } */
 const result = (ok, reason = '', message = '') => (ok ? { ok: true } : { ok: false, reason, message })
@@ -22,6 +26,13 @@ export function createHostBridge() {
     const get = getters.get(name)
     if (get === undefined) return undefined
     try { return get() ?? undefined } catch { return undefined }
+  }
+
+  const callAvailability = (serviceName, method) => {
+    if (!(BRIDGE_CALLS[serviceName] ?? []).includes(method)) return { available: false, reason: `The call "${serviceName}.${method}" is not one the page may make.` }
+    const target = service(serviceName)
+    if (target === undefined || typeof target[method] !== 'function') return { available: false, reason: `The host service "${serviceName}" is not available in this runtime, so this cannot be opened from here. Use the host sidebar.` }
+    return { available: true, reason: '' }
   }
 
   return {
@@ -45,6 +56,21 @@ export function createHostBridge() {
         return { available: false, reason: `The host service "${entry.bridge.service}" is not available in this runtime, so this cannot be opened from here. Use the host sidebar.` }
       }
       return { available: true, reason: '' }
+    },
+
+    /** Can this allow-listed host call (BRIDGE_CALLS) run right now? { available, reason } */
+    callAvailability,
+
+    /** Run an allow-listed host navigation call with arguments (for example pluginNavigation.openBundle(name)). Never throws; a refusal is reported. */
+    call(serviceName, method, ...args) {
+      const availability = callAvailability(serviceName, method)
+      if (!availability.available) return result(false, 'unavailable', availability.reason)
+      try {
+        service(serviceName)[method](...args)
+        return result(true)
+      } catch (error) {
+        return result(false, 'failed', error instanceof Error ? error.message : String(error))
+      }
     },
 
     /** Open a bridged entry. Never throws: a host that refuses (for example an unregistered panel) is reported, not swallowed. */
@@ -94,3 +120,46 @@ let shared = createHostBridge()
 export const hostBridge = () => shared
 /** Test seam: replace the shared bridge. */
 export function setHostBridge(next) { shared = next }
+
+/** The READ-ONLY host registry sources behind Apps → Installed. Each is a facade exposing ONLY the listed read method of a host Remote: there is no way through the bridge to install, remove, enable, disable or update anything. */
+export const INSTALLED_SOURCES = Object.freeze({
+  pluginInventory: Object.freeze({ inject: Object.freeze(['remote', 'remote.pluginInventory']), namespace: 'pluginInventory', method: 'list', remote: 'pluginInventory/list' }),
+  pluginManager: Object.freeze({ inject: Object.freeze(['remote', 'remote.pluginManager']), namespace: 'pluginManager', method: 'listBundles', remote: 'pluginManager/listBundles' }),
+})
+
+/** The host's live panel registry (ctx.slots 'sidebar.panellist'): the rows of every host and plugin panel, read only. */
+export function hostPanelsFacade(slots) {
+  const read = () => {
+    const entries = slots !== null && slots !== undefined ? (typeof slots.entries === 'function' ? slots.entries('sidebar.panellist') : typeof slots.entriesOfSlot === 'function' ? slots.entriesOfSlot('sidebar.panellist') : null) : null
+    if (entries === null) throw new Error('The host slot registry is not readable')
+    return railPluginPanels(entries, { builtinIds: [] })
+  }
+  return Object.freeze({
+    list: () => read(),
+    subscribe: listener => (slots !== null && slots !== undefined && typeof slots.subscribe === 'function' ? slots.subscribe('sidebar.panellist', listener) : () => {}),
+  })
+}
+
+/**
+ * Wire the host registry reads Apps → Installed projects: `pluginInventory/list` (live Loader entries), `pluginManager/listBundles` (installed bundles with version / source) and the slot registry's panel rows.
+ * The same optional ctx.inject the host's own Plugins pages use (`inject = [..., 'remote', 'remote.pluginInventory', ...]`): a host without a Remote leaves the service absent and the page says so. Returns a disposer.
+ */
+export function wireInstalledBridge(ctx, bridge, { slots = null } = {}) {
+  const disposers = []
+  if (slots !== null) { bridge.provide('hostPanels', () => hostPanelsFacade(slots)); disposers.push(() => bridge.withdraw('hostPanels')) }
+  if (ctx === null || typeof ctx !== 'object' || typeof ctx.inject !== 'function') return () => { for (const dispose of disposers.splice(0)) dispose() }
+  for (const [name, source] of Object.entries(INSTALLED_SOURCES)) {
+    try {
+      const dispose = ctx.inject([...source.inject], () => {
+        bridge.provide(name, () => {
+          const remote = ctx.remote?.[source.namespace]
+          if (remote === undefined || remote === null || typeof remote[source.method] !== 'function') return undefined
+          return Object.freeze({ [source.method]: () => remote[source.method]() })
+        })
+        return () => { bridge.withdraw(name) }
+      })
+      if (typeof dispose === 'function') disposers.push(dispose)
+    } catch { /* this host has no such Remote: the page says the registry is not available */ }
+  }
+  return () => { for (const dispose of disposers.splice(0).reverse()) { try { dispose() } catch { /* already gone */ } } }
+}

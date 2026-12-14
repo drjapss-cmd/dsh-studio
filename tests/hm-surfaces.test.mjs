@@ -26,7 +26,7 @@ const everyModel = () => SCAFFOLDS.map(surface => scaffoldModel(scaffoldRoute(su
 /* ── scaffold model ── */
 
 test('scaffoldModel: every scaffold surface names its phase and says it is not implemented (exact wording)', () => {
-  assert.deepEqual(SCAFFOLDS.map(surface => surface.id).sort(), ['chat', 'chat-group', 'inbox', 'knowledge', 'processes', 'sites', 'team', 'team-routing'])
+  assert.deepEqual(SCAFFOLDS.map(surface => surface.id).sort(), ['chat', 'chat-group', 'inbox', 'processes', 'sites', 'team', 'team-routing'])
   for (const surface of SCAFFOLDS) {
     const model = scaffoldModel(scaffoldRoute(surface))
     const phase = PHASES[surface.phase]
@@ -165,14 +165,15 @@ test('Team: pools and builders come from the shared ids and are labelled synthet
   assert.ok(scaffoldModel(route('team-routing')).facts.some(fact => fact.label === 'Project' && fact.value === 'Not set in the link'))
 })
 
-test('Sites and Knowledge are LATER: they say no prompt owns them yet', () => {
-  for (const id of ['sites', 'knowledge']) {
-    const model = scaffoldModel(route(id))
-    assert.equal(model.phase.id, 'LATER')
-    assert.equal(model.notice, 'Not assigned to a prompt in this package. Not implemented in this build.')
-    assert.ok(model.controls.length > 0 && model.controls.every(entry => entry.disabledReason.length >= 20))
-  }
-  assert.deepEqual(scaffoldModel(route('knowledge')).tabs.map(tab => tab.label), ['Wiki & Policies', 'Files & Drive', 'Connected Sources'])
+test('Sites is LATER (no prompt owns it yet); Knowledge is a real page over the canonical library and is NOT a scaffold', () => {
+  const model = scaffoldModel(route('sites'))
+  assert.equal(model.phase.id, 'LATER')
+  assert.equal(model.notice, 'Not assigned to a prompt in this package. Not implemented in this build.')
+  assert.ok(model.controls.length > 0 && model.controls.every(entry => entry.disabledReason.length >= 20))
+  const knowledge = route('knowledge')
+  assert.equal(knowledge.surface.status, 'shell', 'Knowledge is implemented (panel-knowledge.js), not a placeholder')
+  assert.equal(knowledge.surface.phase, 'P03A')
+  assert.equal(scaffoldModel(knowledge), null, 'no placeholder model exists for a real page')
 })
 
 test('vocabulary: no model offers process_run or subtask, and Routines is only a Processes tab', () => {

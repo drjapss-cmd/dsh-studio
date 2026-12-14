@@ -47,7 +47,7 @@ test('the registry registers the core apps, the app-like entries and the host ro
   assert.deepEqual(BUILTIN_APPS.filter(app => app.pinnable !== true).map(app => app.id), ['automation', 'plugins'], 'only the host-owned rows are fixed in More ("Automation stays in More")')
   assert.deepEqual(OVERFLOW_MODULES.filter(entry => entry.id !== 'automation').map(entry => entry.id), ['sites', 'knowledge'].filter(id => registry.get(id) !== undefined))
   assert.deepEqual(['analytics', 'drive', 'sites', 'knowledge'].map(id => [id, registry.get(id).pinnable, registry.isPinned(id)]), [['analytics', true, false], ['drive', true, false], ['sites', true, false], ['knowledge', true, false]], 'Analytics, Drive, Sites and Knowledge CAN be pinned and are not by default (no new permanent Drive rail item)')
-  assert.deepEqual(['drive', 'sites', 'knowledge', 'analytics'].map(id => [id, registry.get(id).stub === true]), [['drive', false], ['sites', true], ['knowledge', true], ['analytics', false]], 'Sites and Knowledge are still labelled scaffolds; Drive (the local canonical-records page) and Analytics (the original Insights page) are not')
+  assert.deepEqual(['drive', 'sites', 'knowledge', 'analytics'].map(id => [id, registry.get(id).stub === true]), [['drive', false], ['sites', true], ['knowledge', false], ['analytics', false]], 'Only Sites is still a labelled scaffold; Drive (the local canonical-records page), Knowledge (curated references to canonical artifacts) and Analytics (the original Insights page) are real pages')
   assert.match(registry.get('drive').hint, /Local records only, no external Drive/)
 })
 

@@ -18,7 +18,8 @@ import { Notification as BoarduiNotification } from './components/base/notificat
 import { Select as BoarduiSelect } from './boardui/index'
 import { Toaster as BoarduiToaster, toast as boarduiToast } from './components/base/toast/toast'
 import { portalRoot } from './lib/portal.js'
-import { createHostBridge, hostBridge, wireHostBridge } from './studio/hm/host-bridge.js'
+import { createHostBridge, hostBridge, wireHostBridge, wireInstalledBridge } from './studio/hm/host-bridge.js'
+import { appRegistryShared } from './studio/hm/app-registry.js'
 import { FALLBACK_PANEL_ID, NATIVE_PANELS, panelIdForRoute } from './studio/hm/native-panels.js'
 import { createNativeIcon } from './studio/hm/native-icon.js'
 import { RAIL_SERVICES } from './studio/hm/rail-mode.js'
@@ -112,9 +113,11 @@ export default function build(require) {
         /* Plugin-added host sidebar panels ("Plugin Market", ...): read from the host slots registry, so a row any plugin adds is moved off the host sidebar and under the rail's More menu. */
         const railLocale = (() => { try { return typeof ctx.get === 'function' ? ctx.get('locale') : null } catch { return null } })()
         const pluginPanels = createRailPluginPanelsStore({ slots: ctx.slots, locale: railLocale })
+        const railStorage = (() => { try { return window.localStorage } catch { return null } })()
+        /* ONE app registry for the browser: the rail draws its pins and More from it, and Apps → Installed pins / unpins through it (app-registry.js appRegistryShared). */
         const runtime = createRailRuntime({
-          hostReact, ReactDOM: require('react-dom'), bridge: railBridge, win: window, doc: document, badges: railBadges(), pluginPanels,
-          storage: (() => { try { return window.localStorage } catch { return null } })(),
+          hostReact, ReactDOM: require('react-dom'), bridge: railBridge, win: window, doc: document, badges: railBadges(), pluginPanels, apps: appRegistryShared(railStorage),
+          storage: railStorage,
           timers: { setTimeout: (run, ms) => window.setTimeout(run, ms), clearTimeout: id => window.clearTimeout(id) },
           warn: message => console.warn(message),
         })
@@ -140,6 +143,9 @@ export default function build(require) {
         // Bridge to the host's own navigation (Plugins, Plugin Market, Automation tasks, conversation, new session). The services are optional,
         // wired the way the host's More menu wires pluginNavigation: a host without one leaves that control disabled, with its reason.
         disposers.push(wireHostBridge(ctx, hostBridge()))
+        /* Apps → Installed reads the host's OWN registry through the same optional ctx.inject the host's Plugins pages use (remote.pluginInventory, remote.pluginManager) plus the slot registry's panels: read-only facades,
+           no install / remove / enable / disable / update method is reachable from here. A host without a Remote leaves the service absent and the page says so. */
+        disposers.push(wireInstalledBridge(ctx, hostBridge(), { slots: ctx.slots }))
         /* A reload resets the host to the Conversation (it has no address for a panel). A deep link (#hm:/w/…/projects/…) must still land on its destination, so select the
            matching panel once the host's layout service and the panel registration are up: a few bounded retries, never an open loop. */
         if (typeof window !== 'undefined' && String(window.location.hash).startsWith(HASH_PREFIX)) {

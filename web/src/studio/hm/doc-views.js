@@ -11,7 +11,7 @@ import { copyText } from './copy-id.js'
 import { fetchArtifactVersion } from './doc-links.js'
 import {
   DOC_ABSENT_TEXT, DOC_PROVENANCE_NOTE, DOC_REFERENCE_ONLY, docCardModels, docChatThreadModels, docDecisionModels, docDetailModel, docLibraryOf, docLibrarySignature, docLibraryStatus,
-  docProjectArtifactModels, docRunEvidenceModel, docSeedChain, docSeedFailure, docThreadModels,
+  docProjectArtifactModels, docRunEvidenceModel, docSeedChain, docSeedFailure, docThreadContextModels, docThreadModels,
 } from './doc-model.js'
 
 const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2'
@@ -179,7 +179,12 @@ export function DocDetail({ model, loading, onClose, onOpenVersion, onNavigate, 
             reference.synthetic ? h('span', { className: CHIP }, 'Demonstration provenance') : null),
           reference.label !== '' ? h('p', { className: TEXT }, reference.label) : null,
           reference.affects.length > 0 ? h('p', { className: SMALL }, `Affects: ${reference.affects.join(', ')}`) : null,
-          reference.path !== '' && typeof onNavigate === 'function' ? h('div', {}, h('button', { type: 'button', className: BTN_QUIET, 'data-hm-doc-open-record': `${reference.kind}:${reference.target}`, 'aria-label': `Open ${reference.kindText.toLowerCase()} ${reference.target}`, onClick: () => onNavigate(reference) }, `Open ${reference.kindText.toLowerCase()}`)) : null)))),
+          reference.why !== '' ? h('p', { className: SMALL, 'data-hm-doc-why': '' }, `Why curated: ${reference.why}`) : null,
+          reference.cardId !== '' ? h('p', { className: SMALL, 'data-hm-doc-ref-card': reference.cardId }, `About work item ${reference.cardId}${reference.runId !== '' ? `, run ${reference.runId}` : ''}.`) : null,
+          reference.path !== '' || reference.cardPath !== '' ? h('div', { className: 'flex min-w-0 flex-wrap gap-2' },
+            reference.path !== '' && typeof onNavigate === 'function' ? h('button', { type: 'button', className: BTN_QUIET, 'data-hm-doc-open-record': `${reference.kind}:${reference.target}`, 'aria-label': `Open ${reference.kindText.toLowerCase()} ${reference.target}`, onClick: () => onNavigate(reference) }, `Open ${reference.kindText.toLowerCase()}`) : null,
+            reference.cardPath !== '' && typeof onNavigate === 'function' ? h('button', { type: 'button', className: BTN_QUIET, 'data-hm-doc-open-record': `card:${reference.cardId}`, 'aria-label': `Open work item ${reference.cardId}`, onClick: () => onNavigate({ kind: 'card', target: reference.cardId, path: reference.cardPath }) }, 'Open work item') : null) : null,
+          reference.disabledReason !== '' || reference.cardDisabledReason !== '' ? h('p', { className: NOTE, role: 'note', 'data-hm-doc-link-unavailable': `${reference.kind}:${reference.target}` }, reference.disabledReason || reference.cardDisabledReason) : null)))),
     model.versions.length > 1 ? h('section', { className: 'flex min-w-0 flex-col gap-2', 'aria-label': 'Versions', 'data-hm-doc-versions': String(model.versions.length) },
       h('h3', { className: H4 }, 'Versions of this artifact'),
       h('p', { className: SMALL }, 'Every version stays readable; a link opens the exact version it names.'),
@@ -224,7 +229,7 @@ function DocViewerPane({ mode, result, library, scope, onClose, onOpenVersion, o
  * mode 'modal' = a dialog over the page (focus is trapped, Escape and the backdrop close it, focus returns to the opener); 'inline' = a region in the page flow (used inside the card drawer,
  * which is itself a dialog). `navigate` / `onOpenWorkItem` let a linked record in the detail open its own page.
  */
-export function useDocViewer({ library, route, navigate, onOpenWorkItem, mode = 'modal', post }) {
+export function useDocViewer({ library, route, navigate, onOpenWorkItem, mode = 'modal', post, isAvailable }) {
   const { React } = client()
   const [target, setTarget] = React.useState(null)
   const [result, setResult] = React.useState(null)
@@ -252,7 +257,7 @@ export function useDocViewer({ library, route, navigate, onOpenWorkItem, mode = 
     const opener = openerRef.current
     if (opener !== null && typeof opener?.focus === 'function' && typeof setTimeout === 'function') setTimeout(() => { if (opener.isConnected !== false) opener.focus() }, 0)
   }
-  const scope = { workspaceId: route?.workspaceId, locationId: route?.locationId }
+  const scope = { workspaceId: route?.workspaceId, locationId: route?.locationId, ...(typeof isAvailable === 'function' ? { isAvailable } : {}) }
   const onNavigate = reference => {
     if (reference.kind === 'card' && typeof onOpenWorkItem === 'function') onOpenWorkItem(reference.target)
     close()
@@ -364,8 +369,28 @@ export function DocDecisionRecords({ library, projectId, viewer }) {
       h(DocLinkList, { items: decision.links, viewer, label: `Documents for decision ${decision.id}`, hook: `decision:${decision.id}` })))))
 }
 
+/** The canonical records a chat thread is about: its Project, card and run, each opened BY ID in its own page (no copy lives here), with the exact artifact versions the thread cites there. */
+export function DocThreadContext({ library, threadId, scope, navigate }) {
+  const { h } = client()
+  const contexts = docThreadContextModels(library, threadId, scope)
+  if (contexts.length === 0) return null
+  const go = destination => (typeof navigate === 'function' && destination.path !== '' ? () => navigate(destination.path) : undefined)
+  const open = (destination, hook, label, text) => (destination === null ? null
+    : destination.enabled === false ? h('p', { key: hook, className: NOTE, role: 'note', 'data-hm-doc-link-unavailable': hook }, destination.reason)
+      : go(destination) === undefined ? null : h('button', { key: hook, type: 'button', className: BTN_QUIET, 'data-hm-doc-context-open': hook, 'aria-label': label, onClick: go(destination) }, text))
+  return h('div', { className: 'flex min-w-0 flex-col gap-2', 'data-hm-doc-thread-context': threadId },
+    h('h4', { className: H4 }, 'Linked work (opens the shared record by id)'),
+    h('ul', { className: 'm-0 flex min-w-0 list-none flex-col gap-2 p-0', 'aria-label': `Work linked to thread ${threadId}` }, contexts.map(context => h('li', { key: context.key, className: ROW, 'data-hm-doc-context': context.key },
+      h('p', { className: TEXT }, context.linkedText),
+      context.via.length > 0 ? h('p', { className: SMALL }, `Cites ${context.via.map(via => `${via.address} (sha256 ${via.hash12})`).join(', ')}`) : null,
+      h('div', { className: 'flex min-w-0 flex-wrap gap-2' },
+        open(context.project, `project:${context.projectId}`, `Open project ${context.projectId}`, 'Open project'),
+        context.card === null ? null : open(context.card, `card:${context.cardId}`, `Open work item ${context.cardId} in project ${context.projectId}`, 'Open work item'),
+        context.run === null ? null : open(context.run, `run:${context.runId}`, `Open run ${context.runId} evidence in project ${context.projectId}`, 'Open run evidence'))))))
+}
+
 /** The documents a Chat thread references (the same artifact id and version as every other surface; no Chat-local copy). With no thread: every thread the library references. */
-export function DocThreadRefs({ library, threadId = '', viewer, name = 'Referenced documents' }) {
+export function DocThreadRefs({ library, threadId = '', viewer, name = 'Referenced documents', scope, navigate }) {
   const { h } = client()
   const status = docLibraryStatus(library)
   const groups = !status.present ? [] : threadId !== '' ? [{ threadId, links: docThreadModels(library, threadId) }].filter(group => group.links.length > 0) : docChatThreadModels(library)
@@ -376,15 +401,16 @@ export function DocThreadRefs({ library, threadId = '', viewer, name = 'Referenc
     groups.length > 0 ? h('p', { className: NOTE, 'data-hm-doc-demo-note': '' }, DOC_PROVENANCE_NOTE) : null,
     groups.map(group => h('div', { key: group.threadId, className: 'flex min-w-0 flex-col gap-2', 'data-hm-doc-thread': group.threadId },
       h('p', { className: SMALL }, h('span', { className: 'font-semibold' }, 'Thread '), h('code', { className: CODE }, group.threadId)),
+      h(DocThreadContext, { library, threadId: group.threadId, scope, navigate }),
       h(DocLinkList, { items: group.links, viewer, label: `Documents referenced by ${group.threadId}`, hook: `chat:${group.threadId}` }))))
 }
 
 /** A Chat surface's references with its own viewer (the workbench Side chat and the Chat page have no other viewer). */
-export function DocChatReferences({ threadId = '', route, navigate, state, name, hideEmpty = false, className = 'flex min-w-0 flex-col gap-2' }) {
+export function DocChatReferences({ threadId = '', route, navigate, state, name, hideEmpty = false, isAvailable, className = 'flex min-w-0 flex-col gap-2' }) {
   const { h } = client()
   const library = useDocLibrary(state)
-  const viewer = useDocViewer({ library, route, navigate })
+  const viewer = useDocViewer({ library, route, navigate, isAvailable })
   const nothing = hideEmpty && (!docLibraryStatus(library).present || (threadId !== '' ? docThreadModels(library, threadId) : docChatThreadModels(library)).length === 0)
   if (nothing && viewer.element === null) return null
-  return h('div', { className, 'data-hm-doc-chat-refs': threadId === '' ? 'all' : threadId }, nothing ? null : h(DocThreadRefs, { library, threadId, viewer, name }), viewer.element)
+  return h('div', { className, 'data-hm-doc-chat-refs': threadId === '' ? 'all' : threadId }, nothing ? null : h(DocThreadRefs, { library, threadId, viewer, name, scope: { workspaceId: route?.workspaceId, locationId: route?.locationId, ...(typeof isAvailable === 'function' ? { isAvailable } : {}) }, navigate }), viewer.element)
 }

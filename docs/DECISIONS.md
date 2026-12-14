@@ -358,3 +358,8 @@ Five gaps the P03A workers deferred are closed **without rebuilding any platform
 ## D25 - Bundle cap raised to 1960 kB for the P03A amendment (2026-12-14)
 
 P03A (versioned Project Templates, the app-oriented rail/pinning registry, document & artifact traceability, the Project settings view and the template Boards) brings the bundle to **1909.3 kB**, 94 kB over the 1815 kB cap set in D22. The cap is raised to **1960 kB**. This is a visible decision, not a quiet change: the features are mandated by the P03A amendment and by the reviewer definition of done, and Kimi's closeout explicitly said not to undertake another bundle-reduction round now. Real reductions, if the plugin is ever distributed, remain: the Classic pages and react-aria are the bulk (D22 attribution), and the comparison layouts are already gone. Measured: 1,955,107 B raw.
+
+
+## D26 - Bundle cap raised to 2020 kB for the app-modularity, Knowledge and boundary work (2026-12-14)
+
+The 2026-12-14 follow-up (Apps | Installed | Marketplace projecting the host registry; the real Knowledge page; the Chat -> Project/card -> run -> Drive -> Knowledge journey; the boundary fixes and tests) brings the bundle to **1959.5 kB** (2,006,575 B), 0.5 kB under the 1960 kB cap set in D25. The cap is raised to **2020 kB** (~60 kB headroom) as a visible decision so the mandated checks can be finished without silently changing the guard. The UI/API/persistence boundary work itself added no bundle weight (host + tests only). No further bundle-reduction round was undertaken (Kimi's closeout said not to). Real reductions remain the Classic pages and react-aria (D22 attribution).

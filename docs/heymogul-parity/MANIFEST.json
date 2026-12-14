@@ -10,10 +10,10 @@
       "type": "guide",
       "origin": "package",
       "synthetic": false,
-      "version": "v2",
-      "sha256": "fc71784e6dd0344da79ea3700a17624021d3f9afd77fa56dbd2227b4ac17dcbd",
-      "bytes": 6664,
-      "ref": "artifact://art-parity-readme@v2#sha256:fc71784e6dd0",
+      "version": "v3",
+      "sha256": "54ccb0e68424d212312ccd99a98edd41dadf2665ce780018081a2cd722710a2d",
+      "bytes": 7186,
+      "ref": "artifact://art-parity-readme@v3#sha256:54ccb0e68424",
       "inline": true,
       "source": {
         "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/README.md",
@@ -21,7 +21,7 @@
       },
       "copy": "docs/heymogul-parity/README.md",
       "createdAt": "2026-12-14T20:37:14.206Z",
-      "updatedAt": "2026-12-14T22:31:48.268Z",
+      "updatedAt": "2026-12-14T23:12:21.718Z",
       "routes": [
         "projects",
         "project",
@@ -49,6 +49,15 @@
           "sha256": "fc71784e6dd0344da79ea3700a17624021d3f9afd77fa56dbd2227b4ac17dcbd",
           "bytes": 6664,
           "at": "2026-12-14T22:31:48.268Z",
+          "state": "superseded",
+          "supersededAt": "2026-12-14T23:12:21.718Z",
+          "supersededBy": "artifact://art-parity-readme@v3#sha256:54ccb0e68424"
+        },
+        {
+          "version": "v3",
+          "sha256": "54ccb0e68424d212312ccd99a98edd41dadf2665ce780018081a2cd722710a2d",
+          "bytes": 7186,
+          "at": "2026-12-14T23:12:21.718Z",
           "state": "current"
         }
       ]
@@ -59,10 +68,10 @@
       "type": "specification",
       "origin": "package",
       "synthetic": false,
-      "version": "v2",
-      "sha256": "9e7b9faa5b27f9cfbf0a5030eb20f831ffa6ee32ba17fc0fefb0e2cdfbfc811e",
-      "bytes": 36690,
-      "ref": "artifact://art-parity-spec@v2#sha256:9e7b9faa5b27",
+      "version": "v3",
+      "sha256": "5b605fb9d399117426bcc296444b5ab903c8183ded2052d58c3776bedcf1e7f0",
+      "bytes": 38122,
+      "ref": "artifact://art-parity-spec@v3#sha256:5b605fb9d399",
       "inline": true,
       "source": {
         "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/HEYMOGUL-UI-PRESERVATION-AND-DSH-PARITY-SPEC.md",
@@ -70,7 +79,7 @@
       },
       "copy": "docs/heymogul-parity/HEYMOGUL-UI-PRESERVATION-AND-DSH-PARITY-SPEC.md",
       "createdAt": "2026-12-14T20:35:24.129Z",
-      "updatedAt": "2026-12-14T22:31:48.264Z",
+      "updatedAt": "2026-12-14T23:12:21.717Z",
       "routes": [
         "inbox",
         "chat",
@@ -106,6 +115,15 @@
           "sha256": "9e7b9faa5b27f9cfbf0a5030eb20f831ffa6ee32ba17fc0fefb0e2cdfbfc811e",
           "bytes": 36690,
           "at": "2026-12-14T22:31:48.264Z",
+          "state": "superseded",
+          "supersededAt": "2026-12-14T23:12:21.717Z",
+          "supersededBy": "artifact://art-parity-spec@v3#sha256:5b605fb9d399"
+        },
+        {
+          "version": "v3",
+          "sha256": "5b605fb9d399117426bcc296444b5ab903c8183ded2052d58c3776bedcf1e7f0",
+          "bytes": 38122,
+          "at": "2026-12-14T23:12:21.717Z",
           "state": "current"
         }
       ]
@@ -260,10 +278,10 @@
       "type": "prompt",
       "origin": "package",
       "synthetic": false,
-      "version": "v2",
-      "sha256": "5124d0409bfbf76280db56411fe9d3eb1851cf7ae873cd8932befb5b03971ea9",
-      "bytes": 15777,
-      "ref": "artifact://art-prompt-p03a@v2#sha256:5124d0409bfb",
+      "version": "v3",
+      "sha256": "a7a2a7ee74dd83e41f7c7fbc557e47448be07aae4a5b6c75ece15a16dca4b5d1",
+      "bytes": 17861,
+      "ref": "artifact://art-prompt-p03a@v3#sha256:a7a2a7ee74dd",
       "inline": true,
       "source": {
         "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/prompts/P03A-STUDIO-DESTINATIONS-PROJECT-TEMPLATES-AND-TRACEABILITY.md",
@@ -271,7 +289,7 @@
       },
       "copy": "docs/heymogul-parity/prompts/P03A-STUDIO-DESTINATIONS-PROJECT-TEMPLATES-AND-TRACEABILITY.md",
       "createdAt": "2026-12-14T20:37:14.206Z",
-      "updatedAt": "2026-12-14T22:32:44.056Z",
+      "updatedAt": "2026-12-14T23:12:58.888Z",
       "routes": [
         "projects",
         "project",
@@ -303,6 +321,15 @@
           "sha256": "5124d0409bfbf76280db56411fe9d3eb1851cf7ae873cd8932befb5b03971ea9",
           "bytes": 15777,
           "at": "2026-12-14T22:32:44.056Z",
+          "state": "superseded",
+          "supersededAt": "2026-12-14T23:12:58.888Z",
+          "supersededBy": "artifact://art-prompt-p03a@v3#sha256:a7a2a7ee74dd"
+        },
+        {
+          "version": "v3",
+          "sha256": "a7a2a7ee74dd83e41f7c7fbc557e47448be07aae4a5b6c75ece15a16dca4b5d1",
+          "bytes": 17861,
+          "at": "2026-12-14T23:12:58.888Z",
           "state": "current"
         }
       ]
@@ -386,10 +413,10 @@
       "type": "prompt",
       "origin": "package",
       "synthetic": false,
-      "version": "v2",
-      "sha256": "d852858d4196c06f1c195b29e54f53b313a11bc1cea006eb0a5ccc5fe4680e43",
-      "bytes": 12470,
-      "ref": "artifact://art-prompt-p06@v2#sha256:d852858d4196",
+      "version": "v3",
+      "sha256": "ecd82d6b00e1768e2b1f27deae2f652c94e46b0737796772d54c733181bca7fc",
+      "bytes": 13817,
+      "ref": "artifact://art-prompt-p06@v3#sha256:ecd82d6b00e1",
       "inline": true,
       "source": {
         "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/prompts/P06-CONTRACT-TESTS-AND-VISUAL-VERIFICATION.md",
@@ -397,7 +424,7 @@
       },
       "copy": "docs/heymogul-parity/prompts/P06-CONTRACT-TESTS-AND-VISUAL-VERIFICATION.md",
       "createdAt": "2026-12-14T20:37:14.207Z",
-      "updatedAt": "2026-12-14T22:32:44.053Z",
+      "updatedAt": "2026-12-14T23:12:58.893Z",
       "routes": [
         "inbox",
         "chat",
@@ -430,6 +457,15 @@
           "sha256": "d852858d4196c06f1c195b29e54f53b313a11bc1cea006eb0a5ccc5fe4680e43",
           "bytes": 12470,
           "at": "2026-12-14T22:32:44.053Z",
+          "state": "superseded",
+          "supersededAt": "2026-12-14T23:12:58.893Z",
+          "supersededBy": "artifact://art-prompt-p06@v3#sha256:ecd82d6b00e1"
+        },
+        {
+          "version": "v3",
+          "sha256": "ecd82d6b00e1768e2b1f27deae2f652c94e46b0737796772d54c733181bca7fc",
+          "bytes": 13817,
+          "at": "2026-12-14T23:12:58.893Z",
           "state": "current"
         }
       ]
@@ -440,10 +476,10 @@
       "type": "review_report",
       "origin": "package",
       "synthetic": false,
-      "version": "v2",
-      "sha256": "569bcbeb2c1810d56e404897a6c2fd29b1698bf0b109e08ca140b88a75a2a848",
-      "bytes": 8723,
-      "ref": "artifact://art-review-p03@v2#sha256:569bcbeb2c18",
+      "version": "v3",
+      "sha256": "d9954ce206ac9b828173bce1677e1b3d4d1cb2f75120447213fa2e21f23141a9",
+      "bytes": 10182,
+      "ref": "artifact://art-review-p03@v3#sha256:d9954ce206ac",
       "inline": true,
       "source": {
         "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/reviews/P03-INDEPENDENT-REVIEW-CHECKLIST-20261214.md",
@@ -451,7 +487,7 @@
       },
       "copy": "docs/heymogul-parity/reviews/P03-INDEPENDENT-REVIEW-CHECKLIST-20261214.md",
       "createdAt": "2026-12-14T20:35:58.175Z",
-      "updatedAt": "2026-12-14T22:31:48.264Z",
+      "updatedAt": "2026-12-14T23:12:58.888Z",
       "routes": [
         "projects",
         "project"
@@ -475,6 +511,15 @@
           "sha256": "569bcbeb2c1810d56e404897a6c2fd29b1698bf0b109e08ca140b88a75a2a848",
           "bytes": 8723,
           "at": "2026-12-14T22:31:48.264Z",
+          "state": "superseded",
+          "supersededAt": "2026-12-14T23:12:58.888Z",
+          "supersededBy": "artifact://art-review-p03@v3#sha256:d9954ce206ac"
+        },
+        {
+          "version": "v3",
+          "sha256": "d9954ce206ac9b828173bce1677e1b3d4d1cb2f75120447213fa2e21f23141a9",
+          "bytes": 10182,
+          "at": "2026-12-14T23:12:58.888Z",
           "state": "current"
         }
       ]

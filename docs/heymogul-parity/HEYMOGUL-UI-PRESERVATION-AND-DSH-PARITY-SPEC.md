@@ -492,3 +492,11 @@ A document linked from multiple cards, Projects, Spaces, or Knowledge entries re
 For P03A, copy the approved parity README, specification, P00–P06 prompts, amendment, and frozen design-reference manifest into the implementation root under `docs/heymogul-parity/`. Record stable IDs, versions, source paths, SHA-256 hashes, timestamps, and affected routes/surfaces in a manifest, and register them through existing DSH artifact/document persistence. Do not create browser-local or parallel document stores. The synthetic `proj-runtime` links are demonstration provenance, not the real HeyMogul implementation backlog.
 
 Drive may use storage/retrieval adapters, but no external Drive connection, upload, or other external write is authorized by this specification.
+
+### 18.3 UI → host API/control-plane → persistence boundary
+
+All screens, built-in/core apps, and third-party plugins access canonical data only through existing or versioned DSH host application APIs or typed control-plane service interfaces. Presentation code never imports or invokes database clients, SQL/query builders, ORM models, database credentials, or direct storage-bucket APIs. Stable API DTOs and canonical IDs isolate the UI from physical tables, columns, and persistence implementation choices.
+
+Authentication context, workspace/location scope, authorization, validation, lifecycle rules, idempotency, and audit/evidence recording are enforced at the host API/control-plane boundary, not merely by hidden or disabled UI controls. Direct route/API invocation receives identical enforcement. Apps → Installed and app lifecycle operations use the same host-registry service boundary.
+
+The interface may be in-process and typed; HTTP and microservices are not mandatory. Browser-local state is limited to ephemeral presentation state and unfinished form input, never canonical records. Drive and other storage systems are adapters behind these contracts. Exact-HEAD acceptance requires architecture/import checks, negative direct-API enforcement tests, and an existing host test double or synthetic persistence adapter demonstrating persistence-independent UI contracts without creating a second canonical store.

@@ -175,6 +175,8 @@ const DEC = {
   traceability: ['owner-dec-doc-traceability', 'One canonical artifact id; Drive is the library, Knowledge references it', ['routes', 'lifecycle']],
   noProd: ['owner-dec-no-production', 'One Human Gate; no Production deployment and no separate agent login in this phase', ['gates']],
 }
+/** A curated Knowledge entry: a REFERENCE to one exact version (title = label, why-curated = note), global (no project). It never holds content. */
+const KN = (artifact, id, title, why) => ({ artifact, ref: { kind: 'knowledge', target: id, project: '', label: title, note: why, synthetic: true } })
 const D = (artifact, key) => P(artifact, 'decision', DEC[key][0], DEC[key][1], { fields: { affects: DEC[key][2] } })
 
 /**
@@ -214,6 +216,15 @@ export const DEMO_LINKS = Object.freeze([
   P('art-demo-run-result', 'card', 'task-14', 'Result report of run-1042 (synthetic)'),
   P('art-demo-run-tests', 'run', 'run-1042', 'Test output (synthetic)', { fields: { cardId: 'task-14', evidenceKind: 'test_output' } }),
   P('art-demo-run-tests', 'card', 'task-14', 'Test output of run-1042 (synthetic)'),
+  /* The cross-app journey (P03A section 5): the handoff thread names the card and the run it is about, and cites the SAME run evidence versions. The thread -> card -> run -> artifact -> Knowledge chain below
+     is data in ONE library: no surface keeps its own copy of any of it. */
+  P('art-demo-run-result', 'chat', 't-runtime-handoff', 'The thread cites the result report of run-1042 for task-14 (synthetic)', { fields: { cardId: 'task-14', runId: 'run-1042' } }),
+  P('art-demo-run-tests', 'chat', 't-runtime-handoff', 'The thread cites the test output of run-1042 for task-14 (synthetic)', { fields: { cardId: 'task-14', runId: 'run-1042' } }),
+  KN('art-demo-run-result', 'kn-run-result-report', 'How a run result is reported', 'A worked example of a result report bound to its run and exact commit: the shape a handoff result should take.'),
+  KN('art-demo-run-tests', 'kn-run-test-output', 'What run test output must show', 'The reusable reference for test output: it names the run and is never summarised as a pass without the output.'),
+  KN('art-parity-spec', 'kn-parity-contract', 'Parity contract', 'The authoritative UX and parity contract: read it before changing any destination.'),
+  KN('art-parity-readme', 'kn-owner-decisions', 'Owner decisions for the package', 'The locked owner decisions and the handoff order: the answer to "was this decided already?".'),
+  KN('art-prompt-p03a', 'kn-traceability-rules', 'Templates and document traceability rules', 'How a Project template version and a canonical artifact id and version are kept: the rules Drive, Knowledge and Chat all follow.'),
 ])
 
 /** Create the demonstration links against the CURRENT version of each artifact. Idempotent. Links whose card does not exist yet are reported, not invented. */

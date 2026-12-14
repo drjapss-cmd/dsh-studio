@@ -37,7 +37,10 @@ export const TYPE_DOC_KIND = Object.freeze({
   test_evidence: 'acceptance', provenance: 'other', screenshot: 'proto', decision_record: 'other',
 })
 export const ARTIFACT_STATES = Object.freeze(['current', 'superseded', 'invalidated'])
-export const REF_KINDS = Object.freeze(['project', 'card', 'decision', 'run', 'chat', 'test_case', 'release'])
+export const REF_KINDS = Object.freeze(['project', 'card', 'decision', 'run', 'chat', 'test_case', 'release', 'knowledge'])
+/** The shape of one reference (the link model every surface reads). @2 (P03A journey): a `chat` reference MAY carry `cardId` (+ `runId`), the canonical card / run the thread is about, validated against the
+ *  store; a `knowledge` reference is a curated entry: target = the entry id, `label` = the curated title, `note` = why it was curated, `project` empty (global). Neither holds content. @1 stored data stays valid. */
+export const LINK_SHAPE_VERSION = 'dsh-studio.artifact-link@2'
 export const REF_STATES = Object.freeze(['active', 'superseded', 'invalidated'])
 export const EVIDENCE_KINDS = Object.freeze(['result_report', 'test_output', 'screenshot', 'review'])
 
@@ -199,13 +202,20 @@ export function contentIntegrity(content, meta) {
  */
 export function validateRefInput(input, ctx = {}) {
   const ref = sanitizeArtifactRef({ ...input, id: input?.id ?? 'x' })
-  if (ref === undefined) return { ok: false, code: 'malformed', message: 'a reference needs a kind (project | card | decision | run | chat | test_case | release) and a target id' }
+  if (ref === undefined) return { ok: false, code: 'malformed', message: 'a reference needs a kind (project | card | decision | run | chat | test_case | release | knowledge) and a target id' }
   delete ref.id
   const projects = Array.isArray(ctx.projects) ? ctx.projects : []
   const tasks = Array.isArray(ctx.tasks) ? ctx.tasks : []
   const releases = Array.isArray(ctx.releases) ? ctx.releases : []
   const cardOf = id => tasks.find(task => task.id === id)
   const fail = (code, message) => ({ ok: false, code, message })
+  if (ref.kind === 'knowledge') {
+    /* A Knowledge entry is a curated REFERENCE to this exact version: a title and why it was curated, never content. It is global (no project) unless it names one that exists. */
+    if (ref.label === '') return fail('title_required', 'a Knowledge entry needs the curated title (label)')
+    if (ref.note === '') return fail('why_required', 'a Knowledge entry needs why it was curated (note)')
+    if (ref.cardId !== undefined || ref.runId !== undefined) return fail('malformed', 'a Knowledge entry references an artifact version only; it carries no card or run')
+    return ref.project !== '' && !projects.includes(ref.project) ? fail('unknown_project', `project "${ref.project}" does not exist`) : { ok: true, ref }
+  }
   if (ref.project !== '' && !projects.includes(ref.project)) return fail('unknown_project', `project "${ref.project}" does not exist`)
   if (ref.kind === 'project') {
     if (!projects.includes(ref.target)) return fail('unknown_project', `project "${ref.target}" does not exist`)
@@ -238,6 +248,15 @@ export function validateRefInput(input, ctx = {}) {
     if (ref.runId !== undefined) {
       const runs = [...(card.v8?.prior_run_ids ?? []), card.v8?.run_id].filter(Boolean)
       if (!runs.includes(ref.runId)) return fail('run_not_on_card', `run "${ref.runId}" is not a run of card "${card.id}"`)
+    }
+  } else if (ref.kind === 'chat') {
+    /* A chat thread may point at the canonical card (and run) it is about. The card must exist, belong to the project the reference is shown under, and own the run. */
+    if (ref.runId !== undefined && ref.cardId === undefined) return fail('run_needs_card', 'a chat reference that names a run also names the card that owns it (cardId)')
+    if (ref.cardId !== undefined) {
+      const card = cardOf(ref.cardId)
+      if (card === undefined) return fail('unknown_card', `card "${ref.cardId}" does not exist (a card is referenced by its id, not by its code)`)
+      if (String(card.project ?? '') !== ref.project) return fail('card_project_mismatch', `card "${ref.cardId}" belongs to project "${card.project}", not "${ref.project}"`)
+      if (ref.runId !== undefined && ![...(card.v8?.prior_run_ids ?? []), card.v8?.run_id].filter(Boolean).includes(ref.runId)) return fail('run_not_on_card', `run "${ref.runId}" is not a run of card "${card.id}"`)
     }
   } else if (ref.kind === 'release') {
     const release = releases.find(entry => entry.id === ref.target)

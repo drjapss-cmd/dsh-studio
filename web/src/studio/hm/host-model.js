@@ -88,8 +88,8 @@ export function appsTabsModel(route, bridge, scope) {
     entries: (APPS_TAB_ENTRIES[active] ?? []).map(id => entryModel(entryById(id), bridge, scope)),
     blurb: {
       apps: 'HeyMogul apps. The DSH host\'s plugins live under Installed and Marketplace.',
-      installed: 'Plugins installed in this DSH host. Studio opens the host\'s own Plugins page: it does not keep a second plugin list.',
-      marketplace: 'The DSH plugin market (plugin indexes). Installing always happens in the host, with the host\'s own confirmation.',
+      installed: 'Every app installed in this DSH host: the built-in apps and the plugins, read from the host\'s own registry. Studio keeps no plugin list of its own; installing, enabling, disabling, updating and removing stay in the host Plugins page.',
+      marketplace: 'Discover plugins in the DSH Plugin Market (plugin indexes). Installing always happens in the host, with the host\'s own confirmation; installed apps are in the Installed tab.',
     }[active],
   }
 }

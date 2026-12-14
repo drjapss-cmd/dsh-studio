@@ -5,7 +5,7 @@
    Pure: no React, no window, no storage, no clock. The seeding chain takes its `post` as an argument and is the only async function. */
 
 import {
-  DEMO_PROVENANCE_NOTE, DRIVE_KNOWLEDGE_BOUNDARY, cardLinks, chatLinks, currentOf, decisionLinks, libraryFromState, libraryRows, projectArtifactRows, projectDecisionRecords, runEvidence,
+  DEMO_PROVENANCE_NOTE, DRIVE_KNOWLEDGE_BOUNDARY, cardLinks, chatContext, chatLinks, currentOf, decisionLinks, knowledgeCatalog, libraryFromState, libraryRows, projectArtifactRows, projectDecisionRecords, runEvidence,
 } from './doc-links.js'
 import { buildPath } from './routes.js'
 
@@ -32,7 +32,7 @@ export function docUtc(ms) {
   return Number.isFinite(n) && n > 0 ? `${new Date(n).toISOString().slice(0, 16).replace('T', ' ')} UTC` : DOC_NOT_RECORDED
 }
 
-const COUNT_WORDS = Object.freeze([['cards', 'card', 'cards'], ['decisions', 'decision', 'decisions'], ['runs', 'run', 'runs'], ['chats', 'chat thread', 'chat threads'], ['tests', 'test case', 'test cases'], ['releases', 'release', 'releases']])
+const COUNT_WORDS = Object.freeze([['cards', 'card', 'cards'], ['decisions', 'decision', 'decisions'], ['runs', 'run', 'runs'], ['chats', 'chat thread', 'chat threads'], ['tests', 'test case', 'test cases'], ['releases', 'release', 'releases'], ['knowledge', 'knowledge entry', 'knowledge entries']])
 /** "2 cards · 1 decision", or "no linked record". */
 export function docCountsText(counts) {
   const parts = COUNT_WORDS.filter(([key]) => Number(counts?.[key]) > 0).map(([key, one, many]) => `${counts[key]} ${counts[key] === 1 ? one : many}`)
@@ -99,6 +99,41 @@ export function docChatThreadModels(library) {
 
 export const docCardModels = (library, cardId) => docLinkModels(cardLinks(library, cardId))
 export const docThreadModels = (library, threadId) => docLinkModels(chatLinks(library, threadId))
+
+/* ── Knowledge: curated REFERENCES to canonical artifact versions (never copies) ──────────────────────────────────────────────────────────────── */
+
+export const DOC_KNOWLEDGE_PROVENANCE_NOTE = DEMO_PROVENANCE_NOTE
+export const DOC_KNOWLEDGE_NOT_COPY = 'An entry stores a title, the artifact id and version, and why it was curated. It stores no content: opening it shows the same exact version, hash and source as Drive and every Project.'
+export const DOC_KNOWLEDGE_ABSENT_TEXT = 'The canonical document library is not registered in this store, so no Knowledge entry can be shown. Nothing here is a copy and nothing is claimed.'
+
+/** One curated entry as the Knowledge page draws it. `open` is the exact reference (id + version + hash) the detail opens. */
+export function docKnowledgeEntryModel(entry) {
+  const state = docStateWords(entry.record.state)
+  const refStale = entry.refState !== 'active'
+  return {
+    key: entry.id, id: entry.id, title: entry.title, why: entry.why === '' ? DOC_NOT_RECORDED : entry.why, artifactId: entry.artifactId, version: entry.version, address: `${entry.artifactId}@${entry.version}`, open: entry.ref, hash12: entry.hash12,
+    docTitle: entry.record.title, typeLabel: entry.record.typeLabel, state, stale: refStale || entry.record.state !== 'current', referenceOnly: entry.record.inline === false,
+    staleText: refStale ? `This entry points at ${entry.artifactId}@${entry.version}, which is ${entry.record.state === 'current' ? entry.refState : entry.record.state}; it still opens exactly that version until it is re-pointed.` : entry.record.state !== 'current' ? `The artifact version it names is ${entry.record.state}.` : '',
+    openable: entry.resolution.open === true, message: entry.resolution.message, provenance: entry.synthetic ? entry.provenance : '',
+  }
+}
+
+/** The Knowledge page: entries grouped by the document type of what they reference. `selected` (a deep-linked entry id) says whether it exists, so an unknown id is shown as unknown, not as empty. */
+export function docKnowledgeModel(library, { entry = '' } = {}) {
+  const status = docLibraryStatus(library)
+  const entries = knowledgeCatalog(library).map(docKnowledgeEntryModel)
+  const groups = []
+  for (const item of entries) {
+    const group = groups.find(candidate => candidate.label === item.typeLabel) ?? (groups.push({ label: item.typeLabel, entries: [] }), groups[groups.length - 1])
+    group.entries.push(item)
+  }
+  const wanted = text(entry)
+  return {
+    ...status, entries, groups, total: entries.length, boundary: DOC_BOUNDARY, provenanceNote: DOC_KNOWLEDGE_PROVENANCE_NOTE, notCopy: DOC_KNOWLEDGE_NOT_COPY,
+    countText: status.present ? `${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} · ${groups.length} group${groups.length === 1 ? '' : 's'}` : '',
+    selected: wanted === '' ? { id: '', found: true } : { id: wanted, found: entries.some(item => item.id === wanted) },
+  }
+}
 export const docDecisionLinkModels = (library, decisionId) => docLinkModels(decisionLinks(library, decisionId))
 
 /** The Drive page: the same canonical records, ONE row each (the current version), with the version count and the linked-record counts. */
@@ -121,23 +156,55 @@ export function driveModel(library) {
 
 /* ── the detail of ONE exact version ─────────────────────────────────────────────────────────────────────────────────────────────────────────── */
 
-const KIND_LABEL = Object.freeze({ project: 'Project', card: 'Work item', decision: 'Decision', run: 'Run', chat: 'Chat thread', test_case: 'Test case', release: 'Release' })
+const KIND_LABEL = Object.freeze({ project: 'Project', card: 'Work item', decision: 'Decision', run: 'Run', chat: 'Chat thread', test_case: 'Test case', release: 'Release', knowledge: 'Knowledge entry' })
 const EVIDENCE_LABEL = Object.freeze({ result_report: 'result report', test_output: 'test output', screenshot: 'screenshot', review: 'review evidence' })
+const ROUTABLE = value => /^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$/.test(text(value))
 
-/** Where a reference's target opens (the correctly filtered record), or '' when it has no destination here. */
-export function docRefPath(ref, scope = {}) {
+/**
+ * Where a reference's target opens: { surfaceId, path, enabled, reason }. `path` is the correctly filtered record by canonical id (a deep link, never a copy), '' when this kind has no destination here.
+ * `scope.isAvailable(surfaceId)` (optional) lets the host say a destination's app is unavailable (disabled / not installed): the link is then NOT offered as a working one, and `reason` says why. The
+ * canonical record itself is untouched; only the shortcut is withheld, so a dependent action fails closed and explained instead of silently navigating into nothing.
+ */
+export function docRefDestination(ref, scope = {}, override = {}) {
   const base = { workspaceId: scope.workspaceId, locationId: scope.locationId }
   const safe = build => { try { return build() } catch { return '' } }
-  const project = text(ref.project)
-  const routable = value => /^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$/.test(text(value))
-  if ((ref.kind === 'card' || ref.kind === 'chat') && !routable(ref.target)) return ''
-  if (project !== '' && !routable(project)) return ''
-  if (ref.kind === 'card' && project !== '') return safe(() => buildPath({ ...base, surfaceId: 'project', params: { projectId: project }, query: { view: 'work-items', workItem: text(ref.target) } }))
-  if (ref.kind === 'run' && project !== '') return safe(() => buildPath({ ...base, surfaceId: 'project', params: { projectId: project }, query: { view: 'runs' } }))
-  if (ref.kind === 'project' && project !== '') return safe(() => buildPath({ ...base, surfaceId: 'project', params: { projectId: project }, query: { view: 'artifacts' } }))
-  if (ref.kind === 'chat') return safe(() => buildPath({ ...base, surfaceId: 'chat-group', params: { threadId: text(ref.target) } }))
-  if (ref.kind === 'decision' && /^(q|ai-req)-[A-Za-z0-9-]+$/.test(text(ref.target))) return safe(() => buildPath({ ...base, surfaceId: 'inbox', query: { tab: 'needs-you', item: text(ref.target) } }))
-  return ''
+  const kind = override.kind ?? ref.kind
+  const target = text(override.target ?? ref.target)
+  const project = text(override.project ?? ref.project)
+  const none = { surfaceId: '', path: '', enabled: true, reason: '' }
+  if ((kind === 'card' || kind === 'chat' || kind === 'knowledge') && !ROUTABLE(target)) return none
+  if (project !== '' && !ROUTABLE(project)) return none
+  let surfaceId = ''
+  let path = ''
+  if (kind === 'card' && project !== '') { surfaceId = 'project'; path = safe(() => buildPath({ ...base, surfaceId, params: { projectId: project }, query: { view: 'work-items', workItem: target } })) }
+  else if (kind === 'run' && project !== '') { surfaceId = 'project'; path = safe(() => buildPath({ ...base, surfaceId, params: { projectId: project }, query: { view: 'runs' } })) }
+  else if (kind === 'project' && project !== '') { surfaceId = 'project'; path = safe(() => buildPath({ ...base, surfaceId, params: { projectId: project }, query: { view: 'artifacts' } })) }
+  else if (kind === 'chat') { surfaceId = 'chat-group'; path = safe(() => buildPath({ ...base, surfaceId, params: { threadId: target } })) }
+  else if (kind === 'knowledge') { surfaceId = 'knowledge'; path = safe(() => buildPath({ ...base, surfaceId, query: { entry: target } })) }
+  else if (kind === 'decision' && /^(q|ai-req)-[A-Za-z0-9-]+$/.test(target)) { surfaceId = 'inbox'; path = safe(() => buildPath({ ...base, surfaceId, query: { tab: 'needs-you', item: target } })) }
+  if (path === '') return none
+  const verdict = typeof scope.isAvailable === 'function' ? scope.isAvailable(surfaceId) : true
+  if (verdict === true || verdict === undefined) return { surfaceId, path, enabled: true, reason: '' }
+  return { surfaceId, path: '', enabled: false, reason: typeof verdict === 'string' && verdict !== '' ? verdict : `The app that opens this ${KIND_LABEL[kind] ?? kind} is not available, so the shortcut is withheld. The record itself is unchanged and stays in the canonical library.` }
+}
+
+/** Where a reference's target opens (the correctly filtered record), or '' when it has no destination here or its app is unavailable (see docRefDestination). */
+export const docRefPath = (ref, scope = {}) => docRefDestination(ref, scope).path
+
+/** The canonical records a chat thread is about (its Project, card and run), each as a deep link BY ID with the artifact versions the thread cites there. Never a copy of a record. */
+export function docThreadContextModels(library, threadId, scope = {}) {
+  const contexts = chatContext(library, threadId)
+  /* A project-only reference is implied by a more specific one for the same project: show the specific one. */
+  const shown = contexts.filter(entry => entry.cardId !== '' || !contexts.some(other => other.projectId === entry.projectId && other.cardId !== ''))
+  return shown.map(entry => {
+    const project = docRefDestination({}, scope, { kind: 'project', project: entry.projectId, target: entry.projectId })
+    const card = entry.cardId === '' ? null : docRefDestination({}, scope, { kind: 'card', project: entry.projectId, target: entry.cardId })
+    const run = entry.runId === '' ? null : docRefDestination({}, scope, { kind: 'run', project: entry.projectId, target: entry.runId })
+    return {
+      key: `${entry.projectId}:${entry.cardId}:${entry.runId}`, projectId: entry.projectId, cardId: entry.cardId, runId: entry.runId, via: entry.via,
+      project, card, run, linkedText: entry.cardId === '' ? `Project ${entry.projectId}` : `Project ${entry.projectId} · work item ${entry.cardId}${entry.runId !== '' ? ` · run ${entry.runId}` : ''}`,
+    }
+  })
 }
 
 /** What the detail shows for one record: identity, state, hash, source, references. `result` is a fetchArtifactVersion() result; `library` the library it resolved against. */
@@ -167,7 +234,11 @@ export function docDetailModel(result, library, scope = {}) {
     references: refs.map((ref, index) => ({
       key: `${ref.kind}:${ref.target}:${index}`, kind: ref.kind, kindText: KIND_LABEL[ref.kind] ?? text(ref.kind), target: text(ref.target), label: text(ref.label), project: text(ref.project),
       state: text(ref.state || 'active'), stale: ref.state !== undefined && ref.state !== 'active', synthetic: ref.synthetic === true,
-      evidence: ref.evidenceKind ? EVIDENCE_LABEL[ref.evidenceKind] ?? text(ref.evidenceKind) : '', affects: list(ref.affects), path: docRefPath(ref, scope),
+      evidence: ref.evidenceKind ? EVIDENCE_LABEL[ref.evidenceKind] ?? text(ref.evidenceKind) : '', affects: list(ref.affects), why: ref.kind === 'knowledge' ? text(ref.note) : '', ...(() => {
+        const to = docRefDestination(ref, scope)
+        const card = ref.kind === 'chat' && ref.cardId ? docRefDestination({}, scope, { kind: 'card', project: ref.project, target: ref.cardId }) : null
+        return { path: to.path, disabledReason: to.enabled ? '' : to.reason, cardId: text(ref.cardId), runId: text(ref.runId), cardPath: card?.path ?? '', cardDisabledReason: card !== null && !card.enabled ? card.reason : '' }
+      })(),
     })),
   }
 }

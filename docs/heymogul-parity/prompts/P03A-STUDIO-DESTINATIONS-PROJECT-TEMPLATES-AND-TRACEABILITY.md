@@ -40,6 +40,14 @@ The rail contains pinned apps; **More** contains unpinned/overflow apps; **Marke
 
 Installation, activation, pinning, and authorization are separate. Installing or activating grants no access or execution authority by itself; pinning is navigation preference only. Apps may contribute routes, panels, and actions, but never competing Project, card, run, approval, document, or evidence stores. Disabling preserves shared canonical data and reactivation must not duplicate app contributions. Preserve existing DSH Plugins, Plugin Market, Automation tasks, workspaces/sessions, integrations, permissions, and account/settings entry points until their mapped destinations are verified.
 
+### UI → host API/control-plane → persistence boundary
+
+Every screen, built-in/core app, and third-party plugin must read and mutate canonical data only through existing or versioned DSH host application APIs or typed control-plane service interfaces. Presentation code must not import or invoke database clients, SQL/query builders, ORM models, database credentials, or direct storage-bucket APIs. Physical table/column names and persistence implementation details must not become UI contracts; use stable API DTOs and canonical IDs.
+
+The host API/control-plane boundary must enforce authentication context, workspace/location scope, authorization, validation, lifecycle rules, idempotency, and audit/evidence recording. UI-disabled controls are never the enforcement mechanism, and direct route/API calls must receive the same enforcement. Apps → Installed and every app lifecycle operation use the same host-registry service boundary.
+
+An API may be an in-process typed host interface; HTTP or microservices are not required. Browser state is permitted only for ephemeral presentation state and unfinished form input, never as the canonical system of record. Drive and other storage implementations remain adapters behind these contracts.
+
 ## 2. Approved Studio capability mapping
 
 Map capabilities by their actual scope. Do not add every original Studio tab to every Project.
@@ -166,6 +174,9 @@ Add focused deterministic local tests proving:
 12. No original Studio or DSH destination disappears without a verified equivalent mapped destination.
 13. Core and third-party apps share the same registration/pinning contract; pin/unpin and More overflow preserve every app, pinning grants no authorization, and no app introduces a competing canonical store.
 14. Apps → Installed projects every installed built-in/core and third-party app exactly once from the existing host registry; synthetic install/activate/disable/reactivate preserves permissions and shared data without duplicate contributions or real external effects.
+15. Architecture/import checks prove that screens, core apps, and plugin UI never import or invoke database clients, SQL/query builders, ORM models, database credentials, or direct storage-bucket APIs; canonical reads/writes use host APIs or typed control-plane interfaces with stable DTOs and IDs.
+16. Negative direct-route/API tests prove that authentication context, workspace/location scope, authorization, validation, lifecycle, idempotency, and audit/evidence rules are enforced independently of UI-disabled controls, with truthful UI failure handling.
+17. An existing host test double or synthetic persistence adapter proves that UI contracts do not depend on physical tables/columns or a particular persistence implementation, without introducing a browser-local or second canonical store. HTTP/microservices are not required.
 
 At desktop and 390 px, demonstrate:
 

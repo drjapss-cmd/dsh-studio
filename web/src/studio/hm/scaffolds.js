@@ -12,6 +12,7 @@ import { hostBridge } from './host-bridge.js'
 import { appsTabsModel } from './host-model.js'
 import { ChatBridgeCard, HostEntryCard, useHostBridgeVersion } from './host-panels.js'
 import { DocChatReferences } from './doc-views.js'
+import { InstalledApps, MarketplaceApps } from './installed-view.js'
 
 const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2'
 const PAGE = 'mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-4 p-4 text-slate-900 dark:text-slate-100 sm:p-6'
@@ -118,9 +119,16 @@ export function AppsDirectory({ route, navigate }) {
     ]
     : [
       h('p', { key: 'blurb', className: 'min-w-0 break-words text-sm text-slate-600 dark:text-slate-300', 'data-hm-apps-blurb': tabs.active }, tabs.blurb),
-      tabs.entries.map(entry => h(HostEntryCard, { key: entry.id, entry, navigate, headingLevel: 'h2' })),
+      /* Marketplace: the host Plugin Market handoff first, then what the host lists that is NOT installed. Installed: the unified inventory first, then the host's own plugin-management entries. */
+      tabs.active === 'marketplace' ? tabs.entries.map(entry => h(HostEntryCard, { key: entry.id, entry, navigate, headingLevel: 'h2' })) : null,
+      h(tabs.active === 'installed' ? InstalledApps : MarketplaceApps, { key: 'inventory', route, navigate }),
+      tabs.active === 'installed'
+        ? h('div', { key: 'host', className: 'flex min-w-0 flex-col gap-3', 'data-hm-installed-host': '' },
+          h('h2', { className: 'min-w-0 break-words text-lg font-semibold text-slate-900 dark:text-slate-100' }, 'Host plugin management'),
+          tabs.entries.map(entry => h(HostEntryCard, { key: entry.id, entry, navigate, headingLevel: 'h3' })))
+        : null,
     ]
-  return h('section', { className: PAGE, 'data-hm-apps': tabs.active, 'aria-labelledby': 'hm-title-apps' },
+  return h('section', { className: tabs.active === 'apps' ? PAGE : PAGE.replace('max-w-3xl', 'max-w-5xl'), 'data-hm-apps': tabs.active, 'aria-labelledby': 'hm-title-apps' },
     h('header', { className: 'flex min-w-0 flex-col gap-2' },
       h('h1', { id: 'hm-title-apps', className: 'text-xl font-semibold text-slate-900 dark:text-slate-100' }, 'Apps'),
       h('p', { className: 'text-xs font-medium text-slate-500 dark:text-slate-400', 'data-hm-synthetic': '' }, SYNTHETIC_NOTICE)),

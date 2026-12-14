@@ -47,7 +47,7 @@ export const SURFACES = Object.freeze(([
   { id: 'automation', segments: ['automation'], rail: 'automation', title: 'Automation', phase: 'P01', status: 'shell', query: [], summary: 'DSH Automation tasks: scheduled instructions delivered to conversations (not process Routines).' },
   { id: 'drive', segments: ['drive'], rail: 'drive', title: 'Drive', phase: 'P03A', status: 'shell', query: [], summary: 'The global library over the canonical artifact records, reached from More. A real page over local records only: no external Drive connection and no upload.' },
   { id: 'sites', segments: ['sites'], rail: 'sites', title: 'Sites', phase: 'LATER', status: 'scaffold', query: [], summary: 'Custom sites and portfolio dashboards (More).' },
-  { id: 'knowledge', segments: ['knowledge'], rail: 'knowledge', title: 'Knowledge', phase: 'LATER', status: 'scaffold', query: ['tab'], summary: 'Wiki & Policies, Files & Drive, Connected Sources (More).' },
+  { id: 'knowledge', segments: ['knowledge'], rail: 'knowledge', title: 'Knowledge', phase: 'P03A', status: 'shell', query: ['entry'], summary: 'Curated entries that REFERENCE canonical artifact versions (never copies), reached from More. A real page over the shared library: no wiki, upload or connected source.' },
   { id: 'workspace-settings', segments: ['workspace-settings'], rail: '', title: 'Workspace Settings', phase: 'P01', status: 'shell', query: ['section', 'group'], summary: 'Studio settings and the DSH host capabilities, reached from the account menu.' },
 ]).map(surface => ({ ...surface, query: [...surface.query, ...WORKBENCH_QUERY_KEYS] })))
 
@@ -125,7 +125,7 @@ export function cleanQuery(surfaceId, query) {
     if (value === '') continue
     const allowed = ENUMS[`${surfaceId}.${key}`]
     if (allowed !== undefined && !allowed.includes(value)) continue
-    if (['item', 'thread', 'run', 'process', 'agent', 'project', 'workItem', 'issue', 'release', 'requirement'].includes(key) && !isId(value)) continue
+    if (['item', 'thread', 'run', 'process', 'agent', 'project', 'workItem', 'issue', 'release', 'requirement', 'entry'].includes(key) && !isId(value)) continue
     out[key] = value
   }
   return out

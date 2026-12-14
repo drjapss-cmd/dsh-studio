@@ -1613,6 +1613,7 @@ function installKeyboardActivation() {
         if (surfaceId === 'team' || surfaceId === 'team-routing') return h(TeamPage, { route: hmRoute, navigate: hmNavigate })
         if (surfaceId === 'inbox') return h(CommandPage, { route: hmRoute, navigate: hmNavigate })
         if (surfaceId === 'drive') return h(DrivePage, { route: hmRoute, navigate: hmNavigate, state, onReload: () => { void reload(true) } })
+        if (surfaceId === 'knowledge') return h(KnowledgePage, { route: hmRoute, navigate: hmNavigate, state, onReload: () => { void reload(true) } })
         return h(SurfaceScaffold, { route: hmRoute, navigate: hmNavigate })
       }
 

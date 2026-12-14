@@ -47,6 +47,7 @@ import { ProjectsPage } from './studio/hm/projects-page.js'
 import { TeamPage } from './studio/hm/panel-team.js'
 import { CommandPage } from './studio/hm/panel-inbox.js'
 import { DrivePage } from './studio/hm/panel-drive.js'
+import { KnowledgePage } from './studio/hm/panel-knowledge.js'
 import { TitledPage, useDocumentTitle } from './studio/hm/page-title.js'
 import { templateBoardState } from './studio/hm/projects-model.js'
 import { docLibraryPublish } from './studio/hm/doc-views.js'
@@ -1664,6 +1665,7 @@ function installKeyboardActivation() {
         if (surfaceId === 'team' || surfaceId === 'team-routing') return h(TeamPage, { route: hmRoute, navigate: hmNavigate })
         if (surfaceId === 'inbox') return h(CommandPage, { route: hmRoute, navigate: hmNavigate })
         if (surfaceId === 'drive') return h(DrivePage, { route: hmRoute, navigate: hmNavigate, state, onReload: () => { void reload(true) } })
+        if (surfaceId === 'knowledge') return h(KnowledgePage, { route: hmRoute, navigate: hmNavigate, state, onReload: () => { void reload(true) } })
         return h(SurfaceScaffold, { route: hmRoute, navigate: hmNavigate })
       }
 

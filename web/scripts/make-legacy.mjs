@@ -120,6 +120,7 @@ const imports = [
   "import { TeamPage } from './studio/hm/panel-team.js'",
   "import { CommandPage } from './studio/hm/panel-inbox.js'",
   "import { DrivePage } from './studio/hm/panel-drive.js'",
+  "import { KnowledgePage } from './studio/hm/panel-knowledge.js'",
   "import { TitledPage, useDocumentTitle } from './studio/hm/page-title.js'",
   "import { templateBoardState } from './studio/hm/projects-model.js'",
   "import { docLibraryPublish } from './studio/hm/doc-views.js'",

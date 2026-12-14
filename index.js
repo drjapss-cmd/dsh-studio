@@ -2144,6 +2144,9 @@ function registerRoutes(webCtx, store, ctx, getDispatcher = () => undefined) {
     const resolved = resolveActor(req, store.snapshot().config)
     if (resolved !== '') req.studioActor = resolved
     const operator = operatorOf(req)
+    /* Audit integrity: a request with NO server-resolved identity (unified login is required and there is no session) may still name itself in `x-studio-user`; that claim is used for the
+       member-list check but is never written to the audit trail as if it were the actor. */
+    const auditBy = resolved === '' ? `unauthenticated (claims "${operator}")`.slice(0, 80) : operator
     /* 跨站 POST 一律拒绝（详见 access.js 的 isCrossSiteRequest）：恶意网页能用
        no-cors 简单请求打进来，而 readJsonBody 不校验 content-type。 */
     if (method === 'POST' && isCrossSiteRequest(req)) {
@@ -2161,6 +2164,16 @@ function registerRoutes(webCtx, store, ctx, getDispatcher = () => undefined) {
         /* 坏 JSON 交给下面的 core 去报 400 */
       }
     }
+    /* Evidence integrity: with a real signed-in session the actor IS the session. A `by` / `author` the caller put in the body (card history, comments, signatures) is replaced by it,
+       so an authenticated member cannot attribute their write to somebody else. Without a session (the unlocked local-admin mode) the body label is kept: it is the only name there is. */
+    {
+      const signedIn = sessionOf(req, store.snapshot().config)
+      const body = req.__studioBody
+      if (signedIn !== null && body !== null && typeof body === 'object' && !Array.isArray(body)) {
+        const who = String(signedIn.user.name ?? signedIn.user.id ?? '').slice(0, 40)
+        if (who !== '') for (const key of ['by', 'author']) if (key in body) body[key] = who
+      }
+    }
     // 登录/登出/改密绝不能受权限名单影响，否则一旦开启权限就再也登不进来。
     // 有些 POST 只是读（取交付物正文、取评论、算准出）：别被写档位挡住只读成员。
     const readOnlyPost = isReadOnlyPost(route, req.__studioBody ?? {})
@@ -2172,14 +2185,14 @@ function registerRoutes(webCtx, store, ctx, getDispatcher = () => undefined) {
     /* 没开登录时 admin 级操作（装插件/恢复快照/改权限…）只允许本机来源，其余照旧
        （判据见 src/host/access.js 的 needsLocalSource）。多人协作去「设置 → 权限与审计」开登录。 */
     if (needsLocalSource(route, level, store.snapshot().config) && !isLoopbackRequest(req)) {
-      await recordAudit(store, { by: operator, route, level, status: 403, ok: false, summary: 'Sensitive operations are only allowed from the local machine' })
+      await recordAudit(store, { by: auditBy, route, level, status: 403, ok: false, summary: 'Sensitive operations are only allowed from the local machine' })
       sendJson(res, 403, { ok: false, code: 'local_only', error: 'When login is not enabled, plugin install/uninstall, snapshot restore and audit export are only allowed on the server itself (127.0.0.1). To do these over the LAN, first enable login under "Settings → Permissions & audit".' })
       return
     }
     /* 破坏性操作要显式确认：缺 confirm 或词不对就 400，别让"空 body 打一下"就删掉审计/成员/任务。 */
     const requiredWord = needsConfirm(route, method, req.__studioBody ?? {})
     if (requiredWord !== null) {
-      await recordAudit(store, { by: operator, route, level, status: 400, ok: false, summary: 'Destructive operation is missing confirmation' })
+      await recordAudit(store, { by: auditBy, route, level, status: 400, ok: false, summary: 'Destructive operation is missing confirmation' })
       sendJson(res, 400, {
         ok: false,
         code: 'confirm_required',
@@ -2191,10 +2204,10 @@ function registerRoutes(webCtx, store, ctx, getDispatcher = () => undefined) {
     let denied = checkAccess(store.snapshot().config, operator, level, trusted)
     if (accessEscapeHatch({ denial: denied, route, loopback: isLoopbackRequest(req), config: store.snapshot().config })) {
       denied = null
-      await recordAudit(store, { by: operator, route, level, status: 200, ok: true, summary: 'Member permissions self-lockout: allowed through the local escape hatch' })
+      await recordAudit(store, { by: auditBy, route, level, status: 200, ok: true, summary: 'Member permissions self-lockout: allowed through the local escape hatch' })
     }
     if (denied !== null) {
-      await recordAudit(store, { by: operator, route, level, status: 403, ok: false, summary: `${denied}${summary === '' ? '' : ` | ${summary}`}` })
+      await recordAudit(store, { by: auditBy, route, level, status: 403, ok: false, summary: `${denied}${summary === '' ? '' : ` | ${summary}`}` })
       sendJson(res, 403, { ok: false, error: denied })
       return
     }
@@ -2209,7 +2222,7 @@ function registerRoutes(webCtx, store, ctx, getDispatcher = () => undefined) {
         if (hit !== null) {
           res.setHeader('x-idempotent-replay', '1')
           sendJson(res, hit.status, hit.body ?? { ok: true })
-          await recordAudit(store, { by: operator, route, level, status: hit.status, ok: true, summary: `idempotent replay | ${summary}` })
+          await recordAudit(store, { by: auditBy, route, level, status: hit.status, ok: true, summary: `idempotent replay | ${summary}` })
           return
         }
       } catch { /* 读不到 side 键就当没命中，宁可多执行一次也不让请求失败 */ }
@@ -2247,7 +2260,7 @@ function registerRoutes(webCtx, store, ctx, getDispatcher = () => undefined) {
        404（未知路由）也不记：那不是用户操作留下的痕迹。 */
     if (method === 'POST' && !readOnlyPost && req.__studioReadOnly !== true && (res.statusCode ?? 200) !== 404) {
       await recordAudit(store, {
-        by: operator,
+        by: auditBy,
         route,
         level,
         status: res.statusCode ?? 200,

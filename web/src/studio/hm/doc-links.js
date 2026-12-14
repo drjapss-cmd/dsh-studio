@@ -9,6 +9,8 @@
    tests/p03a-traceability.test.mjs runs both against the same vectors so they cannot drift. */
 
 export const LIBRARY_REQUIREMENT_ID = 'req-heymogul-parity-docs'
+/** Mirror of LINK_SHAPE_VERSION in src/host/artifact-meta.js (tests/p03a-journey-knowledge.test.mjs pins them equal). */
+export const LINK_SHAPE_VERSION = 'dsh-studio.artifact-link@2'
 export const DEMO_PROVENANCE_LABEL = 'Demonstration provenance'
 export const DEMO_PROVENANCE_NOTE = 'Demonstration provenance: the link comes from the synthetic HeyMogul fixture. It is not the real HeyMogul implementation backlog; real cards link to these same canonical versions later.'
 
@@ -126,6 +128,7 @@ export const decisionLinks = (library, decisionId) => linksFor(library, 'decisio
 export const chatLinks = (library, threadId) => linksFor(library, 'chat', threadId)
 export const testCaseLinks = (library, cardId, caseId) => linksFor(library, 'test_case', `${cardId}::${caseId}`)
 export const releaseLinks = (library, releaseId) => linksFor(library, 'release', releaseId)
+export const knowledgeLinks = (library, entryId) => linksFor(library, 'knowledge', entryId)
 
 /** Run evidence: the four slots, each either with the exact linked documents or an honest "not recorded" reason. Never a passing placeholder. */
 export function runEvidence(library, runId) {
@@ -136,13 +139,13 @@ export function runEvidence(library, runId) {
   })
 }
 
-const KIND_COUNT = Object.freeze({ card: 'cards', decision: 'decisions', run: 'runs', chat: 'chats', test_case: 'tests', release: 'releases' })
+const KIND_COUNT = Object.freeze({ card: 'cards', decision: 'decisions', run: 'runs', chat: 'chats', test_case: 'tests', release: 'releases', knowledge: 'knowledge' })
 /** Linked-record counts of ONE version. `projectId` filters to the references shown under that project; `projects` always counts the projects across the library. */
 export function linkedCounts(record, projectId = '') {
-  const counts = { cards: 0, decisions: 0, runs: 0, chats: 0, tests: 0, releases: 0, total: 0, projects: new Set(record.refs.map(ref => ref.project).filter(Boolean)).size }
+  const counts = { cards: 0, decisions: 0, runs: 0, chats: 0, tests: 0, releases: 0, knowledge: 0, total: 0, projects: new Set(record.refs.map(ref => ref.project).filter(Boolean)).size }
   const seen = new Set()
   for (const ref of record.refs) {
-    if (ref.kind === 'project' || (projectId !== '' && ref.project !== projectId)) continue
+    if (ref.kind === 'project' || (projectId !== '' && ref.project !== projectId) || KIND_COUNT[ref.kind] === undefined) continue
     const key = `${ref.kind}:${ref.target}`
     if (seen.has(key)) continue
     seen.add(key)
@@ -193,6 +196,58 @@ export function libraryRows(library) {
 
 /** A Knowledge entry REFERENCES an artifact: this is what it may store. There is deliberately no `content` field. */
 export const knowledgeEntry = (record, curatedTitle) => ({ title: String(curatedTitle ?? record.title), artifactId: record.artifactId, version: record.version, hash12: record.hash12, ref: record.ref })
+
+/** A Knowledge entry as the Knowledge page lists it: knowledgeEntry() (title, artifactId, version, hash12, ref: NO content) plus its own id and why it was curated. Derived from the `knowledge` references
+ *  in the library, so an entry is bound to ONE exact artifact version and goes stale with it; there is no separate entry store. */
+export function knowledgeCatalog(library) {
+  if (library?.present !== true) return []
+  return allRefs(library).filter(({ ref }) => ref.kind === 'knowledge').map(item => {
+    const link = wrap(item, library)
+    return { ...knowledgeEntry(item.record, item.ref.label), id: item.ref.target, why: item.ref.note ?? '', record: item.record, resolution: link.resolution, refState: item.ref.state, stale: link.stale, synthetic: link.synthetic, provenance: link.provenance }
+  }).sort((a, b) => (a.record.type < b.record.type ? -1 : a.record.type > b.record.type ? 1 : a.title < b.title ? -1 : a.title > b.title ? 1 : 0))
+}
+
+/** The canonical records a chat thread is about, read from its `chat` references: the Project the reference is shown under, and (when the reference names them) the card and the run. Deep links by id, never
+ *  copies. One entry per distinct (project, card, run); `via` lists the exact artifact versions that thread cites at that record. */
+export function chatContext(library, threadId) {
+  const out = new Map()
+  for (const item of chatLinks(library, threadId)) {
+    const { ref, record } = item
+    const key = `${ref.project}\u0000${ref.cardId ?? ''}\u0000${ref.runId ?? ''}`
+    const entry = out.get(key) ?? { projectId: ref.project, cardId: ref.cardId ?? '', runId: ref.runId ?? '', via: [] }
+    if (!entry.via.some(via => via.address === record.address)) entry.via.push({ address: record.address, ref: record.ref, hash12: record.hash12, title: record.title })
+    out.set(key, entry)
+  }
+  return [...out.values()]
+}
+
+/**
+ * The cross-app journey as DATA (P03A section 5): chat thread -> its Project / card / run -> the run's recorded evidence -> the same artifact versions -> the Knowledge entries that reference them.
+ * Every step carries the canonical id, version and hash it resolved, so one test can prove all surfaces name the same bytes. `status` is honest: a missing link is `missing`, never filled in.
+ */
+export function journeyFor(library, threadId) {
+  const contexts = chatContext(library, threadId).filter(entry => entry.cardId !== '' && entry.runId !== '')
+  if (library?.present !== true || contexts.length === 0) return { present: library?.present === true, threadId, status: 'missing', message: library?.present === true ? 'This thread names no card and run.' : (library?.reason || 'The canonical library is not loaded.'), steps: [] }
+  const context = contexts[0]
+  const evidence = runEvidence(library, context.runId)
+  const recorded = evidence.flatMap(slot => slot.entries.map(entry => ({ slot: slot.kind, address: entry.record.address, ref: entry.record.ref, hash12: entry.record.hash12, version: entry.record.version, artifactId: entry.record.artifactId })))
+  const onCard = new Set(cardLinks(library, context.cardId).map(link => link.record.address))
+  const cited = new Set(context.via.map(via => via.address))
+  const shared = recorded.filter(item => cited.has(item.address) && onCard.has(item.address))
+  const knowledge = knowledgeCatalog(library).filter(entry => shared.some(item => item.address === `${entry.artifactId}@${entry.version}`))
+  return {
+    present: true, threadId, status: shared.length > 0 && knowledge.length > 0 ? 'complete' : 'partial', message: '',
+    steps: [
+      { step: 'chat', id: threadId },
+      { step: 'project', id: context.projectId },
+      { step: 'card', id: context.cardId },
+      { step: 'run', id: context.runId },
+      { step: 'evidence', items: recorded },
+      { step: 'artifact', items: shared },
+      { step: 'knowledge', items: knowledge.map(entry => ({ id: entry.id, address: `${entry.artifactId}@${entry.version}`, hash12: entry.hash12, ref: entry.ref })) },
+    ],
+  }
+}
 
 /** What a surface should show for an unresolved or unavailable link, so no empty list reads as success. */
 export const linkStateText = resolution => resolution.message
