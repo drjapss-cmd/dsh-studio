@@ -732,3 +732,25 @@ test('structural pins: the Installed modules export installed*-prefixed names, e
   const bridge = read('web/src/studio/hm/host-bridge.js')
   assert.ok(bridge.includes("inject: Object.freeze(['remote', 'remote.pluginInventory'])") && bridge.includes("inject: Object.freeze(['remote', 'remote.pluginManager'])"))
 })
+
+test('the registry facade is read from the INJECTED context (a plugin that only injects slots has no remote on the outer ctx) — real-host fix 2026-12-14', () => {
+  const bridge = createHostBridge()
+  const calls = []
+  const inner = { pluginInventory: { list: async () => ({ ok: true, value: { entries: [{ id: 'x' }] } }) }, pluginManager: { listBundles: async () => ({ ok: true, value: { bundles: [] } }) } }
+  // outer ctx: inject + get, but NO remote property (exactly what the real client ctx exposes to a plugin injecting only 'slots')
+  const outer = {
+    inject: (names, setup) => {
+      calls.push([...names])
+      // the injected child has `remote` (and `get`) and its callback receives that child
+      const child = { remote: inner, get: name => (name === 'remote' ? inner : undefined) }
+      return setup(child)
+    },
+    get: name => (name === 'remote' ? inner : undefined),
+  }
+  const dispose = wireInstalledBridge(outer, bridge, { slots: null })
+  assert.equal(bridge.has('pluginInventory'), true, 'the facade exists even though the outer ctx has no remote')
+  assert.equal(bridge.has('pluginManager'), true)
+  assert.deepEqual(calls, [['remote', 'remote.pluginInventory'], ['remote', 'remote.pluginManager']])
+  dispose()
+  assert.equal(bridge.has('pluginInventory'), false)
+})

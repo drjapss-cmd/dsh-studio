@@ -150,9 +150,13 @@ export function wireInstalledBridge(ctx, bridge, { slots = null } = {}) {
   if (ctx === null || typeof ctx !== 'object' || typeof ctx.inject !== 'function') return () => { for (const dispose of disposers.splice(0)) dispose() }
   for (const [name, source] of Object.entries(INSTALLED_SOURCES)) {
     try {
-      const dispose = ctx.inject([...source.inject], () => {
+      const dispose = ctx.inject([...source.inject], child => {
         bridge.provide(name, () => {
-          const remote = ctx.remote?.[source.namespace]
+          /* The injected context (the callback's argument) is the one that owns `remote`; the outer context of a plugin that only injects
+             `slots` has no `remote` property. A host whose ctx.inject calls back without a child (older harness) falls back to ctx.get. */
+          const scope = child !== undefined && child !== null ? child : ctx
+          const access = (scope && scope.remote) ?? (typeof ctx.get === 'function' ? ctx.get('remote') : ctx.remote)
+          const remote = access?.[source.namespace]
           if (remote === undefined || remote === null || typeof remote[source.method] !== 'function') return undefined
           return Object.freeze({ [source.method]: () => remote[source.method]() })
         })
