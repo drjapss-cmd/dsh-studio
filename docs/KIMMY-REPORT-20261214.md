@@ -1,7 +1,7 @@
 # Report for Kimmy — HeyMogul parity work since P03
 
 **Date:** 2026-12-14
-**Code in one line:** DSH plugin (`@marsken/dsh-studio`), branch `v8-english-github`, commit `0b0f480` (plus a one-commit styling change by Andrew, `ddbc22e`), `/Users/mogulos/dev/dsh-studio`. Working tree clean. The running instance on `100.75.182.38:3080` serves this code.
+**Code in one line:** DSH plugin (`@marsken/dsh-studio`), branch `v8-english-github`, `/Users/mogulos/dev/dsh-studio`. Since the parity merge (`0b0f480`) there are three follow-ups: a styling commit by Andrew (`ddbc22e`), a change that moved plugin-added sidebar rows under the More menu (`c75182c`), and a measured **bundle diet** (`f2150e0`, decision D22: rail is now the only layout, dead Classic pages removed; bundle 1,890,494 → 1,847,419 bytes raw, −42 kB). The running instance on `100.75.182.38:3080` serves this code.
 
 ## Short version
 
