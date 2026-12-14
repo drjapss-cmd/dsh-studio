@@ -11,6 +11,7 @@ import { SYNTHETIC_NOTICE, appsDirectoryModel, routeProblemModel, scaffoldModel 
 import { hostBridge } from './host-bridge.js'
 import { appsTabsModel } from './host-model.js'
 import { ChatBridgeCard, HostEntryCard, useHostBridgeVersion } from './host-panels.js'
+import { DocChatReferences } from './doc-views.js'
 
 const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2'
 const PAGE = 'mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-4 p-4 text-slate-900 dark:text-slate-100 sm:p-6'
@@ -76,6 +77,9 @@ export function SurfaceScaffold({ route, navigate }) {
       : null,
     /* The Chat placeholder stays a labelled P04 scaffold; this card is REAL: it opens the DSH host's own conversation / session list. */
     model.surfaceId === 'chat' ? h(ChatBridgeCard, { scope: { workspaceId: route.workspaceId, locationId: route.locationId }, navigate }) : null,
+    /* Chat references: the documents a thread cites open the SAME artifact id and version as Project Artifacts and Drive (doc-views.js); the Chat page keeps no copy. */
+    model.surfaceId === 'chat' || model.surfaceId === 'chat-group'
+      ? h(DocChatReferences, { threadId: String(route.params?.threadId ?? route.query?.thread ?? ''), route, navigate, name: 'Documents referenced by chat threads', className: `${CARD} flex flex-col gap-2` }) : null,
     model.controls.length > 0
       ? h('div', { className: `${CARD} flex flex-col gap-3`, 'data-hm-controls': '' },
         h('h2', { className: 'text-sm font-semibold text-slate-700 dark:text-slate-300' }, 'Future actions (disabled in this build)'),

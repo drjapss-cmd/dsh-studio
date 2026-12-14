@@ -19,7 +19,7 @@ import { PAGE, PANEL, PANEL_HEAD, PANEL_BODY } from './layout.js'
 const HINT = 'text-caption-1-regular text-text-tertiary'
 const ROW = 'flex min-w-0 flex-wrap items-center gap-2'
 
-export function CasesPage({ state, onOpenTask, onOpenBoard }) {
+export function CasesPage({ state, onOpenTask, onOpenBoard, initialTask = '', onShowAllCases }) {
   const { h, React, api, toast, confirmDialog, promptDialog, currentUser } = client()
   const [rows, setRows] = React.useState(null)
   const [error, setError] = React.useState(null)
@@ -38,6 +38,8 @@ export function CasesPage({ state, onOpenTask, onOpenBoard }) {
   const [note, setNote] = React.useState('')
   const [regressions, setRegressions] = React.useState([])
   const [openDetail, setOpenDetail] = React.useState(null)
+  /* A deep link from a card or a Project (?workItem=<card id>) narrows the library to that card's own cases; the chip below says so and clears it. */
+  const taskOnly = String(initialTask ?? '')
   /* 用例库不分页时一次渲染全部行，上千条会卡；排序也只在「最近执行」之外补两种。 */
   const [sortBy, setSortBy] = React.useState('recent')
   const [page, setPage] = React.useState(1)
@@ -69,6 +71,7 @@ export function CasesPage({ state, onOpenTask, onOpenBoard }) {
     const text = query.trim().toLowerCase()
     const only = suiteFilter === null ? null : new Set(suiteKeys[suiteFilter] ?? [])
     return (rows ?? []).filter(row => {
+      if (taskOnly !== '' && row.taskId !== taskOnly) return false
       if (only !== null && !only.has(row.key)) return false
       if (requirement !== '__all__' && row.requirementId !== requirement) return false
       if (result !== '__all__' && row.result !== result) return false
@@ -77,7 +80,7 @@ export function CasesPage({ state, onOpenTask, onOpenBoard }) {
       if (text === '') return true
       return `${row.id} ${row.title} ${row.taskTitle} ${row.requirementTitle} ${row.pointId}`.toLowerCase().includes(text)
     })
-  }, [rows, query, requirement, result, kind, suiteFilter, suiteKeys])
+  }, [rows, query, requirement, result, kind, suiteFilter, suiteKeys, taskOnly])
 
   const counts = React.useMemo(() => {
     const pass = list.filter(row => row.result === 'pass').length
@@ -237,6 +240,9 @@ export function CasesPage({ state, onOpenTask, onOpenBoard }) {
         h(Button, { variant: 'ghost', size: 'sm', onClick: () => void refresh() }, 'Refresh'),
       ),
       h('div', { className: PANEL_BODY },
+        taskOnly === '' ? null : h('div', { className: ROW, 'data-cases-task-filter': taskOnly, role: 'status' },
+          h(Chip, { color: 'gray' }, `Only the cases of ${taskOnly}`),
+          typeof onShowAllCases === 'function' ? h(Button, { variant: 'secondary', size: 'sm', 'data-cases-show-all': '', onClick: onShowAllCases }, 'Show all cases') : null),
         h('div', { className: ROW },
           h(SearchInput, {
             className: 'w-60', value: query,

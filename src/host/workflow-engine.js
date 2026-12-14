@@ -62,6 +62,30 @@ export function workCounts(tasks) {
 
 const refuse = (code, reason) => ({ kind: 'refused', code, reason })
 
+/* ── what a human move INTO review needs, by project template (P03A G4) ─────────────────────────────────────────────────
+   The review column is software-shaped for a software project: the built head commit and a passed definition of done. A marketing or business project has no
+   code run, so it declares approval-style evidence instead: a registered deliverable, or a completion note. This is the ONLY thing a template changes in the move
+   rules: dependencies, permissions, Pending Acceptance, Done, cancellation and the review gate itself are identical for every template, and a project that declares
+   nothing (or a template this table does not know) keeps the STRICT software rule. The web template registry (project-templates.js) mirrors the table; a test checks both. */
+export const REVIEW_EVIDENCE_BY_TEMPLATE = Object.freeze({ software_delivery: 'code', custom: 'code', marketing_campaign: 'deliverable', business_operations: 'completion_note' })
+export const reviewEvidenceKind = project => REVIEW_EVIDENCE_BY_TEMPLATE[String(project?.template_id ?? '')] ?? 'code'
+/** The project record a card belongs to, from the config (null when it has none). */
+export const projectOfTask = (config, task) => (config?.projects ?? []).find(entry => entry.id === task?.project) ?? null
+
+const REVIEW_WHAT = Object.freeze({
+  code: 'the built evidence: an exact 40-character head commit and a passed definition of done. Neither is recorded on this card yet, so it cannot be moved by hand.',
+  deliverable: 'a registered deliverable: a delivered artifact on the card. None is registered yet, so it cannot be moved by hand.',
+  completion_note: 'a completion note: a comment on the card saying what was done. None is recorded yet, so it cannot be moved by hand.',
+})
+/** '' when the card carries the evidence its template asks for before review, otherwise the sentence a person can act on. */
+export function reviewEvidenceMissing(task, kind = 'code') {
+  const v8 = task?.v8 ?? {}
+  const met = kind === 'deliverable' ? (task?.artifacts ?? []).some(item => item !== null && typeof item === 'object' && ['delivered', 'accepted'].includes(String(item.status ?? '')) && String(item.title ?? item.ref ?? '').trim() !== '')
+    : kind === 'completion_note' ? (task?.comments ?? []).some(item => String(item?.body ?? '').trim() !== '')
+      : isSha40(v8.head_commit_sha) && v8.dod_gate?.status === 'Passed'
+  return met ? '' : `In review needs ${REVIEW_WHAT[kind] ?? REVIEW_WHAT.code}`
+}
+
 /**
  * What a HUMAN drag / "Move to" into a projection column would do. Pure and total: a move is `noop`, a `status` change, a `block`, an `unblock`, or
  * `refused` with a reason a person can act on. Refused moves change nothing. This is a PRE-check for the Board; the server (`/task/move` -> updateTask)
@@ -70,17 +94,18 @@ const refuse = (code, reason) => ({ kind: 'refused', code, reason })
  * Rules (spec 9.1, P03): a cancelled card never moves; Done is never reachable by a move; Blocked is a flag (needs a reason); a blocked card is
  * unblocked before it moves; In progress is refused while a blocker is open; In review needs the built, evidenced head commit.
  */
-export function planMove(task, columnId, { tasks = [] } = {}) {
-  const plan = planMoveCore(task, columnId, { tasks })
+export function planMove(task, columnId, { tasks = [], project } = {}) {
+  const evidence = reviewEvidenceKind(project)
+  const plan = planMoveCore(task, columnId, { tasks, evidence })
   // Safety net: whatever the rules above decided, a status change must also pass the ONE canonical human-move rule (the same function the update door runs).
   if (plan.kind === 'status') {
-    const refusal = humanMoveRefusal(task, plan.status)
+    const refusal = humanMoveRefusal(task, plan.status, { evidence })
     if (refusal !== '') return refuse('human_gate', refusal)
   }
   return plan
 }
 
-function planMoveCore(task, columnId, { tasks = [] } = {}) {
+function planMoveCore(task, columnId, { tasks = [], evidence = 'code' } = {}) {
   const column = BOARD_PROJECTION.find(entry => entry.id === columnId)
   if (column === undefined) return refuse('unknown_column', `"${columnId}" is not a Board column`)
   if (task?.v8?.cancelled) return refuse('cancelled', 'This card is cancelled. Cancelled is not Done: its evidence and rationale are kept, and a cancelled card never moves again.')
@@ -89,7 +114,7 @@ function planMoveCore(task, columnId, { tasks = [] } = {}) {
   const status = String(task?.status ?? '')
   const isBlocked = here === 'blocked'
   if (column.id === 'done') {
-    return refuse('release_gate', `Board Done is not a drag target: ${humanMoveRefusal(task, 'done')}`)
+    return refuse('release_gate', `Board Done is not a drag target: ${humanMoveRefusal(task, 'done', { evidence })}`)
   }
   if (column.id === 'blocked') {
     if (status === 'done') return refuse('already_done', 'A Done card cannot be marked Blocked; reopen it first.')
@@ -110,11 +135,13 @@ function planMoveCore(task, columnId, { tasks = [] } = {}) {
     return { kind: 'status', status: 'dev', reason: `Moves it to ${columnLabelOf('dev')}.` }
   }
   if (column.id === 'in_review') {
-    if (status !== 'dev') return refuse('not_built', `Only a built card goes to In review, and this one is in ${columnLabelOf(status)}. A build submitted by its agent moves it; nobody can skip the build.`)
-    const v8 = task?.v8 ?? {}
-    if (!isSha40(v8.head_commit_sha) || v8.dod_gate?.status !== 'Passed') {
-      return refuse('evidence_missing', 'In review needs the built evidence: an exact 40-character head commit and a passed definition of done. Neither is recorded on this card yet, so it cannot be moved by hand.')
+    if (status !== 'dev') {
+      return refuse('not_built', evidence === 'code'
+        ? `Only a built card goes to In review, and this one is in ${columnLabelOf(status)}. A build submitted by its agent moves it; nobody can skip the build.`
+        : `Only work that is in production goes to review, and this one is in ${columnLabelOf(status)}. Nobody can skip the production step.`)
     }
+    const missing = reviewEvidenceMissing(task, evidence)
+    if (missing !== '') return refuse('evidence_missing', missing)
     return { kind: 'status', status: 'review', reason: `Moves it to ${columnLabelOf('review')}; its review can then start.` }
   }
   return { kind: 'status', status: column.drop.status, reason: `Moves it to ${columnLabelOf(column.drop.status)}.` }
@@ -151,7 +178,7 @@ export function mayStartRun(task, cap = RETRY_CAP) {
  * approval from there (the `human.release_approved` event), never by moving the card. The old override parameter and the `enforceEvents = false`
  * switch are gone for these two targets.
  */
-export function humanMoveRefusal(task, target) {
+export function humanMoveRefusal(task, target, { evidence = 'code' } = {}) {
   const from = String(task?.status ?? '')
   if (target === from) return ''
   const v8 = task?.v8 ?? {}
@@ -162,8 +189,9 @@ export function humanMoveRefusal(task, target) {
   /* Evidence and order rules for a HUMAN move (the Board, the card panel, POST /task/update). The control plane moves cards through the gateway, never through
      this door, so none of these can be reached by an event and none has an override. */
   const ORDER = ['clarify', 'design', 'dev_ready', 'dev', 'review', 'test', 'accept', 'done']
-  if (target === 'review' && !(isSha40(v8.head_commit_sha) && v8.dod_gate?.status === 'Passed')) {
-    return 'In review needs the built evidence: an exact 40-character head commit and a passed definition of done. Neither is recorded on this card yet, so it cannot be moved by hand; a build submitted by its agent moves it.'
+  if (target === 'review' && reviewEvidenceMissing(task, evidence) !== '') {
+    const missing = reviewEvidenceMissing(task, evidence)
+    return evidence === 'code' ? `${missing.replace(/ cannot be moved by hand\.$/, ' cannot be moved by hand')}; a build submitted by its agent moves it.` : missing
   }
   // Pending Acceptance is the Human Gate, and it has an explicit way back (human.rejected, with feedback); Pending Testing has none, so the door does not strand those cards.
   if (from === 'accept' && ORDER.indexOf(target) !== -1 && ORDER.indexOf(target) < ORDER.indexOf(from)) {

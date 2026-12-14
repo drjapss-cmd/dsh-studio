@@ -1,6 +1,7 @@
 /** dsh-studio 的领域层：板列、卡片/需求/发布的数据形状与清洗、默认配置、编号生成。纯函数，可单测。 */
 import { sanitizeRequirementComments } from './requirement-comments.js'
 import { sanitizeProjectFolders, sanitizeRequirementFolder } from './drive-folders.js'
+import { sanitizeArtifactMeta } from './artifact-meta.js'
 import { sanitizeArtifactDocs, sanitizeDocsConfig } from './doc-sink.js'
 // 面板/配置补丁也要能清洗它（index.js 从 domain 取这批 sanitize*）
 export { sanitizeProjectFolders }
@@ -99,6 +100,8 @@ export const ADMIN_ROUTES = new Set([
   '/config', '/access/save', '/access/delete',
   /* The synthetic HeyMogul demo fixture writes projects and cards: an administrator seeds it, explicitly. */
   '/demo/heymogul/seed',
+  /* The canonical document library (registers / supersedes artifact versions) and its demonstration links: also an administrator's act. */
+  '/artifact-library/sync', '/artifact-library/ref', '/artifact-library/invalidate', '/demo/heymogul/artifact-links',
   '/task/delete', '/experts/delete', '/teams/delete', '/skills/delete', '/experts/save', '/teams/save', '/skills/upload',
   /* 导入种子包会改专家/技能/列负责人，按管理员算。 */
   '/seed/import',
@@ -688,6 +691,14 @@ export function sanitizeServices(raw, legacyPath) {
   return out
 }
 
+/** The exact Project Template a project was created with (P03A): `template_id` (stable lower_snake id) and `template_version` (positive integer). Both are kept as written or neither is; the registry that gives them meaning lives in the web layer (project-templates.js), and a project without them behaves as before (strict software review evidence, no template Board). */
+export function sanitizeTemplateRef(raw) {
+  const id = String(raw?.template_id ?? '').trim()
+  if (!/^[a-z][a-z0-9_]{0,39}$/.test(id)) return {}
+  const version = Number(raw?.template_version)
+  return { template_id: id, template_version: Number.isInteger(version) && version >= 1 && version <= 99 ? version : 1 }
+}
+
 export function sanitizeWorkProjects(input) {
   if (!Array.isArray(input)) return []
   const seen = new Set()
@@ -717,6 +728,7 @@ export function sanitizeWorkProjects(input) {
       baseBranch: String(raw.baseBranch ?? '').trim().slice(0, 120) || 'main',
       /** PHI boundary screening (one screen at intake). Default false: clean software / marketing work is never screened. */
       project_regulated: sanitizeProjectRegulated(raw.project_regulated ?? raw.projectRegulated),
+      ...sanitizeTemplateRef(raw),
       // 项目级兜底：服务没配时用这条（单仓库项目一般只配这一个）。
       ...qualityFields(raw),
     })
@@ -744,6 +756,8 @@ export function sanitizeReqDoc(raw, index) {
     content: String(raw.content ?? '').slice(0, 60000),
     by: String(raw.by ?? '').trim().slice(0, 40),
     at: Number(raw.at) || now,
+    /* Present only on a canonical ARTIFACT VERSION (src/host/artifact-meta.js): id, version, sha256, state, references. */
+    ...(sanitizeArtifactMeta(raw.artifact) === undefined ? {} : { artifact: sanitizeArtifactMeta(raw.artifact) }),
   }
 }
 
@@ -751,7 +765,8 @@ export function sanitizeReqDocs(input) {
   if (!Array.isArray(input)) return []
   const seen = new Set()
   const out = []
-  input.slice(0, 40).forEach((raw, index) => {
+  /* 200, not 40: artifact versions are append-only history and a silent cut at load time would be a silent loss of it (artifact-library refuses at the cap). */
+  input.slice(0, 200).forEach((raw, index) => {
     const doc = sanitizeReqDoc(raw, index)
     if (doc === undefined || seen.has(doc.id)) return
     seen.add(doc.id)

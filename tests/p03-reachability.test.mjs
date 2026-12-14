@@ -63,8 +63,8 @@ test('the unified Board still renders through the Classic board page: ?view=boar
   assert.equal(rendererOf(at('/projects/proj-runtime?view=board&workItem=task-14')), 'ProjectFrame>Board')
   assert.equal(rendererOf(at('/projects/proj-runtime')), 'ProjectFrame')
   assert.equal(legacyTabFor(parsePath(routeForTab('board'))), 'board')
-  assert.match(page, /tab === 'board'\s*\? h\('div', \{ className: 'flex min-h-0 flex-1 flex-col', 'data-board-page': '' \},\s*h\(Board, \{ state, initialProject: opts\.project \?\? boardProject, initialIssue: boardIssue, rootType: opts\.rootType \?\? '', projection: true,/)
-  assert.match(page, /return h\(ProjectFrame, \{[^\n]*\}, tab === 'board' \? renderLegacyPage\('board', \{ rootType, project \}\) : null\)/)
+  assert.match(page, /tab === 'board'\s*\? h\('div', \{ className: 'flex min-h-0 flex-1 flex-col', 'data-board-page': '' \},\s*h\(Board, \{ key: [^\n]*state: opts\.state \?\? state, initialProject: opts\.project \?\? boardProject, initialIssue: opts\.issue \|\| boardIssue, rootType: opts\.rootType \?\? '', projection: true,/)
+  assert.match(page, /return h\(ProjectFrame, \{[^\n]*\}, tab === 'board' \? renderLegacyPage\('board', \{ rootType, project, state: templateBoardState\(state, hmRoute\.params\.projectId\), issue: [^\n]*\}\) : null\)/)
   assert.match(page, /h\(ProjectionBar, \{ route: hmRoute, navigate: hmNavigate \}\), renderLegacyPage\('board', \{ rootType, project \}\)/)
 })
 
@@ -76,7 +76,7 @@ test('Workspace settings and every account-menu target render the Classic Settin
     assert.equal(route.ok, true, row.id)
     assert.equal(rendererOf(route), 'Settings', row.id)
   }
-  assert.deepEqual(ACCOUNT_MENU.filter(row => row.query?.section === 'host').map(row => row.id), ['personal-settings', 'platform-admin', 'account-settings'])
+  assert.deepEqual(ACCOUNT_MENU.filter(row => row.query?.section === 'host').map(row => row.id), ['personal-settings', 'platform-admin', 'account-settings', 'workspace-settings'], 'Workspace Settings is the DSH host\'s workspaces destination; Studio Settings is the STUDIO group row')
   assert.match(page, /h\('div', \{ className: BODY, 'data-settings-page': '' \}, h\(Settings, \{ key: `\$\{hmRoute\.query\.section \?\? ''\}\|\$\{hmRoute\.query\.group \?\? ''\}`, state,/)
   assert.match(page, /initialSection: hmRoute\.surfaceId === 'workspace-settings' && hmRoute\.query\.section \? hmRoute\.query\.section : settingsSection/)
   assert.match(page, /if \(id === 'host'\) return h\(HostCapabilitiesPane/)

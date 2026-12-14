@@ -53,6 +53,8 @@ Every module is listed here (a repo test enforces it). New in this fork are mark
 - `archive-gc.js`
 - `artifact-image.js`
 - `artifacts.js`
+- `artifact-library.js` — the canonical document library: registers artifact VERSIONS (requirement documents with `doc.artifact` metadata) from docs/heymogul-parity/MANIFEST.json, supersedes / invalidates them explicitly, adds validated references (project, card, decision, run, chat, test case, release) and the demonstration links on `proj-runtime`; offline, no Drive
+- `artifact-meta.js` — PURE canonical artifact identity: stable `art-…` ids, `vN` versions, SHA-256, the `artifact://id@vN#sha256:…` reference grammar, the register / supersede plan, reference validation (canonical card / run / test-case / release ids)
 - `audit.js`
 - `auto-accept.js`
 - `bitable.js`

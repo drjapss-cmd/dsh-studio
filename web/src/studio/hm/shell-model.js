@@ -3,7 +3,7 @@
    Everything the shell has to DECIDE lives here: which layout a width gives, what the synthetic-data badge says, which path a scope switch /
    account entry opens, and which rows the account menu has. */
 
-import { ACCOUNT_MENU, activeRailId, CORE_RAIL, OVERFLOW_MODULES } from './nav.js'
+import { ACCOUNT_MENU, STUDIO_GROUP_RETIRED, STUDIO_MENU, activeRailId, CORE_RAIL, OVERFLOW_MODULES } from './nav.js'
 import { buildPath, surfaceById, withScope } from './routes.js'
 import { findLocation, findWorkspace, firstLocationOf } from './scope.js'
 
@@ -158,13 +158,14 @@ export function radioKeyTarget(count, index, key) {
 }
 
 /** Everything the account menu / mobile sheet adds beyond the demo persona, normalised. Absent props yield empty groups; `groups` is the render order. */
-export function accountModel({ identity, authActions, workspaceActions, appearance } = {}) {
+export function accountModel({ identity, authActions, workspaceActions, appearance, studio = !STUDIO_GROUP_RETIRED } = {}) {
   const model = {
     identity: identityModel(identity),
     authActions: sanitizeActions(authActions),
     workspaceActions: sanitizeActions(workspaceActions),
     appearance: appearanceModel(appearance),
-    rows: accountMenuModel(),
+    /* the STUDIO rows ride after the four DSH rows (`group: 'studio'`): the phone account menu draws every row here; the rail menu splits them into its own Studio group */
+    rows: [...accountMenuModel(), ...(studio === true ? STUDIO_MENU.map(entry => ({ ...entry, params: { ...entry.params } })) : [])],
   }
   model.groups = ['persona', model.identity ? 'identity' : '', model.authActions.length > 0 ? 'auth' : '', 'settings', model.workspaceActions.length > 0 ? 'workspace' : '', model.appearance ? 'appearance' : ''].filter(Boolean)
   return model

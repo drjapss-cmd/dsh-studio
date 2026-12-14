@@ -237,7 +237,7 @@ export function createRailViews({ hostReact }) {
       if (action.type === 'focus') { event.preventDefault(); rows[action.index]?.focus() } else if (action.type === 'activate') { event.preventDefault(); rows[action.index]?.click() } else if (action.type === 'openSub') { event.preventDefault(); onSubmenu(true, 'first') } else if (action.type === 'closeSub') { event.preventDefault(); onSubmenu(false, action.focusParent ? 'parent' : '') }
     }
     const disabledReason = row => (row.disabled ? h('span', { 'data-hm-more-reason': row.id, className: 'block text-[10px] font-normal leading-snug text-amber-800 dark:text-amber-200' }, `Unavailable: ${row.reason}`) : null)
-    const rowBody = row => [railGlyph(h, row.iconKey, cx('h-4 w-4 shrink-0', row.disabled ? 'text-slate-400 dark:text-slate-500' : 'text-slate-600 dark:text-slate-300')), h('span', { className: 'min-w-0 flex-1' }, h('span', { className: 'block' }, row.label), disabledReason(row))]
+    const rowBody = row => [railGlyph(h, row.iconKey, cx('h-4 w-4 shrink-0', row.disabled ? 'text-slate-400 dark:text-slate-500' : 'text-slate-600 dark:text-slate-300')), h('span', { className: 'min-w-0 flex-1' }, h('span', { className: 'block' }, row.label), row.note ? h('span', { className: 'block text-[10px] font-normal leading-snug text-slate-500 dark:text-slate-400' }, row.note) : null, disabledReason(row))]
     const rowClass = (row, extra) => cx(RESET, MOTION, RING, 'flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-semibold', extra,
       row.disabled ? 'cursor-not-allowed text-slate-500 dark:text-slate-400' : 'text-slate-900 hover:bg-slate-50 dark:text-slate-100 dark:hover:bg-slate-800')
     const rowButton = (row, level, extra = {}) => h('button', {
@@ -247,11 +247,21 @@ export function createRailViews({ hostReact }) {
     }, ...rowBody(row), ...(extra.after ?? []))
     const subRows = row => row.submenu.rows.map(sub => h('div', { key: sub.id, role: 'none' }, rowButton(sub, 'sub', { className: inline ? 'pl-9' : '' })))
     const topRow = row => {
+      if (row.group !== null && row.group !== undefined) {
+        // "Pin to rail": the row opens / closes its list (aria-expanded); the list is an inline group of menuitemcheckbox rows, one per pinnable app (checked = on the rail).
+        const open = row.group.open === true
+        return h('div', { key: row.id, role: 'none', 'data-hm-more-group': row.id },
+          rowButton(row, 'menu', { props: { 'aria-expanded': open, 'aria-controls': open ? row.group.id : undefined } }),
+          open ? h('div', { id: row.group.id, role: 'group', 'aria-label': row.label, 'data-hm-pin-list': '', className: 'ml-3 space-y-1 border-l border-slate-100 pl-1 dark:border-slate-800' },
+            h('p', { role: 'presentation', className: 'm-0 px-2.5 py-1 text-[10px] leading-snug text-slate-500 dark:text-slate-400' }, row.group.note),
+            ...row.group.rows.map(pin => h('div', { key: pin.id, role: 'none' }, rowButton(pin, 'pin', { props: { role: 'menuitemcheckbox', 'aria-checked': pin.checked } })))) : null)
+      }
       if (row.submenu === null) {
-        return h('div', { key: row.id, role: 'none' }, rowButton(row, 'menu', { props: { onMouseEnter: () => { if (subOpen) onSubmenu(false, '') } } }))
+        return h('div', { key: row.id, role: 'none' }, rowButton(row, 'menu', { props: inline ? {} : { onMouseEnter: () => { if (subOpen) onSubmenu(false, '') } } }))
       }
       // The parent row: the row itself (opens the host Plugins page) + a chevron that only toggles the submenu (mouse; keyboard users have ArrowRight, so it is out of the tab order and the tree).
-      return h('div', { key: row.id, role: 'none', 'data-hm-more-group': row.id, onMouseEnter: () => { if (!subOpen) onSubmenu(true, '') } },
+      // no hover-open on the phone's inline group: a tap fires mouseenter first, and the bottom-anchored menu would grow upward under the finger (the tap then hit "Create your plugin"); the chevron toggles it there
+      return h('div', { key: row.id, role: 'none', 'data-hm-more-group': row.id, onMouseEnter: inline ? undefined : () => { if (!subOpen) onSubmenu(true, '') } },
         h('div', { role: 'none', className: 'flex items-center gap-0.5' },
           rowButton(row, 'menu', { props: { 'aria-haspopup': 'menu', 'aria-expanded': subOpen, 'aria-controls': subOpen ? 'hm-rail-more-submenu' : undefined }, className: 'flex-1' }),
           h('button', {

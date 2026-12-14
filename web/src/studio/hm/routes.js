@@ -19,6 +19,7 @@ const QUERY_VALUE_MAX = 120
 export const PHASES = Object.freeze({
   P01: Object.freeze({ id: 'P01', title: 'Shell, navigation and route scaffolding' }),
   P03: Object.freeze({ id: 'P03', title: 'Projects, Board and card detail' }),
+  P03A: Object.freeze({ id: 'P03A', title: 'Studio destinations, Project Templates and document traceability' }),
   P04: Object.freeze({ id: 'P04', title: 'Chat and Inbox' }),
   P05: Object.freeze({ id: 'P05', title: 'Processes, executions and team routing' }),
   P06: Object.freeze({ id: 'P06', title: 'Contract tests and visual verification' }),
@@ -42,8 +43,9 @@ export const SURFACES = Object.freeze(([
   { id: 'team-routing', segments: ['team', 'routing'], rail: 'team', title: 'Assignment routing', phase: 'P05', status: 'scaffold', query: ['project', 'workItem', 'tab'], summary: 'Rules, pools, capacity, claims, recovery.' },
   { id: 'apps', segments: ['apps'], rail: 'apps', title: 'Apps', phase: 'P01', status: 'shell', query: ['tab'], summary: 'Apps, Installed plugins and the Plugin Marketplace.' },
   { id: 'app', segments: ['apps', ':appSlug'], rail: 'apps', title: 'App', phase: 'P01', status: 'shell', query: ['view'], summary: 'One app.' },
-  { id: 'app-page', segments: ['apps', ':appSlug', ':page'], rail: 'apps', title: 'App page', phase: 'P01', status: 'shell', query: ['view'], summary: 'One page of an app.' },
+  { id: 'app-page', segments: ['apps', ':appSlug', ':page'], rail: 'apps', title: 'App page', phase: 'P01', status: 'shell', query: ['view', 'workItem', 'release', 'requirement'], summary: 'One page of an app. `workItem` narrows Test Cases to one card; `release` / `requirement` open one release / one requirement.' },
   { id: 'automation', segments: ['automation'], rail: 'automation', title: 'Automation', phase: 'P01', status: 'shell', query: [], summary: 'DSH Automation tasks: scheduled instructions delivered to conversations (not process Routines).' },
+  { id: 'drive', segments: ['drive'], rail: 'drive', title: 'Drive', phase: 'P03A', status: 'shell', query: [], summary: 'The global library over the canonical artifact records, reached from More. A real page over local records only: no external Drive connection and no upload.' },
   { id: 'sites', segments: ['sites'], rail: 'sites', title: 'Sites', phase: 'LATER', status: 'scaffold', query: [], summary: 'Custom sites and portfolio dashboards (More).' },
   { id: 'knowledge', segments: ['knowledge'], rail: 'knowledge', title: 'Knowledge', phase: 'LATER', status: 'scaffold', query: ['tab'], summary: 'Wiki & Policies, Files & Drive, Connected Sources (More).' },
   { id: 'workspace-settings', segments: ['workspace-settings'], rail: '', title: 'Workspace Settings', phase: 'P01', status: 'shell', query: ['section', 'group'], summary: 'Studio settings and the DSH host capabilities, reached from the account menu.' },
@@ -60,6 +62,8 @@ export const DSH_APP_PAGES = Object.freeze([
 ])
 
 export const PROJECT_VIEWS = Object.freeze(['overview', 'board', 'work-items', 'runs', 'artifacts', 'decisions'])
+/** Project-scoped actions that are NOT tabs (the header keeps its six): `?view=settings` is the template-driven Project settings destination. */
+export const PROJECT_ACTION_VIEWS = Object.freeze(['settings'])
 export const PROCESS_TABS = Object.freeze(['templates', 'runs', 'routines'])
 export const PROCESS_VIEWS = Object.freeze(['executions', 'release', 'editor', 'board'])
 export const APPS_TABS = Object.freeze(['apps', 'installed', 'marketplace'])
@@ -69,7 +73,7 @@ export const HOST_GROUPS = Object.freeze(['workspaces', 'plugins', 'automation',
 
 /** Allowed values for query keys that are enumerations. Anything else is dropped (not guessed). */
 const ENUMS = Object.freeze({
-  'project.view': PROJECT_VIEWS, 'projects.view': ['list', 'board'],
+  'project.view': [...PROJECT_VIEWS, ...PROJECT_ACTION_VIEWS], 'projects.view': ['list', 'board'],
   'processes.tab': PROCESS_TABS, 'processes.view': PROCESS_VIEWS,
   'inbox.tab': ['needs-you', 'activity', 'tasks', 'all'],
   'chat.mode': ['sessions', 'roster'],
@@ -121,7 +125,7 @@ export function cleanQuery(surfaceId, query) {
     if (value === '') continue
     const allowed = ENUMS[`${surfaceId}.${key}`]
     if (allowed !== undefined && !allowed.includes(value)) continue
-    if (['item', 'thread', 'run', 'process', 'agent', 'project', 'workItem', 'issue'].includes(key) && !isId(value)) continue
+    if (['item', 'thread', 'run', 'process', 'agent', 'project', 'workItem', 'issue', 'release', 'requirement'].includes(key) && !isId(value)) continue
     out[key] = value
   }
   return out
@@ -214,8 +218,25 @@ export function navigablePaths(scope = DEFAULT_SCOPE) {
     automation: buildPath({ ...scope, surfaceId: 'automation' }),
     sites: buildPath({ ...scope, surfaceId: 'sites' }),
     knowledge: buildPath({ ...scope, surfaceId: 'knowledge' }),
+    drive: buildPath({ ...scope, surfaceId: 'drive' }),
     'workspace-settings': buildPath({ ...scope, surfaceId: 'workspace-settings' }),
   }
+}
+
+/** The page title and the rail destination a route lights, as ONE nav state (pure; no two destinations share one): the preserved Studio pages keep their own names, a Project's Overview is "Overview"
+ *  (Projects highlighted), Project settings, Studio Settings and the DSH host's Workspace Settings are three different destinations. */
+const PROJECT_TITLES = Object.freeze({ overview: 'Overview', board: 'Board', 'work-items': 'Work items', runs: 'Runs & Handoffs', artifacts: 'Artifacts', decisions: 'Decisions', settings: 'Project settings' })
+/** The browser tab title for a route: the page title the person sees in the page, then the product. Pure. */
+export const DOCUMENT_TITLE_SUFFIX = ' · HeyMogul'
+export const documentTitle = route => { const title = routeNav(route).title; return title === '' ? '' : `${title}${DOCUMENT_TITLE_SUFFIX}` }
+export function routeNav(route) {
+  if (!route?.ok) return { title: '', rail: '' }
+  const q = route.query ?? {}
+  let title = route.surface.title
+  if (route.surfaceId === 'app-page') title = DSH_APP_PAGES.find(entry => entry.page === route.params.page)?.label ?? title
+  else if (route.surfaceId === 'project') title = PROJECT_TITLES[q.view] ?? PROJECT_TITLES.overview
+  else if (route.surfaceId === 'workspace-settings') title = q.section !== 'host' ? 'Studio Settings' : q.group === 'workspaces' ? 'Workspace Settings' : 'DSH host settings'
+  return { title, rail: route.surface.rail }
 }
 
 /* ── bridge to the existing DSH pages ───────────────────────────────────────── */

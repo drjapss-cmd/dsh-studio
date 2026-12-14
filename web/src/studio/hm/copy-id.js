@@ -15,7 +15,7 @@ export function abbreviateId(value, { head = 10, tail = 0 } = {}) {
 /** Hash display used by the spec: sha256:4db8…c21e (first 4, last 4). */
 export const abbreviateHash = (value, prefix = 'sha256:') => `${prefix}${abbreviateId(String(value ?? ''), { head: 4, tail: 4 })}`
 
-const BTN = 'inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white px-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+const BTN = 'inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white px-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 max-sm:min-h-11 max-sm:min-w-11 max-sm:text-[11px]'
 
 /** Copy text; resolves true when the browser accepted it. Falls back to a hidden textarea where the async clipboard API is missing. */
 export async function copyText(value) {

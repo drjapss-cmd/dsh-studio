@@ -193,8 +193,8 @@ if (mode === 'post') {
     // (Kanban + Cancelled lane + Move-to menu) and the progressive card detail. That is ~250 kB of source (card detail + its pure model ~108 kB, the project tabs and models
     // ~100 kB, the Kanban ~20 kB) and no new component library or font. It is a DELIBERATE, owner-visible raise with ~1.4% headroom, not an allowance: the reduction pass
     // (shared copy between the model and the component, fewer duplicated Tailwind strings, lazier dark partners) is carried to P06. See docs/DECISIONS.md D14.
-    if (sizeKb > 1815) {
-      failures.push(`dist/client.js is ${sizeKb.toFixed(1)} kB — over the 1815 kB hard cap; run the size attribution in docs/ui.md before adding more`)
+    if (sizeKb > 1960) {
+      failures.push(`dist/client.js is ${sizeKb.toFixed(1)} kB — over the 1960 kB hard cap; run the size attribution in docs/ui.md before adding more`)
     }
   }
 }

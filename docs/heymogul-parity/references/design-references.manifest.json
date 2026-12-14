@@ -1,0 +1,17 @@
+{
+  "schema": "dsh-studio.design-reference-manifest@1",
+  "frozen": true,
+  "note": "Large design references are not copied into the repository and never inlined into a card. This manifest keeps the frozen source reference and the hash; the canonical artifact record carries the same hash.",
+  "references": [
+    {
+      "artifactId": "art-design-comms",
+      "file": "references/heymogul_unified_communications_hub.html",
+      "sha256": "04e94e094c839049843db71ba193a796941ecbc3a2d2dcbbe719374d8b214774",
+      "bytes": 124779,
+      "frozenSha256": "04e94e094c839049843db71ba193a796941ecbc3a2d2dcbbe719374d8b214774",
+      "role": "P04 Chat / Spaces visual reference. A design reference, not a standalone replacement application.",
+      "inlined": false,
+      "copied": false
+    }
+  ]
+}

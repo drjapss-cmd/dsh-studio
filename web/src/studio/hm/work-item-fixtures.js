@@ -14,20 +14,12 @@ export const HASHES = Object.freeze({
   planPrevious: '0b7119cb57a71100c9b66421d88fedc3137420bac1510ece45a3b20b96c25e3d',
 })
 
-/** Project metadata that DSH projects do not carry: template (decides the vocabulary), linked apps, owner label. Keyed by the DSH project id. */
+/** Project metadata that DSH projects do not carry: the template id and the exact version the project was created with (the definition lives in project-templates.js), linked apps, owner label. Keyed by the DSH project id. */
 export const PROJECT_META = Object.freeze({
-  'proj-runtime': Object.freeze({ template: 'software_delivery', apps: Object.freeze(['Hey Mogul Command Center']), owner: 'PM Coordinator', status: 'active', location: 'loc-qa-sandbox', pinned: true }),
-  'proj-q4-credentialing': Object.freeze({ template: 'business_operations', apps: Object.freeze(['Mogul Credentialing']), owner: 'Credentialing lead', status: 'active', location: 'loc-qa-sandbox', pinned: false }),
-  'proj-community-education': Object.freeze({ template: 'marketing_campaign', apps: Object.freeze(['Mogul Marketing']), owner: 'Marketing lead', status: 'active', location: 'loc-qa-sandbox', pinned: false }),
+  'proj-runtime': Object.freeze({ template: 'software_delivery', template_version: 1, apps: Object.freeze(['Hey Mogul Command Center']), owner: 'PM Coordinator', status: 'active', location: 'loc-qa-sandbox', pinned: true }),
+  'proj-q4-credentialing': Object.freeze({ template: 'business_operations', template_version: 1, apps: Object.freeze(['Mogul Credentialing']), owner: 'Credentialing lead', status: 'active', location: 'loc-qa-sandbox', pinned: false }),
+  'proj-community-education': Object.freeze({ template: 'marketing_campaign', template_version: 1, apps: Object.freeze(['Mogul Marketing']), owner: 'Marketing lead', status: 'active', location: 'loc-qa-sandbox', pinned: false }),
 })
-
-/** The vocabulary of each template over the SAME canonical kinds (spec §8.1 / P34): label shown for a kind, by template. The kind itself never changes. */
-export const TEMPLATE_VOCABULARY = Object.freeze({
-  software_delivery: Object.freeze({ label: 'Software delivery', epic: 'Epic', feature: 'Feature', story: 'Story', task: 'Task', bug: 'Bug', spike: 'Spike', hierarchy: 'Epic → Story → Task' }),
-  business_operations: Object.freeze({ label: 'Business operations', epic: 'Initiative', feature: 'Workstream', story: 'Work package', task: 'Task', bug: 'Issue', spike: 'Investigation', hierarchy: 'Workstream → Task' }),
-  marketing_campaign: Object.freeze({ label: 'Marketing campaign', epic: 'Phase', feature: 'Phase', story: 'Deliverable', task: 'Task', bug: 'Issue', spike: 'Investigation', hierarchy: 'Phase → Deliverable → Task' }),
-})
-export const vocabularyFor = template => TEMPLATE_VOCABULARY[template] ?? TEMPLATE_VOCABULARY.software_delivery
 
 /** The versioned plan artifact of proj-runtime (P35 header): one plan, no second plan store. */
 export const PLAN_FIXTURE = Object.freeze({

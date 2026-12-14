@@ -18,6 +18,8 @@ import { CopyId } from './copy-id.js'
 import {
   CANCELLED_BLOCKER_REASON, DONE_DISCLAIMER, LINKS_NEVER_BLOCK, NOT_RECORDED, READ_ONLY_REASON, boardColumnLabel, briefPatch, cardDetailModel, dependsOnPatch, inboxPath, linkAddCheck, linksPatch,
 } from './card-detail-model.js'
+import { DocCardLinks, useDocLibrary, useDocViewer } from './doc-views.js'
+import { caseCountsOf, casesPath, requirementRefOf } from './projects-model.js'
 import { workItemFixture } from './work-item-fixtures.js'
 
 const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2'
@@ -136,6 +138,9 @@ export function CardDetail({ task, tasks, state = {}, onPatch, onOpenCard, navig
   const editable = model.cancelled === null && writable
   const editReason = model.cancelled !== null ? model.cancelled.disabledReason : (readOnly === true ? 'Read-only view: you cannot edit this card.' : (typeof onPatch !== 'function' ? 'No save handler is attached to this screen, so nothing can be edited here.' : ''))
 
+  /* The documents linked to this card: the SAME canonical library every other surface reads (doc-links.js). The detail opens INLINE (this component often sits inside the card drawer, itself a dialog). */
+  const library = useDocLibrary(state?.requirements === undefined ? undefined : state)
+  const docViewer = useDocViewer({ library, route, navigate, onOpenWorkItem: onOpenCard, mode: 'inline' })
   const [errors, setErrors] = React.useState({})
   const [busy, setBusy] = React.useState('')
   const [title, setTitle] = React.useState(text(task.title))
@@ -154,6 +159,9 @@ export function CardDetail({ task, tasks, state = {}, onPatch, onOpenCard, navig
     try { await onPatch(patch); return true } catch (cause) { setErrors(previous => ({ ...previous, [key]: message(cause) })); return false } finally { setBusy('') }
   }
   const idOf = name => `hm-detail-${task.id}-${name}`
+  const scopeOfRoute = { workspaceId: route?.workspaceId, locationId: route?.locationId }
+  const reqRef = requirementRefOf(state?.requirements, task, scopeOfRoute)
+  const caseCounts = caseCountsOf(task)
   const summary = model.summary
   const rel = model.relations
   const ev = model.evidence
@@ -357,6 +365,20 @@ export function CardDetail({ task, tasks, state = {}, onPatch, onOpenCard, navig
       rel.related.length === 0 ? h('p', { className: 'm-0 text-sm text-slate-700 dark:text-slate-300' }, `Related links: ${NOT_RECORDED}`) : h('ul', { className: 'm-0 flex list-disc flex-col gap-1 pl-5 text-sm text-slate-800 dark:text-slate-200', 'data-hm-related': '' },
         rel.related.map((entry, index) => h('li', { key: index, className: 'break-words' }, `${entry.label}: ${entry.targetLabel}`)))),
 
+    /* The legacy Requirement this card references: an explicit compatibility reference with its feature point and acceptance criteria, never a card type and never dropped. */
+    h('div', { className: 'flex min-w-0 flex-col gap-2', 'data-hm-relations': 'requirement', 'data-hm-requirement-ref': reqRef === null ? '' : reqRef.id },
+      h('h4', { className: SUB }, 'Legacy requirement (compatibility reference)'),
+      reqRef === null ? h('p', { className: 'm-0 text-sm text-slate-700 dark:text-slate-300' }, 'This card references no legacy requirement.')
+        : h('div', { className: 'flex min-w-0 flex-col gap-1' },
+          h('p', { className: 'm-0 break-words text-sm text-slate-800 dark:text-slate-200', 'data-hm-requirement-label': '' }, reqRef.label),
+          reqRef.pointId === '' ? null : h('p', { className: `m-0 ${MUTED}` }, `Feature point ${reqRef.pointId}${reqRef.pointTitle === '' ? '' : `: ${reqRef.pointTitle}`}`),
+          reqRef.criteria.length === 0 ? null : h('ul', { className: 'm-0 flex list-disc flex-col gap-0 pl-5 text-sm text-slate-800 dark:text-slate-200', 'data-hm-requirement-criteria': '' }, reqRef.criteria.map((item, index) => h('li', { key: index, className: 'break-words' }, item))),
+          typeof navigate === 'function' && reqRef.known ? h('div', null, h('button', { type: 'button', className: BUTTON, 'data-hm-open-requirement': reqRef.id, onClick: () => navigate(reqRef.path) }, 'Open in Requirements')) : null),
+      h('p', { className: `m-0 ${MUTED}` }, 'A Requirement is not a card type: this reference keeps the old id so nothing is lost. The request, plan and Brief of the work are this card and its parents.')),
+
+    h(DocCardLinks, { library, cardId: task.id, viewer: docViewer }),
+    docViewer.element,
+
     h('div', { className: 'flex min-w-0 flex-col gap-1', 'data-hm-relations': 'review-owner' },
       h('h4', { className: SUB }, 'Review Owner'),
       h('p', { className: 'm-0 text-sm text-slate-800 dark:text-slate-200', 'data-hm-review-owner': '' }, rel.reviewOwner.value === '' ? `Review Owner: ${NOT_RECORDED}` : `Review Owner: ${rel.reviewOwner.value}`),
@@ -414,6 +436,10 @@ export function CardDetail({ task, tasks, state = {}, onPatch, onOpenCard, navig
     h('p', { className: 'm-0 text-sm font-semibold text-slate-900 dark:text-slate-100', 'data-hm-done-disclaimer': '' }, ev.disclaimer),
     h('ul', { className: 'm-0 flex list-none flex-col gap-2 p-0', 'data-hm-evidence-list': '' }, ev.rows.map(row => h(EvidenceRow, { key: row.id, row }))),
     h('p', { className: `m-0 ${MUTED}` }, `${ev.retryNote} ${READ_ONLY_REASON}.`),
+    h('div', { className: 'flex min-w-0 flex-col gap-2', 'data-hm-test-cases': String(caseCounts.total) },
+      h('h4', { className: SUB }, 'Test cases'),
+      h('p', { className: 'm-0 break-words text-sm text-slate-800 dark:text-slate-200', 'data-hm-test-case-counts': '' }, caseCounts.text),
+      caseCounts.total > 0 && typeof navigate === 'function' ? h('div', null, h('button', { type: 'button', className: BUTTON, 'data-hm-open-cases': task.id, 'aria-label': `Open the test cases of ${task.id} in the Test Cases library`, onClick: () => navigate(casesPath(scopeOfRoute, task.id)) }, 'Open its test cases')) : null),
     h('div', { className: 'flex min-w-0 flex-col gap-2', 'data-hm-needs-you': '' },
       h('div', { className: 'flex flex-wrap items-center gap-2' }, h('h4', { className: SUB }, 'Needs You'), ev.needsYou.length > 0 ? h(Fixture) : null),
       ev.needsYou.length === 0 ? h('p', { className: 'm-0 text-sm text-slate-700 dark:text-slate-300' }, 'No Needs You item is recorded for this card.')

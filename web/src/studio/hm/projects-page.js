@@ -7,6 +7,7 @@
    Filter state is kept in React state, not in the URL: routes.js lists only `view` and `issue` for the projects surface and this file does not widen it. */
 
 import { client } from '../context.js'
+import { DocSeedButton } from './doc-views.js'
 import { BTN, BTN_OFF, BTN_QUIET, FOCUS, PANEL, SMALL, TEXT, ProjectChip, SyntheticChip, ViewStateNotice, WorkCounts } from './project-tabs.js'
 import { FILTER_KEYS, PIN_NOTE, SEED_DISABLED_REASON, groupPinned, newProjectModel, projectsModel, readPinOverrides, writePinOverrides } from './projects-model.js'
 import { buildPath } from './routes.js'
@@ -71,6 +72,10 @@ function NewProjectDialog({ route, navigate, onClose }) {
       h('dl', { className: 'm-0 grid min-w-0 grid-cols-1 gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-3 sm:grid-cols-2', 'data-hm-newproject-review': template },
         h('div', { className: 'min-w-0' }, h('dt', { className: LABEL }, 'Project type'), h('dd', { className: 'm-0 text-sm text-slate-900 dark:text-slate-100', 'data-hm-newproject-type': '' }, model.current.label)),
         h('div', { className: 'min-w-0' }, h('dt', { className: LABEL }, 'Hierarchy'), h('dd', { className: 'm-0 break-words text-sm font-medium text-slate-900 dark:text-slate-100', 'data-hm-newproject-hierarchy': '' }, model.current.hierarchy)),
+        h('div', { className: 'min-w-0' }, h('dt', { className: LABEL }, 'Version'), h('dd', { className: 'm-0 text-sm text-slate-900 dark:text-slate-100', 'data-hm-newproject-version': '' }, `v${model.current.version}: a new project keeps this exact version`)),
+        h('div', { className: 'min-w-0' }, h('dt', { className: LABEL }, 'Tabs'), h('dd', { className: 'm-0 break-words text-sm text-slate-900 dark:text-slate-100', 'data-hm-newproject-tabs': '' }, model.current.tabs.join(' · '))),
+        h('div', { className: 'min-w-0' }, h('dt', { className: LABEL }, 'Board columns'), h('dd', { className: 'm-0 break-words text-sm text-slate-900 dark:text-slate-100', 'data-hm-newproject-columns': '' }, model.current.columns.join(' · '))),
+        h('div', { className: 'min-w-0' }, h('dt', { className: LABEL }, 'Evidence and gates'), h('dd', { className: 'm-0 break-words text-sm text-slate-900 dark:text-slate-100', 'data-hm-newproject-gates': '' }, [...model.current.evidence, ...model.current.gates].join(' · '))),
         h('div', { className: 'min-w-0 sm:col-span-2' }, h('dt', { className: LABEL }, 'Scope'), h('dd', { className: 'm-0 break-words text-sm text-slate-900 dark:text-slate-100', 'data-hm-newproject-scope': '' }, `${model.scope.workspace} · ${model.scope.location}`))),
       h('div', { className: 'flex min-w-0 flex-col gap-2', 'data-hm-newproject-actions': '' },
         h('p', { id: reasonId, role: 'note', className: 'min-w-0 break-words rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950 px-3 py-2 text-sm font-medium text-amber-900 dark:text-amber-200', 'data-hm-disabled-reason': 'create-project' }, model.createDisabledReason),
@@ -90,7 +95,7 @@ function ProjectCard({ row, pinned, onPin, route, navigate }) {
     h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2' },
       h('h2', { id: `hm-project-${row.id}`, className: 'min-w-0 break-words text-base font-semibold text-slate-900 dark:text-slate-100' }, row.name),
       row.key !== '' ? h(ProjectChip, {}, row.key) : null,
-      h(ProjectChip, { tone: 'accent', 'data-hm-row-template': row.template }, row.templateLabel),
+      h(ProjectChip, { tone: 'accent', 'data-hm-row-template': row.template, 'data-hm-row-template-version': String(row.templateVersion) }, `${row.templateLabel} v${row.templateVersion}`),
       h(ProjectChip, { 'data-hm-row-status': row.status }, row.statusLabel),
       row.isFixture ? h(SyntheticChip, {}) : null,
       pinned ? h(ProjectChip, { 'data-hm-row-pinned': '' }, 'Pinned (local)') : null),
@@ -159,8 +164,8 @@ export function ProjectsPage({ route, navigate, state, onRetry, initialFilters, 
       h('p', { className: TEXT }, 'DSH has no project in this workspace. This is a true empty list, not an error and not a hidden one.'),
       h('p', { className: TEXT }, 'The synthetic demo fixture is seeded by an admin with POST /demo/heymogul/seed. It creates three projects and their cards as ordinary DSH cards.'),
       h('div', { className: 'flex min-w-0 flex-col gap-2' },
-        h('div', {}, h('button', { type: 'button', className: BTN_OFF, 'aria-disabled': 'true', 'aria-describedby': 'hm-seed-reason', 'data-hm-seed-fixture': '', onClick: event => event.preventDefault() }, 'Seed demo fixture')),
-        h('p', { id: 'hm-seed-reason', className: SMALL, 'data-hm-disabled-reason': 'seed-fixture' }, SEED_DISABLED_REASON)))
+        h(DocSeedButton, { fixture: true, label: 'Seed demo fixture', onDone: retry }),
+        h('p', { id: 'hm-seed-reason', className: SMALL, 'data-hm-seed-note': 'seed-fixture' }, SEED_DISABLED_REASON)))
   } else {
     body = h(React.Fragment, null,
       h('section', { className: `${PANEL} flex flex-col gap-3`, 'aria-label': 'Filter projects', 'data-hm-filters': '' },

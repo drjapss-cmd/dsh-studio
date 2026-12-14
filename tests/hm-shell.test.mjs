@@ -102,7 +102,7 @@ test('accountMenuModel: the declared rows, disabled ones carry their reason; Cla
   }
   assert.ok(rows.every(row => row.result === 'navigate' && row.surface && row.hint), 'every account row navigates and has a hint')
   assert.deepEqual(rows.find(row => row.id === 'platform-admin').query, { section: 'host', group: 'plugins' })
-  assert.equal(rows.find(row => row.id === 'workspace-settings').query, undefined)
+  assert.deepEqual(rows.find(row => row.id === 'workspace-settings').query, { section: 'host', group: 'workspaces' }, 'Workspace Settings is the DSH host\'s workspaces destination, not Studio Settings (P03A: three distinct settings destinations)')
   assert.ok(!rows.some(row => /classic/i.test(row.id + row.label)))
   assert.ok(!accountMenuModel({ onClassic() {} }).some(row => row.id === 'classic'), 'a stray onClassic is ignored')
 })
@@ -373,7 +373,7 @@ test('account menu: disabled rows are aria-disabled with their reason as visible
   const html = await render({ route: routeFor('inbox'), initialWidth: 1280, initialOpen: 'account', onClassic: noop }) // a stray onClassic must be ignored
   assert.equal(attrOf(tagWith(html, 'data-hm-account-trigger')[0], 'aria-expanded'), 'true')
   const rows = tagWith(html, 'data-hm-account-item=')
-  assert.deepEqual(rows.map(tag => attrOf(tag, 'data-hm-account-item')), ['personal-settings', 'platform-admin', 'account-settings', 'workspace-settings'])
+  assert.deepEqual(rows.map(tag => attrOf(tag, 'data-hm-account-item')), ['personal-settings', 'platform-admin', 'account-settings', 'workspace-settings', 'dashboard', 'studio-settings'])
   for (const entry of ACCOUNT_MENU) {
     const tag = rows.find(row => attrOf(row, 'data-hm-account-item') === entry.id)
     if (entry.result === 'disabled') {
@@ -419,7 +419,7 @@ test('mobile account menu (the header avatar): persona, account rows with their 
   assert.ok(!html.includes('data-hm-mobile-sheet="more"') && !html.includes('data-hm-pin='))
   assert.equal(attrOf(tagWith(html, 'data-hm-account-trigger')[0], 'aria-expanded'), 'true')
   assert.match(html, /<div[^>]*data-hm-account-menu/)
-  assert.deepEqual(tagWith(html, 'data-hm-account-item=').map(tag => attrOf(tag, 'data-hm-account-item')), ['personal-settings', 'platform-admin', 'account-settings', 'workspace-settings'])
+  assert.deepEqual(tagWith(html, 'data-hm-account-item=').map(tag => attrOf(tag, 'data-hm-account-item')), ['personal-settings', 'platform-admin', 'account-settings', 'workspace-settings', 'dashboard', 'studio-settings'])
   for (const entry of ACCOUNT_MENU) assert.ok(html.includes(entry.hint), `${entry.id} hint is visible in the menu`)
   assert.deepEqual(tagWith(html, 'data-hm-more-open=').map(tag => attrOf(tag, 'data-hm-more-open')), ['sites', 'knowledge', 'automation'])
   assert.ok(html.includes('Help · this demonstration'))
@@ -473,7 +473,7 @@ test('with NO optional props nothing new renders and the account menu is the per
   for (const hook of ['data-hm-header-extras', 'data-hm-identity', 'data-hm-auth-action', 'data-hm-workspace-action', 'data-hm-appearance', 'data-hm-classic']) assert.ok(!html.includes(hook), hook)
   assert.ok(html.includes('Demo persona (fixture)'))
   assert.ok(!html.includes('DSH session'))
-  assert.deepEqual(tagWith(html, 'data-hm-account-item=').map(tag => attrOf(tag, 'data-hm-account-item')), ['personal-settings', 'platform-admin', 'account-settings', 'workspace-settings'])
+  assert.deepEqual(tagWith(html, 'data-hm-account-item=').map(tag => attrOf(tag, 'data-hm-account-item')), ['personal-settings', 'platform-admin', 'account-settings', 'workspace-settings', 'dashboard', 'studio-settings'])
   assert.match(attrOf(tagWith(html, 'data-hm-shell=')[0], 'style'), /color-scheme:light/)
   assert.ok(!/data-theme=/.test(tagWith(html, 'data-hm-shell=')[0]))
   const mobile = await render({ route: routeFor('inbox'), initialWidth: 480 })
@@ -567,7 +567,7 @@ test('mobile account menu with every optional prop: identity, auth, Workspace, A
   assert.ok(html.indexOf('data-hm-workspace-action') > html.indexOf('data-hm-account-item'))
   assert.ok(html.indexOf('data-hm-appearance=') > html.indexOf('data-hm-workspace-action'))
   assert.equal(tagWith(html, 'data-hm-workspace-action=').filter(tag => tag.startsWith('<a')).length, 2)
-  assert.deepEqual(tagWith(html, 'data-hm-account-item=').map(tag => attrOf(tag, 'data-hm-account-item')), ['personal-settings', 'platform-admin', 'account-settings', 'workspace-settings'])
+  assert.deepEqual(tagWith(html, 'data-hm-account-item=').map(tag => attrOf(tag, 'data-hm-account-item')), ['personal-settings', 'platform-admin', 'account-settings', 'workspace-settings', 'dashboard', 'studio-settings'])
   assert.ok(html.includes('Plugins, Plugin Market, models (DSH host)'))
   assert.ok(!html.includes('data-hm-classic'))
 })
@@ -579,7 +579,7 @@ test('account rows all navigate: paths carry the row query inside the current sc
   const rows = accountMenuModel()
   assert.equal(accountRowPath(route, rows.find(row => row.id === 'platform-admin')), '/w/ws-heymogul/l/loc-qa-sandbox/workspace-settings?section=host&group=plugins')
   assert.equal(accountRowPath(route, rows.find(row => row.id === 'personal-settings')), '/w/ws-heymogul/l/loc-qa-sandbox/workspace-settings?section=host&group=settings')
-  assert.equal(accountRowPath(route, rows.find(row => row.id === 'workspace-settings')), '/w/ws-heymogul/l/loc-qa-sandbox/workspace-settings')
+  assert.equal(accountRowPath(route, rows.find(row => row.id === 'workspace-settings')), '/w/ws-heymogul/l/loc-qa-sandbox/workspace-settings?section=host&group=workspaces')
   for (const row of rows) assert.ok(parsePath(accountRowPath(route, row)).ok, row.id)
   assert.equal(accountRowPath(route, { id: 'x', result: 'disabled', reason: 'because' }), '')
 })

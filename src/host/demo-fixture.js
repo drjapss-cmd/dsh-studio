@@ -15,9 +15,9 @@ import { createHash } from 'node:crypto'
 export const fixtureSha = seed => createHash('sha1').update(`heymogul-demo:${seed}`).digest('hex')
 
 export const DEMO_PROJECTS = Object.freeze([
-  Object.freeze({ id: 'proj-runtime', key: 'RUN', name: 'HeyMogul Agent Runtime', lead: 'PM Coordinator', description: 'software_delivery · synthetic fixture · linked app: Hey Mogul Command Center', status: 'active' }),
-  Object.freeze({ id: 'proj-q4-credentialing', key: 'CRED', name: 'Q4 Provider Credentialing', lead: 'Credentialing lead', description: 'business_operations · synthetic fixture · linked app: Mogul Credentialing', status: 'active' }),
-  Object.freeze({ id: 'proj-community-education', key: 'EDU', name: 'Spring Community Education', lead: 'Marketing lead', description: 'marketing_campaign · synthetic fixture · non-PHI content', status: 'active' }),
+  Object.freeze({ id: 'proj-runtime', key: 'RUN', name: 'HeyMogul Agent Runtime', lead: 'PM Coordinator', description: 'software_delivery · synthetic fixture · linked app: Hey Mogul Command Center', status: 'active', template_id: 'software_delivery', template_version: 1 }),
+  Object.freeze({ id: 'proj-q4-credentialing', key: 'CRED', name: 'Q4 Provider Credentialing', lead: 'Credentialing lead', description: 'business_operations · synthetic fixture · linked app: Mogul Credentialing', status: 'active', template_id: 'business_operations', template_version: 1 }),
+  Object.freeze({ id: 'proj-community-education', key: 'EDU', name: 'Spring Community Education', lead: 'Marketing lead', description: 'marketing_campaign · synthetic fixture · non-PHI content', status: 'active', template_id: 'marketing_campaign', template_version: 1 }),
 ])
 
 const SLICES = Object.freeze([
@@ -85,6 +85,9 @@ export async function seedHeyMogulDemo(store, { createTasks, applyConfig, upsert
   const present = snapshot.tasks.some(task => task.id === 'epic-slice-1')
   // COMPLETE = the last step ran (task-11 is cancelled). Cards present but not complete means an earlier run was interrupted: finish it, never leave a half fixture.
   const complete = snapshot.tasks.some(task => task.id === 'task-11' && task.v8?.cancelled)
+  /* A fixture seeded before project records carried their template reference gets just that reference added (nothing else about the project changes), so its Board moves are judged by the template it shows. */
+  const missingRef = DEMO_PROJECTS.filter(project => (snapshot.config.projects ?? []).some(entry => entry.id === project.id && entry.template_id === undefined))
+  if (missingRef.length > 0) await applyConfig(store, { projects: missingRef.reduce((list, project) => upsertById(list, { id: project.id, template_id: project.template_id, template_version: project.template_version }), snapshot.config.projects ?? []) })
   if (present && complete) return { seeded: false, reason: 'The HeyMogul demo fixture is already present.', projects: DEMO_PROJECTS.map(project => project.id) }
   let created = []
   if (!present) {

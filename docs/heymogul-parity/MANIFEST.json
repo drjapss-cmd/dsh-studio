@@ -1,0 +1,691 @@
+{
+  "schema": "dsh-studio.artifact-manifest@1",
+  "packageId": "heymogul-parity",
+  "sourceRoot": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213",
+  "copyRoot": "docs/heymogul-parity",
+  "entries": [
+    {
+      "artifactId": "art-parity-readme",
+      "title": "Parity package README (owner decisions locked, handoff order)",
+      "type": "guide",
+      "origin": "package",
+      "synthetic": false,
+      "version": "v2",
+      "sha256": "fc71784e6dd0344da79ea3700a17624021d3f9afd77fa56dbd2227b4ac17dcbd",
+      "bytes": 6664,
+      "ref": "artifact://art-parity-readme@v2#sha256:fc71784e6dd0",
+      "inline": true,
+      "source": {
+        "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/README.md",
+        "rel": "README.md"
+      },
+      "copy": "docs/heymogul-parity/README.md",
+      "createdAt": "2026-12-14T20:37:14.206Z",
+      "updatedAt": "2026-12-14T22:31:48.268Z",
+      "routes": [
+        "projects",
+        "project",
+        "chat",
+        "inbox",
+        "processes",
+        "apps"
+      ],
+      "surfaces": [
+        "project:decisions",
+        "shell:rail"
+      ],
+      "versions": [
+        {
+          "version": "v1",
+          "sha256": "a6d45b63aa6e007e6aa6abfe89cdc1915b6c1740664cfabbf6b6f1391c19666d",
+          "bytes": 6440,
+          "at": "2026-12-14T20:37:14.206Z",
+          "state": "superseded",
+          "supersededAt": "2026-12-14T22:31:48.268Z",
+          "supersededBy": "artifact://art-parity-readme@v2#sha256:fc71784e6dd0"
+        },
+        {
+          "version": "v2",
+          "sha256": "fc71784e6dd0344da79ea3700a17624021d3f9afd77fa56dbd2227b4ac17dcbd",
+          "bytes": 6664,
+          "at": "2026-12-14T22:31:48.268Z",
+          "state": "current"
+        }
+      ]
+    },
+    {
+      "artifactId": "art-parity-spec",
+      "title": "UI preservation and DSH parity specification",
+      "type": "specification",
+      "origin": "package",
+      "synthetic": false,
+      "version": "v2",
+      "sha256": "9e7b9faa5b27f9cfbf0a5030eb20f831ffa6ee32ba17fc0fefb0e2cdfbfc811e",
+      "bytes": 36690,
+      "ref": "artifact://art-parity-spec@v2#sha256:9e7b9faa5b27",
+      "inline": true,
+      "source": {
+        "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/HEYMOGUL-UI-PRESERVATION-AND-DSH-PARITY-SPEC.md",
+        "rel": "HEYMOGUL-UI-PRESERVATION-AND-DSH-PARITY-SPEC.md"
+      },
+      "copy": "docs/heymogul-parity/HEYMOGUL-UI-PRESERVATION-AND-DSH-PARITY-SPEC.md",
+      "createdAt": "2026-12-14T20:35:24.129Z",
+      "updatedAt": "2026-12-14T22:31:48.264Z",
+      "routes": [
+        "inbox",
+        "chat",
+        "chat-group",
+        "projects",
+        "project",
+        "processes",
+        "team",
+        "team-routing",
+        "apps",
+        "knowledge",
+        "workspace-settings"
+      ],
+      "surfaces": [
+        "project:overview",
+        "project:artifacts",
+        "project:decisions",
+        "project:runs",
+        "card-detail:relations"
+      ],
+      "versions": [
+        {
+          "version": "v1",
+          "sha256": "5e4327b7d54d5d2ea6053f375b77d2486d438622110972f3ac208145279a8818",
+          "bytes": 35409,
+          "at": "2026-12-14T20:35:24.129Z",
+          "state": "superseded",
+          "supersededAt": "2026-12-14T22:31:48.264Z",
+          "supersededBy": "artifact://art-parity-spec@v2#sha256:9e7b9faa5b27"
+        },
+        {
+          "version": "v2",
+          "sha256": "9e7b9faa5b27f9cfbf0a5030eb20f831ffa6ee32ba17fc0fefb0e2cdfbfc811e",
+          "bytes": 36690,
+          "at": "2026-12-14T22:31:48.264Z",
+          "state": "current"
+        }
+      ]
+    },
+    {
+      "artifactId": "art-prompt-p00",
+      "title": "P00 Baseline and provenance",
+      "type": "prompt",
+      "origin": "package",
+      "synthetic": false,
+      "version": "v1",
+      "sha256": "0b596ba4b49f4c300cf5a1e202dd87bc23f5493c445af70c2fe80a2759ba765c",
+      "bytes": 2767,
+      "ref": "artifact://art-prompt-p00@v1#sha256:0b596ba4b49f",
+      "inline": true,
+      "source": {
+        "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/prompts/P00-BASELINE-AND-PROVENANCE.md",
+        "rel": "prompts/P00-BASELINE-AND-PROVENANCE.md"
+      },
+      "copy": "docs/heymogul-parity/prompts/P00-BASELINE-AND-PROVENANCE.md",
+      "createdAt": "2026-12-13T12:26:16.786Z",
+      "updatedAt": "2026-12-13T12:26:16.786Z",
+      "routes": [],
+      "surfaces": [
+        "provenance"
+      ],
+      "versions": [
+        {
+          "version": "v1",
+          "sha256": "0b596ba4b49f4c300cf5a1e202dd87bc23f5493c445af70c2fe80a2759ba765c",
+          "bytes": 2767,
+          "at": "2026-12-13T12:26:16.786Z",
+          "state": "current"
+        }
+      ]
+    },
+    {
+      "artifactId": "art-prompt-p01",
+      "title": "P01 HeyMogul shell and navigation",
+      "type": "prompt",
+      "origin": "package",
+      "synthetic": false,
+      "version": "v1",
+      "sha256": "fb466d1936165741c506c53bb0abc2e788a9ac36a695c296129e67f5583bbd07",
+      "bytes": 4668,
+      "ref": "artifact://art-prompt-p01@v1#sha256:fb466d193616",
+      "inline": true,
+      "source": {
+        "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/prompts/P01-HEYMOGUL-SHELL-AND-NAVIGATION.md",
+        "rel": "prompts/P01-HEYMOGUL-SHELL-AND-NAVIGATION.md"
+      },
+      "copy": "docs/heymogul-parity/prompts/P01-HEYMOGUL-SHELL-AND-NAVIGATION.md",
+      "createdAt": "2026-12-14T19:52:27.273Z",
+      "updatedAt": "2026-12-14T19:52:27.273Z",
+      "routes": [
+        "apps",
+        "automation",
+        "workspace-settings"
+      ],
+      "surfaces": [
+        "shell:rail",
+        "shell:account-menu"
+      ],
+      "versions": [
+        {
+          "version": "v1",
+          "sha256": "fb466d1936165741c506c53bb0abc2e788a9ac36a695c296129e67f5583bbd07",
+          "bytes": 4668,
+          "at": "2026-12-14T19:52:27.273Z",
+          "state": "current"
+        }
+      ]
+    },
+    {
+      "artifactId": "art-prompt-p02",
+      "title": "P02 Canonical card contract and safety",
+      "type": "prompt",
+      "origin": "package",
+      "synthetic": false,
+      "version": "v1",
+      "sha256": "8cb83d9542b1906da0d8a77fb8ef731dd7fb51074467b7e08d6f097d3a97f0b3",
+      "bytes": 5853,
+      "ref": "artifact://art-prompt-p02@v1#sha256:8cb83d9542b1",
+      "inline": true,
+      "source": {
+        "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/prompts/P02-CANONICAL-CARD-CONTRACT-AND-SAFETY.md",
+        "rel": "prompts/P02-CANONICAL-CARD-CONTRACT-AND-SAFETY.md"
+      },
+      "copy": "docs/heymogul-parity/prompts/P02-CANONICAL-CARD-CONTRACT-AND-SAFETY.md",
+      "createdAt": "2026-12-13T12:33:58.255Z",
+      "updatedAt": "2026-12-13T12:33:58.255Z",
+      "routes": [
+        "projects",
+        "project"
+      ],
+      "surfaces": [
+        "card-detail:relations",
+        "board:moves"
+      ],
+      "versions": [
+        {
+          "version": "v1",
+          "sha256": "8cb83d9542b1906da0d8a77fb8ef731dd7fb51074467b7e08d6f097d3a97f0b3",
+          "bytes": 5853,
+          "at": "2026-12-13T12:33:58.255Z",
+          "state": "current"
+        }
+      ]
+    },
+    {
+      "artifactId": "art-prompt-p03",
+      "title": "P03 Projects, Board and card detail",
+      "type": "prompt",
+      "origin": "package",
+      "synthetic": false,
+      "version": "v1",
+      "sha256": "619d291a89df10619f8c55679e00c7c2d14b8d44e32378422508d2322f9f8567",
+      "bytes": 6949,
+      "ref": "artifact://art-prompt-p03@v1#sha256:619d291a89df",
+      "inline": true,
+      "source": {
+        "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/prompts/P03-PROJECTS-BOARD-AND-CARD-DETAIL.md",
+        "rel": "prompts/P03-PROJECTS-BOARD-AND-CARD-DETAIL.md"
+      },
+      "copy": "docs/heymogul-parity/prompts/P03-PROJECTS-BOARD-AND-CARD-DETAIL.md",
+      "createdAt": "2026-12-14T20:31:14.121Z",
+      "updatedAt": "2026-12-14T20:31:14.121Z",
+      "routes": [
+        "projects",
+        "project"
+      ],
+      "surfaces": [
+        "project:overview",
+        "project:artifacts",
+        "project:decisions",
+        "project:runs",
+        "card-detail:relations"
+      ],
+      "versions": [
+        {
+          "version": "v1",
+          "sha256": "619d291a89df10619f8c55679e00c7c2d14b8d44e32378422508d2322f9f8567",
+          "bytes": 6949,
+          "at": "2026-12-14T20:31:14.121Z",
+          "state": "current"
+        }
+      ]
+    },
+    {
+      "artifactId": "art-prompt-p03a",
+      "title": "P03A Studio destinations, Project Templates and traceability",
+      "type": "prompt",
+      "origin": "package",
+      "synthetic": false,
+      "version": "v2",
+      "sha256": "5124d0409bfbf76280db56411fe9d3eb1851cf7ae873cd8932befb5b03971ea9",
+      "bytes": 15777,
+      "ref": "artifact://art-prompt-p03a@v2#sha256:5124d0409bfb",
+      "inline": true,
+      "source": {
+        "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/prompts/P03A-STUDIO-DESTINATIONS-PROJECT-TEMPLATES-AND-TRACEABILITY.md",
+        "rel": "prompts/P03A-STUDIO-DESTINATIONS-PROJECT-TEMPLATES-AND-TRACEABILITY.md"
+      },
+      "copy": "docs/heymogul-parity/prompts/P03A-STUDIO-DESTINATIONS-PROJECT-TEMPLATES-AND-TRACEABILITY.md",
+      "createdAt": "2026-12-14T20:37:14.206Z",
+      "updatedAt": "2026-12-14T22:32:44.056Z",
+      "routes": [
+        "projects",
+        "project",
+        "knowledge",
+        "apps",
+        "workspace-settings"
+      ],
+      "surfaces": [
+        "project:overview",
+        "project:artifacts",
+        "project:decisions",
+        "project:runs",
+        "card-detail:relations",
+        "chat:references",
+        "more:drive (proposed)"
+      ],
+      "versions": [
+        {
+          "version": "v1",
+          "sha256": "77e2576668b64541ac8be7cf7710b3a0c20f09add65ea153405590ffbcf3318a",
+          "bytes": 14615,
+          "at": "2026-12-14T20:37:14.206Z",
+          "state": "superseded",
+          "supersededAt": "2026-12-14T22:32:44.056Z",
+          "supersededBy": "artifact://art-prompt-p03a@v2#sha256:5124d0409bfb"
+        },
+        {
+          "version": "v2",
+          "sha256": "5124d0409bfbf76280db56411fe9d3eb1851cf7ae873cd8932befb5b03971ea9",
+          "bytes": 15777,
+          "at": "2026-12-14T22:32:44.056Z",
+          "state": "current"
+        }
+      ]
+    },
+    {
+      "artifactId": "art-prompt-p04",
+      "title": "P04 Chat and Inbox",
+      "type": "prompt",
+      "origin": "package",
+      "synthetic": false,
+      "version": "v1",
+      "sha256": "54bb9594ca6d715eab39695b8c3473a7dc93f9e8f9f0390355aff9439015fe17",
+      "bytes": 7776,
+      "ref": "artifact://art-prompt-p04@v1#sha256:54bb9594ca6d",
+      "inline": true,
+      "source": {
+        "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/prompts/P04-CHAT-AND-INBOX.md",
+        "rel": "prompts/P04-CHAT-AND-INBOX.md"
+      },
+      "copy": "docs/heymogul-parity/prompts/P04-CHAT-AND-INBOX.md",
+      "createdAt": "2026-12-14T19:52:27.273Z",
+      "updatedAt": "2026-12-14T19:52:27.273Z",
+      "routes": [
+        "inbox",
+        "chat",
+        "chat-group"
+      ],
+      "surfaces": [
+        "chat:spaces",
+        "chat:references"
+      ],
+      "versions": [
+        {
+          "version": "v1",
+          "sha256": "54bb9594ca6d715eab39695b8c3473a7dc93f9e8f9f0390355aff9439015fe17",
+          "bytes": 7776,
+          "at": "2026-12-14T19:52:27.273Z",
+          "state": "current"
+        }
+      ]
+    },
+    {
+      "artifactId": "art-prompt-p05",
+      "title": "P05 Processes, executions and team routing",
+      "type": "prompt",
+      "origin": "package",
+      "synthetic": false,
+      "version": "v1",
+      "sha256": "345f9b50ed4b1c13543465e0a72a5f351a20534eb2744bb854f03af1d97f639e",
+      "bytes": 9098,
+      "ref": "artifact://art-prompt-p05@v1#sha256:345f9b50ed4b",
+      "inline": true,
+      "source": {
+        "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/prompts/P05-PROCESSES-EXECUTIONS-AND-TEAM-ROUTING.md",
+        "rel": "prompts/P05-PROCESSES-EXECUTIONS-AND-TEAM-ROUTING.md"
+      },
+      "copy": "docs/heymogul-parity/prompts/P05-PROCESSES-EXECUTIONS-AND-TEAM-ROUTING.md",
+      "createdAt": "2026-12-14T19:52:27.272Z",
+      "updatedAt": "2026-12-14T19:52:27.272Z",
+      "routes": [
+        "processes",
+        "team",
+        "team-routing"
+      ],
+      "surfaces": [
+        "project:runs"
+      ],
+      "versions": [
+        {
+          "version": "v1",
+          "sha256": "345f9b50ed4b1c13543465e0a72a5f351a20534eb2744bb854f03af1d97f639e",
+          "bytes": 9098,
+          "at": "2026-12-14T19:52:27.272Z",
+          "state": "current"
+        }
+      ]
+    },
+    {
+      "artifactId": "art-prompt-p06",
+      "title": "P06 Contract tests and visual verification",
+      "type": "prompt",
+      "origin": "package",
+      "synthetic": false,
+      "version": "v2",
+      "sha256": "d852858d4196c06f1c195b29e54f53b313a11bc1cea006eb0a5ccc5fe4680e43",
+      "bytes": 12470,
+      "ref": "artifact://art-prompt-p06@v2#sha256:d852858d4196",
+      "inline": true,
+      "source": {
+        "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/prompts/P06-CONTRACT-TESTS-AND-VISUAL-VERIFICATION.md",
+        "rel": "prompts/P06-CONTRACT-TESTS-AND-VISUAL-VERIFICATION.md"
+      },
+      "copy": "docs/heymogul-parity/prompts/P06-CONTRACT-TESTS-AND-VISUAL-VERIFICATION.md",
+      "createdAt": "2026-12-14T20:37:14.207Z",
+      "updatedAt": "2026-12-14T22:32:44.053Z",
+      "routes": [
+        "inbox",
+        "chat",
+        "chat-group",
+        "projects",
+        "project",
+        "processes",
+        "team",
+        "team-routing",
+        "apps",
+        "knowledge",
+        "workspace-settings"
+      ],
+      "surfaces": [
+        "project:runs",
+        "card-detail:relations"
+      ],
+      "versions": [
+        {
+          "version": "v1",
+          "sha256": "00801e99e50e946646936522585fb6174c895e28a5d62d0ecef243a39b898533",
+          "bytes": 9761,
+          "at": "2026-12-14T20:37:14.207Z",
+          "state": "superseded",
+          "supersededAt": "2026-12-14T22:32:44.053Z",
+          "supersededBy": "artifact://art-prompt-p06@v2#sha256:d852858d4196"
+        },
+        {
+          "version": "v2",
+          "sha256": "d852858d4196c06f1c195b29e54f53b313a11bc1cea006eb0a5ccc5fe4680e43",
+          "bytes": 12470,
+          "at": "2026-12-14T22:32:44.053Z",
+          "state": "current"
+        }
+      ]
+    },
+    {
+      "artifactId": "art-review-p03",
+      "title": "P03 / P03A independent re-review checklist (2026-12-14)",
+      "type": "review_report",
+      "origin": "package",
+      "synthetic": false,
+      "version": "v2",
+      "sha256": "569bcbeb2c1810d56e404897a6c2fd29b1698bf0b109e08ca140b88a75a2a848",
+      "bytes": 8723,
+      "ref": "artifact://art-review-p03@v2#sha256:569bcbeb2c18",
+      "inline": true,
+      "source": {
+        "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/reviews/P03-INDEPENDENT-REVIEW-CHECKLIST-20261214.md",
+        "rel": "reviews/P03-INDEPENDENT-REVIEW-CHECKLIST-20261214.md"
+      },
+      "copy": "docs/heymogul-parity/reviews/P03-INDEPENDENT-REVIEW-CHECKLIST-20261214.md",
+      "createdAt": "2026-12-14T20:35:58.175Z",
+      "updatedAt": "2026-12-14T22:31:48.264Z",
+      "routes": [
+        "projects",
+        "project"
+      ],
+      "surfaces": [
+        "project:artifacts",
+        "project:decisions"
+      ],
+      "versions": [
+        {
+          "version": "v1",
+          "sha256": "8d179da32db7ca99fe509df86c1d2b0585337ad7793b9f88932364dd07baf2f3",
+          "bytes": 8002,
+          "at": "2026-12-14T20:35:58.175Z",
+          "state": "superseded",
+          "supersededAt": "2026-12-14T22:31:48.264Z",
+          "supersededBy": "artifact://art-review-p03@v2#sha256:569bcbeb2c18"
+        },
+        {
+          "version": "v2",
+          "sha256": "569bcbeb2c1810d56e404897a6c2fd29b1698bf0b109e08ca140b88a75a2a848",
+          "bytes": 8723,
+          "at": "2026-12-14T22:31:48.264Z",
+          "state": "current"
+        }
+      ]
+    },
+    {
+      "artifactId": "art-design-comms",
+      "title": "Frozen mockup: unified communications hub (P04 Chat / Spaces)",
+      "type": "design_reference",
+      "origin": "package",
+      "synthetic": false,
+      "version": "v1",
+      "sha256": "04e94e094c839049843db71ba193a796941ecbc3a2d2dcbbe719374d8b214774",
+      "bytes": 124779,
+      "ref": "artifact://art-design-comms@v1#sha256:04e94e094c83",
+      "inline": false,
+      "source": {
+        "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/references/heymogul_unified_communications_hub.html",
+        "rel": "references/heymogul_unified_communications_hub.html"
+      },
+      "copy": "",
+      "createdAt": "2026-12-14T19:51:19.096Z",
+      "updatedAt": "2026-12-14T19:51:19.096Z",
+      "routes": [
+        "chat",
+        "chat-group",
+        "inbox"
+      ],
+      "surfaces": [
+        "chat:spaces"
+      ],
+      "versions": [
+        {
+          "version": "v1",
+          "sha256": "04e94e094c839049843db71ba193a796941ecbc3a2d2dcbbe719374d8b214774",
+          "bytes": 124779,
+          "at": "2026-12-14T19:51:19.096Z",
+          "state": "current"
+        }
+      ]
+    },
+    {
+      "artifactId": "art-design-refs",
+      "title": "Frozen design-reference manifest",
+      "type": "design_reference",
+      "origin": "generated",
+      "synthetic": false,
+      "version": "v1",
+      "sha256": "7fb21df5bb2c0a1ca6cfed23f01754e2d810c74e2d75b358f54656ff663ad156",
+      "bytes": 795,
+      "ref": "artifact://art-design-refs@v1#sha256:7fb21df5bb2c",
+      "inline": true,
+      "source": {
+        "path": "(generated by tools/parity-manifest.mjs)",
+        "rel": "references/design-references.manifest.json"
+      },
+      "copy": "docs/heymogul-parity/references/design-references.manifest.json",
+      "createdAt": "2026-12-14T20:37:14.207Z",
+      "updatedAt": "2026-12-14T20:37:14.207Z",
+      "routes": [
+        "chat",
+        "chat-group",
+        "inbox"
+      ],
+      "surfaces": [
+        "chat:spaces",
+        "project:artifacts"
+      ],
+      "versions": [
+        {
+          "version": "v1",
+          "sha256": "7fb21df5bb2c0a1ca6cfed23f01754e2d810c74e2d75b358f54656ff663ad156",
+          "bytes": 795,
+          "at": "2026-12-14T20:37:14.207Z",
+          "state": "current"
+        }
+      ]
+    },
+    {
+      "artifactId": "art-prov-license",
+      "title": "Audited baseline: LICENSE (hash only)",
+      "type": "provenance",
+      "origin": "package",
+      "synthetic": false,
+      "version": "v1",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "bytes": 11358,
+      "ref": "artifact://art-prov-license@v1#sha256:cfc7749b96f6",
+      "inline": false,
+      "source": {
+        "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/provenance/LICENSE",
+        "rel": "provenance/LICENSE"
+      },
+      "copy": "",
+      "createdAt": "2026-12-13T15:01:24.241Z",
+      "updatedAt": "2026-12-13T15:01:24.241Z",
+      "routes": [],
+      "surfaces": [
+        "provenance"
+      ],
+      "versions": [
+        {
+          "version": "v1",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "bytes": 11358,
+          "at": "2026-12-13T15:01:24.241Z",
+          "state": "current"
+        }
+      ]
+    },
+    {
+      "artifactId": "art-prov-package",
+      "title": "Audited baseline: package.json of dsh-studio 0.25.6 (hash only)",
+      "type": "provenance",
+      "origin": "package",
+      "synthetic": false,
+      "version": "v1",
+      "sha256": "b51dafd25fdee2b685085e8d311e270cef3f59a69b32d44e601a566a6e8c004e",
+      "bytes": 8589,
+      "ref": "artifact://art-prov-package@v1#sha256:b51dafd25fde",
+      "inline": false,
+      "source": {
+        "path": "/Users/mogulos/mogul-os/.kimi-work/dsh-heymogul-parity-20261213/provenance/package.json",
+        "rel": "provenance/package.json"
+      },
+      "copy": "",
+      "createdAt": "2026-12-13T15:01:24.244Z",
+      "updatedAt": "2026-12-13T15:01:24.244Z",
+      "routes": [],
+      "surfaces": [
+        "provenance"
+      ],
+      "versions": [
+        {
+          "version": "v1",
+          "sha256": "b51dafd25fdee2b685085e8d311e270cef3f59a69b32d44e601a566a6e8c004e",
+          "bytes": 8589,
+          "at": "2026-12-13T15:01:24.244Z",
+          "state": "current"
+        }
+      ]
+    },
+    {
+      "artifactId": "art-demo-run-result",
+      "title": "Synthetic result report: run-1042 (demonstration)",
+      "type": "run_report",
+      "origin": "generated",
+      "synthetic": true,
+      "version": "v1",
+      "sha256": "5a7a96cc10b8aab1d8d68b9e738a6deb0ffdf4dfd9007b405a50cdc271dd857e",
+      "bytes": 907,
+      "ref": "artifact://art-demo-run-result@v1#sha256:5a7a96cc10b8",
+      "inline": true,
+      "source": {
+        "path": "(generated by tools/parity-manifest.mjs)",
+        "rel": "demo/run-1042-result-report.md"
+      },
+      "copy": "docs/heymogul-parity/demo/run-1042-result-report.md",
+      "createdAt": "2026-12-14T20:37:14.207Z",
+      "updatedAt": "2026-12-14T20:37:14.207Z",
+      "routes": [
+        "project",
+        "processes"
+      ],
+      "surfaces": [
+        "project:runs"
+      ],
+      "versions": [
+        {
+          "version": "v1",
+          "sha256": "5a7a96cc10b8aab1d8d68b9e738a6deb0ffdf4dfd9007b405a50cdc271dd857e",
+          "bytes": 907,
+          "at": "2026-12-14T20:37:14.207Z",
+          "state": "current"
+        }
+      ]
+    },
+    {
+      "artifactId": "art-demo-run-tests",
+      "title": "Synthetic test output: run-1042 (demonstration)",
+      "type": "test_evidence",
+      "origin": "generated",
+      "synthetic": true,
+      "version": "v1",
+      "sha256": "7db908739fc0e4238367641ef8999c34cf7a2558b1f2aafeaaa4a9d78b9076a2",
+      "bytes": 741,
+      "ref": "artifact://art-demo-run-tests@v1#sha256:7db908739fc0",
+      "inline": true,
+      "source": {
+        "path": "(generated by tools/parity-manifest.mjs)",
+        "rel": "demo/run-1042-test-output.md"
+      },
+      "copy": "docs/heymogul-parity/demo/run-1042-test-output.md",
+      "createdAt": "2026-12-14T20:37:14.207Z",
+      "updatedAt": "2026-12-14T20:37:14.207Z",
+      "routes": [
+        "project",
+        "processes"
+      ],
+      "surfaces": [
+        "project:runs",
+        "card-detail:relations"
+      ],
+      "versions": [
+        {
+          "version": "v1",
+          "sha256": "7db908739fc0e4238367641ef8999c34cf7a2558b1f2aafeaaa4a9d78b9076a2",
+          "bytes": 741,
+          "at": "2026-12-14T20:37:14.207Z",
+          "state": "current"
+        }
+      ]
+    }
+  ]
+}

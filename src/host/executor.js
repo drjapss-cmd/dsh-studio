@@ -1320,8 +1320,10 @@ export async function mutateReqDoc(store, body) {
     } else if (action === 'update') {
       const target = requirement.docs.find(item => item.id === docId)
       if (target === undefined) throw new Error(`no doc ${docId}`)
+      if (target.artifact !== undefined) throw new Error(`doc ${docId} is a canonical artifact version and is immutable: register a new version instead (src/host/artifact-meta.js)`)
       Object.assign(target, sanitizeReqDoc({ ...target, ...(body.doc ?? {}), id: target.id }))
     } else if (action === 'remove') {
+      if (requirement.docs.some(item => item.id === docId && item.artifact !== undefined)) throw new Error(`doc ${docId} is a canonical artifact version and cannot be removed (invalidate it instead)`)
       requirement.docs = requirement.docs.filter(item => item.id !== docId)
       if (requirement.baseline !== null && requirement.baseline !== undefined && requirement.baseline.docId === docId) {
         requirement.baseline = null
@@ -1345,6 +1347,7 @@ export async function mutateReqDoc(store, body) {
       if (baseline === null || baseline === undefined) throw new Error('This requirement has no baseline yet; pick a document and "Set as baseline" before rolling back')
       const target = requirement.docs.find(item => item.id === baseline.docId) ?? requirement.docs[0]
       if (target === undefined) throw new Error('The document for the baseline has been deleted; cannot roll back')
+      if (target.artifact !== undefined) throw new Error(`doc ${target.id} is a canonical artifact version and is immutable; it cannot be rolled back over`)
       const by = String(body.by ?? 'User').trim().slice(0, 40) || 'User'
       const previousVersion = String(target.version ?? '')
       target.content = baseline.content

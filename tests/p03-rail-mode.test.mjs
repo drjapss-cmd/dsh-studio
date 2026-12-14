@@ -232,7 +232,7 @@ test('rail model: six items in NATIVE_PANELS order, labels, hints, badges only f
 })
 
 test('active item: every route surface lights its own destination; surfaces without a rail item light nothing; a chat override only holds at its address', () => {
-  const expected = { inbox: 'hm-inbox', chat: 'hm-chat', 'chat-group': 'hm-chat', projects: 'hm-projects', project: 'hm-projects', processes: 'hm-processes', team: 'hm-team', 'team-routing': 'hm-team', apps: 'hm-apps', app: 'hm-apps', 'app-page': 'hm-apps', automation: '', sites: '', knowledge: '', 'workspace-settings': '' }
+  const expected = { inbox: 'hm-inbox', chat: 'hm-chat', 'chat-group': 'hm-chat', projects: 'hm-projects', project: 'hm-projects', processes: 'hm-processes', team: 'hm-team', 'team-routing': 'hm-team', apps: 'hm-apps', app: 'hm-apps', 'app-page': 'hm-apps', automation: '', sites: '', drive: '', knowledge: '', 'workspace-settings': '' }
   for (const surface of SURFACES) assert.equal(railActiveId({ route: { ok: true, surfaceId: surface.id } }), expected[surface.id], surface.id)
   assert.deepEqual(SURFACES.map(surface => surface.id).sort(), Object.keys(expected).sort(), 'no surface was left out')
   assert.equal(railActiveId({ route: routeOf('projects/proj-runtime') }), 'hm-projects')
@@ -396,7 +396,7 @@ test('Rail renders the website\'s structure: a labelled nav, 64px, a sidebar tog
   assert.match(collapsedHtml, /data-testid="shell-sidebar-toggle"[^>]*aria-label="Open the sidebar"|aria-label="Open the sidebar"[^>]*data-testid="shell-sidebar-toggle"/)
   assert.equal((collapsedHtml.match(/<svg/g) ?? []).length, 7, 'collapsed: six destinations plus the toggle')
   assert.ok(!collapsedHtml.includes('data-hm-rail-toggle-spacer'))
-  assert.equal(railGlyphKeys().length, 24, 'the six destinations + the toggle + search, the More entry\'s four, two chevrons, the scope pickers\' three (Building2, MapPin, Check) and the account menu\'s seven (D23: LayoutDashboard for Studio -> Dashboard)')
+  assert.equal(railGlyphKeys().length, 26, 'the six destinations + the toggle + search, the More entry\'s four, two chevrons, the scope pickers\' three (Building2, MapPin, Check) and the account menu\'s seven (D23: LayoutDashboard for Studio -> Dashboard)')
 })
 
 test('Rail: every lit colour has a dark partner, buttons carry rounded-*, no hex colours, a focus ring on every control, the dark theme is carried by data-theme', () => {
@@ -1126,13 +1126,13 @@ test('More through the wrapper: the SAME menu whatever the host sidebar does (Pl
   runtime.more.toggle({ detail: 0 })
   const rowsOf = html => [...html.matchAll(/data-hm-more-row="([^"]+)"/g)].map(match => match[1])
   const open = renderToStaticMarkup(h(Wrapper, { collapsed: false, width: 280, drawer: false }))
-  assert.deepEqual(rowsOf(open), ['plugins', 'automation-tasks'], 'Plugins (submenu closed) and Automation tasks')
+  assert.deepEqual(rowsOf(open), ['plugins', 'automation-tasks', 'app:analytics', 'app:drive', 'app:sites', 'app:knowledge', 'pin-to-rail'], 'Plugins (submenu closed), Automation tasks, then the apps the rail does not hold and the Pin to rail row')
   assert.match(open, /data-hm-more-menu="rail"/); assert.match(open, /aria-expanded="true"/)
   const collapsed = renderToStaticMarkup(h(Wrapper, { collapsed: true, width: 56, drawer: false }))
-  assert.deepEqual(rowsOf(collapsed), ['plugins', 'automation-tasks'], 'collapsed host: the same menu')
+  assert.deepEqual(rowsOf(collapsed), ['plugins', 'automation-tasks', 'app:analytics', 'app:drive', 'app:sites', 'app:knowledge', 'pin-to-rail'], 'collapsed host: the same menu')
   // the Plugins submenu: hover / ArrowRight set it, a pick or a route change clears it
   runtime.more.setSubmenu(true, 'first')
-  assert.deepEqual(rowsOf(renderToStaticMarkup(h(Wrapper, { collapsed: false, width: 280, drawer: false }))), ['plugins', 'automation-tasks', 'browse-plugins', 'create-plugin'])
+  assert.deepEqual(rowsOf(renderToStaticMarkup(h(Wrapper, { collapsed: false, width: 280, drawer: false }))), ['plugins', 'automation-tasks', 'app:analytics', 'app:drive', 'app:sites', 'app:knowledge', 'pin-to-rail', 'browse-plugins', 'create-plugin'])
   assert.deepEqual([runtime.more.state().submenu, runtime.more.state().focus], [true, 'first'])
   runtime.more.setSubmenu(false, 'parent'); assert.deepEqual([runtime.more.state().submenu, runtime.more.state().focus], [false, 'parent'])
   runtime.more.setSubmenu(true, ''); runtime.more.pick(runtime.more.modelFor(), 'browse-plugins')
@@ -1143,7 +1143,7 @@ test('More through the wrapper: the SAME menu whatever the host sidebar does (Pl
   const bar = renderToStaticMarkup(h(phoneRuntime.makeWrapper(Original), { collapsed: false, width: 280, drawer: true }))
   assert.equal((bar.match(/data-hm-bottom-item="/g) ?? []).length, 7)
   assert.match(bar, /data-hm-more-menu="bar"/); assert.match(bar, /data-hm-more-submenu="inline"/)
-  assert.deepEqual(rowsOf(bar), ['plugins', 'browse-plugins', 'create-plugin', 'automation-tasks'], 'the group is inline, right under Plugins')
+  assert.deepEqual(rowsOf(bar), ['plugins', 'browse-plugins', 'create-plugin', 'automation-tasks', 'app:analytics', 'app:drive', 'app:sites', 'app:knowledge', 'pin-to-rail'], 'the group is inline, right under Plugins; then the apps the phone bar does not hold')
   const wide = fakeEnv({ layout: { toggleSidebar: noop, selectPanel: noop }, width: 1440 })
   const wideRuntime = createRailRuntime({ hostReact: { ...React, useLayoutEffect: undefined }, ReactDOM: wide.ReactDOM, bridge: wide.bridge, win: wide.win, doc: wide.doc })
   wideRuntime.more.toggle({ detail: 1 })
@@ -1667,7 +1667,7 @@ test('account model: without a published page it holds what needs no page (perso
   assert.deepEqual(RAIL_ACCOUNT_MODULES.map(entry => entry.id), ['sites', 'knowledge'], 'Automation moved to the rail\'s More menu (the host\'s Automation tasks): no duplicate')
   assert.ok(!model.rows.some(row => row.key === 'automation'))
   const settings = model.rows.find(row => row.key === 'workspace-settings')
-  assert.equal(settings.path, '#hm:/w/ws-heymogul/l/loc-qa-sandbox/workspace-settings'); assert.equal(settings.surface, 'workspace-settings')
+  assert.equal(settings.path, '#hm:/w/ws-heymogul/l/loc-qa-sandbox/workspace-settings?section=host&group=workspaces'); assert.equal(settings.surface, 'workspace-settings')
   assert.equal(model.rows.find(row => row.key === 'personal-settings').path, '#hm:/w/ws-heymogul/l/loc-qa-sandbox/workspace-settings?section=host&group=settings')
   assert.equal(model.rows.find(row => row.key === 'sites').path, '#hm:/w/ws-heymogul/l/loc-qa-sandbox/sites')
   assert.ok(!model.rows.some(row => row.key === 'plugins'), 'the DSH-host group (Plugins …) is not repeated: the host owns it, and More offers it')
@@ -1773,7 +1773,7 @@ test('account runtime: the avatar toggles the menu (closing More); a navigation 
   assert.deepEqual(calls.splice(0), [['selectPanel', 'studio']], 'Sites has no rail destination: the host\'s fallback Studio panel shows it')
   assert.equal(runtime.account.state().open, false)
   runtime.account.toggle({ detail: 1 }); runtime.account.pick(model, 'settings:workspace-settings')
-  assert.match(env.win.location.hash, /workspace-settings$/)
+  assert.match(env.win.location.hash, /workspace-settings\?section=host&group=workspaces$/)
   runtime.account.toggle({ detail: 1 }); runtime.account.pick(model, 'auth:signout'); assert.deepEqual(calls.splice(0), [['selectPanel', 'studio'], 'signout']); assert.equal(runtime.account.state().open, false)
   runtime.account.toggle({ detail: 1 }); runtime.account.pick(model, 'appearance:dark'); assert.deepEqual(calls.splice(0), ['theme:dark']); assert.equal(runtime.account.state().open, true, 'the person sees the result')
   runtime.account.pick({ rows: [] }, 'nope'); assert.deepEqual(calls, [])
@@ -2294,7 +2294,7 @@ test('More runtime: a plugin-added panel row (Plugin Market) selects its host pa
   const store = { getSnapshot: () => [{ id: 'dsh-market', label: 'Plugin Market', order: 1 }], subscribe: () => () => {} }
   const { calls, runtime } = moreEnv({ pluginPanels: store })
   const model = runtime.more.modelFor(false)
-  assert.deepEqual(model.rows.map(row => row.id), ['plugins', 'automation-tasks', 'panel:dsh-market'])
+  assert.deepEqual(model.rows.map(row => row.id), ['plugins', 'automation-tasks', 'panel:dsh-market', 'app:analytics', 'app:drive', 'app:sites', 'app:knowledge', 'pin-to-rail'])
   runtime.more.toggle({ detail: 1 }); assert.equal(runtime.more.state().open, true)
   runtime.more.pick(model, 'panel:dsh-market')
   assert.deepEqual(calls.splice(0), [['layout.selectPanel', 'dsh-market']])

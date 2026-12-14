@@ -21,7 +21,7 @@ import { routeLane, securityPassed, securityPending, securityReason } from './ex
 import {
   evidenceCurrent, invalidateOnHeadMove, isSha40, reviewerMemoryProblem, reviewerMemoryStatus, sameCommit, separationProblem, shaProblem, writeSetViolations,
 } from './evidence-gates.js'
-import { breakerAction, humanMoveRefusal, mayStartRun } from './workflow-engine.js'
+import { breakerAction, humanMoveRefusal, mayStartRun, projectOfTask, reviewEvidenceKind } from './workflow-engine.js'
 
 export class GatewayError extends Error {
   constructor(code, message, status = 422) {
@@ -746,8 +746,8 @@ export function applyHeadUpdate(task, sha, now = Date.now(), by = 'GitHub') {
  * Returns '' when the move is fine, otherwise the reason.
  */
 export function humanMoveBlockers(config, task, target) {
-  // No override argument and no enforceEvents switch: see workflow-engine.humanMoveRefusal.
-  return humanMoveRefusal(task, target)
+  // No override argument and no enforceEvents switch: see workflow-engine.humanMoveRefusal. The ONLY thing the project's template changes is which evidence a move into review needs (P03A G4).
+  return humanMoveRefusal(task, target, { evidence: reviewEvidenceKind(projectOfTask(config, task)) })
 }
 
 /** Convenience for the dispatcher: mint a run id. */

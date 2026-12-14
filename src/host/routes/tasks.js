@@ -5,7 +5,7 @@ import { readArtifactImage } from '../artifact-image.js'
 import { artifactInputFromBody, clearDeletedReferences } from '../domain.js'
 import { designPatchFrom } from '../design.js'
 import { rejectUnknownFields } from '../route-contract.js'
-import { BOARD_PROJECTION, planMove, projectionOf } from '../workflow-engine.js'
+import { BOARD_PROJECTION, planMove, projectOfTask, projectionOf } from '../workflow-engine.js'
 import { resolveRequirement, requirementRefHint, saveTaskDesign } from '../reviews.js'
 import { publishNoteMentions } from '../mention-note.js'
 import { parseMentions, ownerFor, resolveDispatchTarget } from '../dispatcher.js'
@@ -184,11 +184,11 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     if (task === undefined) { host.sendJson(res, 404, { ok: false, error: 'no_such_card', message: `No card ${id}` }); return true }
     if (body.preview === true) {
       // What would each column do for this card? Read-only: the Board's "Move to" menu shows each refusal BEFORE the person picks, so no option is a surprise.
-      const plans = Object.fromEntries([...BOARD_PROJECTION].map(column => [column.id, planMove(task, column.id, { tasks: snapshot.tasks })]))
+      const plans = Object.fromEntries([...BOARD_PROJECTION].map(column => [column.id, planMove(task, column.id, { tasks: snapshot.tasks, project: projectOfTask(snapshot.config, task) })]))
       host.sendJson(res, 200, { ok: true, preview: true, card: task.id, current: projectionOf(task), plans })
       return true
     }
-    const plan = planMove(task, String(body.column ?? ''), { tasks: snapshot.tasks })
+    const plan = planMove(task, String(body.column ?? ''), { tasks: snapshot.tasks, project: projectOfTask(snapshot.config, task) })
     if (plan.kind === 'refused') {
       emitEvent('gate/blocked', { taskId: task.id, gate: 'board-move', blockers: [plan.reason] })
       host.sendJson(res, 409, { ok: false, refused: true, error: plan.code, message: plan.reason, state: host.publicState(store) })

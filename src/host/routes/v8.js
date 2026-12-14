@@ -11,6 +11,8 @@ import { findDomain, setDomainArchived, upsertDomain } from '../domains.js'
 import { applyImport, previewImport, validateImportPlan } from '../spec-import.js'
 import { mustScreen } from '../execution-policy.js'
 import { seedHeyMogulDemo } from '../demo-fixture.js'
+import { readFileSync } from 'node:fs'
+import { addRef, invalidateVersion, repointRef, seedDemoLinks, syncLibrary } from '../artifact-library.js'
 import { INTEGRATION, githubCall, githubConfigured, githubSync, healthReport, markHealth, openCardPullRequest, recordPullRequest, projectReady } from '../integrations.js'
 
 const INJECTED = ['applyConfig', 'createTask', 'createTasks', 'getDispatcher', 'publicState', 'readJsonBody', 'recordAudit', 'sendJson', 'upsertById', 'getSyncTimer']
@@ -134,6 +136,39 @@ export async function handleV8Route({ method, route, req, res, store, url }) {
     const result = await seedHeyMogulDemo(store, { createTasks: host.createTasks, applyConfig: host.applyConfig, upsertById: host.upsertById, submitEvent })
     await host.recordAudit(store, { by: actor, route: '/demo/heymogul/seed', level: 'write', status: result.refused === undefined ? 200 : 422, ok: result.refused === undefined, summary: result.seeded ? `Seeded the synthetic HeyMogul demo (${result.created} cards)` : String(result.reason ?? 'not seeded').slice(0, 200) })
     host.sendJson(res, result.refused === undefined ? 200 : 422, { ok: result.refused === undefined, ...result, state: host.publicState(store) })
+    return true
+  }
+
+  /* ── Canonical document library (P03A section 4): admin-only, offline, idempotent. Content and identity live in the requirement-document store. ── */
+  if (method === 'POST' && route === '/artifact-library/sync') {
+    const actor = String(req.studioActor ?? 'User')
+    const root = new URL('../../../docs/heymogul-parity/', import.meta.url)
+    let manifest
+    try { manifest = JSON.parse(readFileSync(new URL('MANIFEST.json', root), 'utf8')) } catch { host.sendJson(res, 404, { ok: false, error: 'no_manifest', message: 'docs/heymogul-parity/MANIFEST.json is not part of this install.' }); return true }
+    const readCopy = path => { if (!String(path).startsWith('docs/heymogul-parity/') || String(path).includes('..')) return null; try { return readFileSync(new URL(`../../../${path}`, import.meta.url)) } catch { return null } }
+    const report = await syncLibrary(store, manifest, readCopy, { by: actor })
+    await host.recordAudit(store, { by: actor, route: '/artifact-library/sync', level: 'write', status: report.refused.length === 0 ? 200 : 422, ok: report.refused.length === 0, summary: `Artifact library: ${report.created.length} registered, ${report.superseded.length} superseded, ${report.unchanged.length} unchanged, ${report.refused.length} refused` })
+    host.sendJson(res, report.refused.length === 0 ? 200 : 422, { ok: report.refused.length === 0, report, state: host.publicState(store) })
+    return true
+  }
+  if (method === 'POST' && route === '/artifact-library/ref') {
+    const body = await host.readJsonBody(req)
+    const actor = String(req.studioActor ?? 'User')
+    const result = String(body.action ?? 'add') === 'repoint' ? await repointRef(store, body, { by: actor }) : await addRef(store, body, { by: actor })
+    host.sendJson(res, result.ok === true ? 200 : 422, { ...result, state: host.publicState(store) })
+    return true
+  }
+  if (method === 'POST' && route === '/artifact-library/invalidate') {
+    const body = await host.readJsonBody(req)
+    const result = await invalidateVersion(store, body)
+    host.sendJson(res, result.ok === true ? 200 : 422, { ...result, state: host.publicState(store) })
+    return true
+  }
+  if (method === 'POST' && route === '/demo/heymogul/artifact-links') {
+    const actor = String(req.studioActor ?? 'User')
+    const report = await seedDemoLinks(store, { by: actor })
+    await host.recordAudit(store, { by: actor, route: '/demo/heymogul/artifact-links', level: 'write', status: report.refused.length === 0 ? 200 : 422, ok: report.refused.length === 0, summary: `Demonstration artifact links: ${report.added} added, ${report.existed} existing, ${report.refused.length} refused` })
+    host.sendJson(res, report.refused.length === 0 ? 200 : 422, { ok: report.refused.length === 0, ...report, state: host.publicState(store) })
     return true
   }
 

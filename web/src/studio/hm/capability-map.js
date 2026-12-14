@@ -185,3 +185,44 @@ export function hostEntryReachability({ entries = HOST_ENTRY_POINTS, controls = 
   }
   return { ok: gaps.length === 0, gaps, covered, phoneOnlyNotes }
 }
+
+/* ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   P03A STUDIO DESTINATION MAPPING (§2): where each ORIGINAL Studio destination lives in HeyMogul, by its real scope, with the state of its projection.
+
+   `path` is the preserved original page behind its existing mapped route; `title` / `highlight` are routeNav() of that route (routes.js); `controls` are the controls that open it:
+   rail | apps | account | more (the registry's More row) | project-board. `scope` says what the data is: 'global' (never fabricate a project filter) or 'project'.
+   `projection` is the canonical HeyMogul home the capability is MAPPED onto, and its honest state: 'verified' (implemented and covered by tests/p03a-gaps.test.mjs plus a built-bundle smoke; independent review still owns the verdict), 'pending' (the preserved route is the destination until it lands),
+   'none' (nothing to project: the data is global). The STUDIO account-menu group is retired only when no projection is pending AND every original destination stays reachable without it
+   (studioGroupDecision). PURE: tests feed it the real models. */
+const projection = (where, state, extra = {}) => Object.freeze({ where, state, ...extra })
+
+export const STUDIO_MAPPINGS = Object.freeze([
+  Object.freeze({ id: 'dashboard', tab: 'dashboard', label: 'Dashboard', path: appPage('dashboard'), title: 'Dashboard', highlight: 'apps', controls: Object.freeze(['apps', 'account']), scope: 'global', projection: projection('Project → Overview: project-relevant risks, progress and actions; portfolio reporting stays global; no Project Dashboard tab', 'verified') }),
+  Object.freeze({ id: 'requirements', tab: 'requirements', label: 'Requirements', path: appPage('requirements'), title: 'Requirements', highlight: 'apps', controls: Object.freeze(['apps']), scope: 'global', projection: projection('Projects → Work items and card detail intake through canonical request / plan / Brief / acceptance / typed traceability; legacy requirement ids as compatibility refs; NO `requirement` card type', 'verified', { cardType: false }) }),
+  Object.freeze({ id: 'cases', tab: 'cases', label: 'Test Cases', path: appPage('test-cases'), title: 'Test Cases', highlight: 'apps', controls: Object.freeze(['apps']), scope: 'global', projection: projection('card Evidence and Project → Runs & Handoffs deep links to the existing test-case records; an unconfigured or unexecuted check is never shown as passing', 'verified') }),
+  Object.freeze({ id: 'releases', tab: 'releases', label: 'Releases', path: appPage('releases'), title: 'Releases', highlight: 'apps', controls: Object.freeze(['apps']), scope: 'global', projection: projection('software Project → Runs & Handoffs and the existing Release Gate; Processes / Active Runs open the same run by id; Done is not released; no Production action', 'verified', { template: 'software_delivery' }) }),
+  Object.freeze({ id: 'projects', tab: 'projects', label: 'Projects', path: at('projects'), title: 'Projects', highlight: 'projects', controls: Object.freeze(['rail']), scope: 'global', projection: projection('the canonical project list and template-aware navigation; there is no Projects tab inside a Project', 'verified') }),
+  Object.freeze({ id: 'analytics', tab: 'analytics', label: 'Insights / Analytics', path: appPage('insights'), title: 'Insights', highlight: 'apps', controls: Object.freeze(['apps', 'more']), scope: 'global', projection: projection('More → Analytics (the same route); a project-filtered view is NOT offered because the data is global', 'none') }),
+  Object.freeze({ id: 'settings', tab: 'settings', label: 'Settings', path: at('workspace-settings'), title: 'Studio Settings', highlight: '', controls: Object.freeze(['account']), scope: 'global', projection: projection('split by ownership: Project settings (template-driven, in the Project), Studio Settings (global Studio configuration), Workspace Settings (the DSH host), Settings → Agents (roles, Jobs, routing, capacity)', 'verified') }),
+])
+
+/** The THREE settings destinations plus Agents routing: distinct route, title and highlight (never aliases). */
+export const SETTINGS_SPLIT = Object.freeze({
+  studio: Object.freeze({ path: at('workspace-settings'), title: 'Studio Settings' }),
+  workspace: Object.freeze({ path: at('workspace-settings', { query: { section: 'host', group: 'workspaces' } }), title: 'Workspace Settings' }),
+  project: Object.freeze({ path: at('project', { params: { projectId: 'proj-runtime' }, query: { view: 'settings' } }), title: 'Project settings' }),
+  agents: Object.freeze({ path: at('workspace-settings', { query: { section: 'agents' } }), title: 'Studio Settings' }),
+})
+
+/**
+ * The keep-or-retire decision for the interim STUDIO account-menu group.
+ *   mappings        STUDIO_MAPPINGS
+ *   reachability    capabilityReachability(...) computed WITHOUT the STUDIO group's rows (the counterfactual)
+ * retire = no mapping projection is pending AND the counterfactual has no gap. Returns { retire, blockers: [{ id, why }] }.
+ */
+export function studioGroupDecision({ mappings = STUDIO_MAPPINGS, reachability = { gaps: [] } } = {}) {
+  const blockers = []
+  for (const mapping of mappings) if (mapping.projection.state === 'pending') blockers.push({ id: mapping.id, why: `projection pending: ${mapping.projection.where}` })
+  if (reachability.gaps.length > 0) blockers.push({ id: 'reachability', why: `without the STUDIO group these originals lose their door: ${reachability.gaps.map(gap => gap.id).join(', ')}` })
+  return { retire: blockers.length === 0, blockers }
+}

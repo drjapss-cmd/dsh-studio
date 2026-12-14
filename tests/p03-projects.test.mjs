@@ -206,7 +206,7 @@ test('projectOverviewModel: header facts, the SAME counts as the list, plan arti
   assert.equal(cred.plan, null)
   assert.equal(cred.planningThread, null)
   assert.equal(cred.needsPerson.total, 0)
-  assert.equal(cred.paths.board, '')
+  assert.match(cred.paths.board, /view=board/, 'P03A G4: a business project now has the template Board')
   // a cancelled blocked card is never "needing a person"
   const withCancelledBlocked = stateOf({ tasks: [...tasks(), cancelledCard('task-99', 'r', { blocked: { reason: 'x' } })] })
   assert.ok(!projectOverviewModel(withCancelledBlocked, 'proj-runtime', S).needsPerson.blocked.some(item => item.id === 'task-99'))
@@ -251,17 +251,17 @@ test('projectRunsModel / projectArtifactsModel / projectDecisionsModel: fixtures
   assert.equal(missing.items[0].cardMissing, true)
 })
 
-test('project views by template: software has all six; business operations and marketing have Overview + Work items only', () => {
+test('project views by template: software has all six; business operations has Overview + Work items; marketing adds Artifacts (its deliverables); none has Runs & Handoffs', () => {
   assert.deepEqual(projectViewsFor('software_delivery'), ['overview', 'board', 'work-items', 'runs', 'artifacts', 'decisions'])
-  assert.deepEqual(projectViewsFor('business_operations'), ['overview', 'work-items'])
-  assert.deepEqual(projectViewsFor('marketing_campaign'), ['overview', 'work-items'])
+  assert.deepEqual(projectViewsFor('business_operations'), ['overview', 'board', 'work-items'], 'P03A G4: the business template declares the shared Board with its own columns')
+  assert.deepEqual(projectViewsFor('marketing_campaign'), ['overview', 'board', 'work-items', 'artifacts'], 'P03A: the marketing template declares an Artifacts tab for its deliverables and (G4) the Board with its own columns')
   assert.deepEqual(projectViewsFor('custom'), ['overview', 'board', 'work-items', 'artifacts'])
   const frame = projectFrameModel(projectRoute('proj-runtime', { view: 'runs' }), { projects: projects() })
   assert.deepEqual(frame.tabs.map(tab => tab.id), ['overview', 'board', 'work-items', 'runs', 'artifacts', 'decisions'])
   assert.equal(frame.view, 'runs')
   assert.equal(frame.isFixture, true)
   const business = projectFrameModel(projectRoute('proj-q4-credentialing', { view: 'overview' }), { projects: projects() })
-  assert.deepEqual(business.tabs.map(tab => tab.label), ['Overview', 'Work items'])
+  assert.deepEqual(business.tabs.map(tab => tab.label), ['Overview', 'Board', 'Work items'])
   assert.ok(business.tabs.every(tab => parsePath(tab.path).ok), 'no dead link')
   assert.equal(business.templateLabel, 'Business operations')
   const hidden = projectFrameModel(projectRoute('proj-community-education', { view: 'runs' }), { projects: projects() })
@@ -419,7 +419,9 @@ test('ProjectsPage: filtered-empty, empty, loading, error and denied are five di
   assert.match(empty, /data-hm-projects-state="empty"/)
   assert.ok(empty.includes('POST /demo/heymogul/seed'))
   assert.match(empty, /data-hm-seed-fixture/)
-  assert.match(empty, /aria-disabled="true"[^>]*data-hm-seed-fixture|data-hm-seed-fixture[^>]*aria-disabled="true"/)
+  // the seed action is a REAL admin action since P03A section 4 (one click = the three admin POSTs, fail-closed: tests/p03a-traceability-ui.test.mjs): enabled, with its admin note
+  assert.doesNotMatch(empty, /aria-disabled="true"[^>]*data-hm-seed-fixture|data-hm-seed-fixture[^>]*aria-disabled="true"/)
+  assert.match(empty, /<button type="button"[^>]*aria-busy="false"[^>]*data-hm-seed-fixture/)
   assert.ok(empty.includes(SEED_DISABLED_REASON))
   const loading = page(undefined)
   assert.match(loading, /data-hm-view-state="loading"/)
@@ -527,9 +529,9 @@ test('every enabled control navigates to a valid route, opens a work item, or ch
 test('project tabs: a hidden tab is hidden (no dead link) and a direct render says the view is not part of the type', async () => {
   const ui = await load()
   const business = html(h(ui.ProjectFrame, { route: projectRoute('proj-q4-credentialing', { view: 'overview' }), navigate: noop, projects: projects(), state: stateOf(), showPreview: false }))
-  assert.equal((business.match(/role="tab"/g) ?? []).length, 2)
-  for (const tab of ['overview', 'work-items']) assert.match(business, new RegExp(`data-hm-project-tab="${tab}"`))
-  for (const tab of ['board', 'runs', 'artifacts', 'decisions']) assert.doesNotMatch(business, new RegExp(`data-hm-project-tab="${tab}"`))
+  assert.equal((business.match(/role="tab"/g) ?? []).length, 3)
+  for (const tab of ['overview', 'board', 'work-items']) assert.match(business, new RegExp(`data-hm-project-tab="${tab}"`))
+  for (const tab of ['runs', 'artifacts', 'decisions']) assert.doesNotMatch(business, new RegExp(`data-hm-project-tab="${tab}"`))
   assert.match(business, /role="tabpanel"/)
   assert.match(business, /data-hm-project-template="business_operations"/)
   const direct = html(h(ui.ProjectRuns, props('proj-q4-credentialing')))
@@ -567,7 +569,8 @@ test('ProjectOverview: facts, counts, plan with CopyId hashes, who needs a perso
   assert.ok(markup.indexOf('data-hm-needs-person') < markup.indexOf('data-hm-overview-links'))
   const cred = html(h(ui.ProjectOverview, props('proj-q4-credentialing')))
   assert.match(cred, /data-hm-plan="none"/)
-  assert.doesNotMatch(cred, /data-hm-link="board"|data-hm-link="planning-thread"/)
+  assert.doesNotMatch(cred, /data-hm-link="planning-thread"/)
+  assert.match(cred, /data-hm-link="board"/, 'the template Board is offered (G4)')
   assert.ok(!/Epic|Story/.test(cred.replace(/<[^>]+>/g, ' ')), 'a business project shows no Epic / Story vocabulary')
 })
 
@@ -772,7 +775,7 @@ test('source hygiene: no hex colours, no BoardUI import, dark: partners present,
     assert.ok((source.match(/dark:/g) ?? []).length > 20, `${file}: dark: partners`)
     // every named class constant that styles a button carries rounded-*
     for (const name of ['BTN', 'BTN_QUIET', 'BTN_OFF']) {
-      const text = new RegExp(`const ${name} = \`([^\`]+)\``).exec(read('web/src/studio/hm/project-tabs.js'))[1]
+      const text = new RegExp(`const ${name} = \`([^\`]+)\``).exec(read('web/src/studio/hm/project-style.js'))[1]
       assert.match(text, /\brounded-lg\b/)
       assert.match(text, /\bmin-h-11\b/)
     }

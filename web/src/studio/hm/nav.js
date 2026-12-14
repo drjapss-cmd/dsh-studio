@@ -9,6 +9,8 @@
      - Routines is NOT a rail item (it is a tab inside Processes).
      - Sites, Knowledge and Automation live in More (the rail's More menu and the account menu); they are not rail items. */
 
+import { DSH_APP_SLUG } from './routes.js'
+
 /** iconKey is resolved to an icon by the shell (lucide names), so this file stays free of UI imports. */
 export const CORE_RAIL = Object.freeze([
   /* Label renamed to "Command" by the owner (2026-12-13): the id, the surface and the iconKey stay "inbox", and so does the `/w/:ws/l/:loc/inbox` route (URL stability is a hard rule). */
@@ -47,5 +49,15 @@ export const ACCOUNT_MENU = Object.freeze([
   Object.freeze({ id: 'personal-settings', label: 'Personal Settings', result: 'navigate', surface: 'workspace-settings', query: Object.freeze({ section: 'host', group: 'settings' }), reason: '', hint: 'Appearance, language, shortcuts (DSH host Settings → General)' }),
   Object.freeze({ id: 'platform-admin', label: 'Platform Admin', result: 'navigate', surface: 'workspace-settings', query: Object.freeze({ section: 'host', group: 'plugins' }), reason: '', hint: 'Plugins, Plugin Market, models (DSH host)' }),
   Object.freeze({ id: 'account-settings', label: 'Account Settings', result: 'navigate', surface: 'workspace-settings', query: Object.freeze({ section: 'host', group: 'settings' }), reason: '', hint: 'Account and sign-in (DSH host Settings → Account)' }),
-  Object.freeze({ id: 'workspace-settings', label: 'Workspace Settings', result: 'navigate', surface: 'workspace-settings', reason: '', hint: 'Studio settings: team, integrations, operations, security' }),
+  /* Workspace Settings is the DSH HOST's own workspaces / sessions destination, NOT Studio's settings page (independent review: "Studio Settings and Workspace Settings are the same page"): Studio Settings is the row of the STUDIO group below. */
+  Object.freeze({ id: 'workspace-settings', label: 'Workspace Settings', result: 'navigate', surface: 'workspace-settings', query: Object.freeze({ section: 'host', group: 'workspaces' }), reason: '', hint: 'Workspaces and sessions (DSH host)' }),
+])
+
+/** The interim STUDIO group (D23, P03A §2): the original Studio entry points, kept first-class in the account menu at EVERY width (the phone account menu has them too, independent review B1).
+ *  Dashboard = Studio home (Apps -> DSH Delivery -> Dashboard, the same page); Studio Settings = the Classic Settings page and its 20 sections. Retire ONLY this group (flip STUDIO_GROUP_RETIRED) once every
+ *  affected original destination has its mapped destination verified AND Studio Settings has another door: no other pre-existing account / settings row is ever removed or renamed. */
+export const STUDIO_GROUP_RETIRED = false
+export const STUDIO_MENU = Object.freeze([
+  Object.freeze({ id: 'dashboard', label: 'Dashboard', result: 'navigate', surface: 'app-page', params: Object.freeze({ appSlug: DSH_APP_SLUG, page: 'dashboard' }), reason: '', hint: 'Studio home: risks and today\'s to-dos', iconKey: 'LayoutDashboard', group: 'studio' }),
+  Object.freeze({ id: 'studio-settings', label: 'Studio Settings', result: 'navigate', surface: 'workspace-settings', reason: '', hint: 'Experts, GitHub, alerts, testing, access and the other Studio sections', iconKey: 'Settings', group: 'studio' }),
 ])

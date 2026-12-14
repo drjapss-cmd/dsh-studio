@@ -15,6 +15,7 @@ import { buildPath } from './routes.js'
 import { WORKBENCH_TABS, WORKBENCH_TAB_LABELS, workbenchParse, workbenchQuery } from './workbench-route.js'
 import { workbenchStore } from './workbench-store.js'
 import { workbenchChat } from './workbench-chat.js'
+import { DocChatReferences } from './doc-views.js'
 import { CHAT_FIXTURE } from './fixtures.js'
 import {
   WORKBENCH_SAMPLE_AGENTS, WORKBENCH_SAMPLE_FILES, WORKBENCH_SAMPLE_THREADS, WORKBENCH_SAMPLE_LABEL, WORKBENCH_SAMPLE_MEMBERS, WORKBENCH_SAMPLE_SUGGESTIONS, workbenchSampleThread,
@@ -196,7 +197,7 @@ const TYPE_TONE = {
 export const THREAD_TYPE_LABELS = Object.freeze({ dm_human: 'Direct message', dm_agent: 'Agent chat', chief: 'Chief of Staff', group_hybrid: 'Group chat' })
 const TYPE_TONE_DEFAULT = 'bg-indigo-50 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200'
 
-export function WorkbenchChatThread({ thread, members = WORKBENCH_SAMPLE_MEMBERS, agents = WORKBENCH_SAMPLE_AGENTS, onOpenInspector, compact = false, initialDraft = '', initialNote = false }) {
+export function WorkbenchChatThread({ thread, members = WORKBENCH_SAMPLE_MEMBERS, agents = WORKBENCH_SAMPLE_AGENTS, onOpenInspector, compact = false, initialDraft = '', initialNote = false, route, navigate }) {
   const { h, React } = client()
   const chat = React.useSyncExternalStore(workbenchChat.subscribe, workbenchChat.getState, workbenchChat.getState)
   const [draft, setDraft] = React.useState(initialDraft)
@@ -223,6 +224,8 @@ export function WorkbenchChatThread({ thread, members = WORKBENCH_SAMPLE_MEMBERS
           }, 'Handoff to Work'))),
       h('p', { className: 'mt-1' }, sampleNote(h)),
       note ? h('p', { 'data-hm-wb-chat-handoff-note': '', role: 'status', className: cx('mt-1 text-[10px]', MUTED) }, 'Handoff to Work is not connected in this build: no work item was created.') : null),
+    /* The documents this thread references: the SAME artifact id and version Project Artifacts, the cards and Drive open (doc-views.js). Shown only when the thread references one. */
+    h(DocChatReferences, { threadId: thread.id, route, navigate, hideEmpty: true, className: 'max-h-[45%] shrink-0 overflow-auto border-b border-slate-200 dark:border-slate-700 px-4 py-2' }),
     h('ol', { 'data-hm-wb-chat-messages': '', className: 'min-h-0 flex-1 space-y-3 overflow-auto bg-white dark:bg-slate-900 p-4' },
       ...shown.map(message => h('li', { key: message.id, className: 'text-sm' },
         h('div', { className: 'flex items-baseline gap-2' },
@@ -310,7 +313,7 @@ export function WorkbenchPanel({ route, navigate, presentation = 'column' }) {
   let body
   if (chatThread !== undefined) {
     body = h('div', { className: 'flex min-h-0 flex-1 flex-col' },
-      h(WorkbenchChatThread, { key: chatThread.id, thread: chatThread, compact: sheet, onOpenInspector: () => navigate(workbenchPathFor(route, { open: true, tab: 'inspector' })) }))
+      h(WorkbenchChatThread, { key: chatThread.id, thread: chatThread, compact: sheet, route, navigate, onOpenInspector: () => navigate(workbenchPathFor(route, { open: true, tab: 'inspector' })) }))
   } else if (wb.tab === 'inspector') {
     body = h(WorkbenchInspector, { route, navigate, panel: wb.panel, compact: sheet })
   } else if (wb.tab === 'side_chat' && wb.threadId === undefined) {
@@ -333,6 +336,7 @@ export function WorkbenchPanel({ route, navigate, presentation = 'column' }) {
         ? h('p', { 'data-hm-wb-requested-url': '', className: 'mt-1 break-all font-mono text-xs text-slate-700 dark:text-slate-300' }, wb.url) : null,
       wb.tab === 'browser' && wb.url !== undefined ? h('p', { className: cx('mt-1 text-[10px]', MUTED) }, 'Requested address, shown only: no page is loaded here.') : null,
       wb.tab === 'side_chat' && wb.threadId !== undefined ? h('p', { 'data-hm-wb-unknown-thread': '', className: 'mt-1 text-xs text-amber-800 dark:text-amber-200' }, `The thread "${wb.threadId}" is not part of the sample data.`) : null,
+      wb.tab === 'side_chat' && wb.threadId !== undefined ? h(DocChatReferences, { key: wb.threadId, threadId: wb.threadId, route, navigate, className: 'mt-3 flex min-w-0 flex-col gap-2' }) : null,
       h('p', { className: cx('mt-1 text-sm', MUTED) }, 'Phase 1 skeleton. The contents of this tab arrive in a later phase.'),
       state.tabs.length > 1 ? h('ul', { className: cx('mt-4 space-y-1 text-xs', MUTED) },
         ...state.tabs.map(tab => h('li', { key: tab.id, className: 'flex items-center justify-between gap-2' },

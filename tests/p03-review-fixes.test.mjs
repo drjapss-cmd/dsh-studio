@@ -349,3 +349,11 @@ test('pin-to-rail disposition: Sites and Knowledge (and Automation) are listed i
   assert.ok(controls.desktop.has('more:automation-tasks') && controls.phone.has('more:automation-tasks'))
   assert.equal(CORE_RAIL.length, 6, 'the rail stays six destinations')
 })
+
+test('touch target: the Copy button of a full id / sha is a 44px target on a phone (it was 35.8x24 at 390px; independent smoke, worker 1)', () => {
+  const source = readFileSync(new URL('../web/src/studio/hm/copy-id.js', import.meta.url), 'utf8')
+  const btn = source.slice(source.indexOf('const BTN ='), source.indexOf('\n', source.indexOf('const BTN =')))
+  assert.match(btn, /max-sm:min-h-11/, 'min-height 44px at small widths')
+  assert.match(btn, /max-sm:min-w-11/, 'min-width 44px at small widths')
+  assert.match(btn, /rounded-md/, 'keeps its rounded-* class (Studio strips padding/background otherwise)')
+})

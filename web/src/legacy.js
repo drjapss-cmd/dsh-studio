@@ -46,6 +46,10 @@ import { ProjectFrame, ProjectionBar } from './studio/hm/project-frame.js'
 import { ProjectsPage } from './studio/hm/projects-page.js'
 import { TeamPage } from './studio/hm/panel-team.js'
 import { CommandPage } from './studio/hm/panel-inbox.js'
+import { DrivePage } from './studio/hm/panel-drive.js'
+import { TitledPage, useDocumentTitle } from './studio/hm/page-title.js'
+import { templateBoardState } from './studio/hm/projects-model.js'
+import { docLibraryPublish } from './studio/hm/doc-views.js'
 import { createRouteMemory, defaultPathFor, shouldClaimRoute, targetPanelForRoute } from './studio/hm/native-panels.js'
 import { hostBridge } from './studio/hm/host-bridge.js'
 import { AutomationPage, HostCapabilitiesPane, useHostBridgeVersion } from './studio/hm/host-panels.js'
@@ -1383,6 +1387,13 @@ function installKeyboardActivation() {
       const hmOurs = String(hmHash).startsWith(HASH_PREFIX)
       const hmParsed = React.useMemo(() => (hmOurs ? parsePath(hmHash) : { ...defaultRoute(), fallback: 'no_hash' }), [hmHash, hmOurs])
       const hmRoute = hmParsed.ok ? hmParsed : defaultRoute()
+      /* The page title is also the browser tab title (hm/page-title.js, routes.js routeNav): set while this page is on screen, put back when it unmounts. */
+      useDocumentTitle(hmRoute, hmOurs)
+      /* A deep link from a Project (a card's requirement, a release) narrows the original page to that record: same ids, same pages, no copy. The objects keep their identity until the id changes. */
+      const routeRequirement = hmRoute.surfaceId === 'app-page' ? String(hmRoute.query.requirement ?? '') : ''
+      const routeRelease = hmRoute.surfaceId === 'app-page' ? String(hmRoute.query.release ?? '') : ''
+      const routeFocusReq = React.useMemo(() => (routeRequirement === '' ? null : { id: routeRequirement, at: 1 }), [routeRequirement])
+      const routeFocusRelease = React.useMemo(() => (routeRelease === '' ? null : { id: routeRelease, at: 1 }), [routeRelease])
       /* This page is ONE host panel (props.nativePanel = its id), selected by the HeyMogul rail (or, in the fallback, by the host's sidebar row); keep the #hm: route in step with that
          (claim the destination's front door once if the route is left over from another panel; afterwards, a link to another destination switches the host panel). */
       const nativePanel = String(props?.nativePanel ?? '')
@@ -1517,6 +1528,8 @@ function installKeyboardActivation() {
       // 键盘可达性：挂载后给「可点的 div」补 tabindex/role，卸载时断开观察
       React.useEffect(() => installKeyboardActivation(), [])
   React.useEffect(() => installBoardWheel(), [])
+      /* The canonical document library (P03A section 4) is read from this same /state by every surface; surfaces not handed `state` (the workbench Side chat, the Chat page) read this in-memory mirror. */
+      React.useEffect(() => { docLibraryPublish(state) }, [state])
 
       if (state === null) {
         return h('div', { 'data-dsh-studio': '', 'data-theme': resolvedTheme },
@@ -1565,16 +1578,16 @@ function installKeyboardActivation() {
       const renderLegacyPage = (tab, opts = {}) => (
         tab === 'board'
                   ? h('div', { className: 'flex min-h-0 flex-1 flex-col', 'data-board-page': '' },
-                      h(Board, { state, initialProject: opts.project ?? boardProject, initialIssue: boardIssue, rootType: opts.rootType ?? '', projection: true, onWip: async (status, current) => { const raw = await promptDialog(`WIP limit for this column (0 = unlimited, max 50)`, { title: 'WIP limit', defaultValue: String(current) }); if (raw === null) return; const value = Math.min(50, Math.max(0, Math.trunc(Number(String(raw).trim()) || 0))); try { await api('/columns/wip', { status, wip: value }); toast(value === 0 ? 'WIP limit removed' : `WIP limit set to ${value}`); await reload() } catch (cause) { toast(cause instanceof Error ? cause.message : String(cause), 'error') } }, onCreate: () => setCreating(true), onChanged: reload, onMove: moveTask, onOpen: setOpenId }),
+                      h(Board, { key: `board:${opts.issue ?? ''}:${opts.project ?? ''}`, state: opts.state ?? state, initialProject: opts.project ?? boardProject, initialIssue: opts.issue || boardIssue, rootType: opts.rootType ?? '', projection: true, onWip: async (status, current) => { const raw = await promptDialog(`WIP limit for this column (0 = unlimited, max 50)`, { title: 'WIP limit', defaultValue: String(current) }); if (raw === null) return; const value = Math.min(50, Math.max(0, Math.trunc(Number(String(raw).trim()) || 0))); try { await api('/columns/wip', { status, wip: value }); toast(value === 0 ? 'WIP limit removed' : `WIP limit set to ${value}`); await reload() } catch (cause) { toast(cause instanceof Error ? cause.message : String(cause), 'error') } }, onCreate: () => setCreating(true), onChanged: reload, onMove: moveTask, onOpen: setOpenId }),
                     )
                   : tab === 'dashboard'
                     ? h(DashboardPage, { state, onOpenRequirement: () => setTab('requirements'), onOpenRelease: () => setTab('releases'), onOpenTask: setOpenId, onOpenBoard: filter => { setBoardIssue(String(filter?.issue ?? '')); setBoardProject(''); setTab('board') }, onOpenTarget: target => { if (target?.tab === 'settings') { setSettingsSection(String(target.section ?? 'health')); setTab('settings'); return } switchTab(String(target?.tab ?? 'board')) }, onOpenCases: () => setTab('cases') })
                   : tab === 'requirements'
-                    ? h(RequirementsPage, { state, onOpenTask: setOpenId, onChanged: reload, createSignal: newReq, importSignal: importSpec, focusReq })
+                    ? h(RequirementsPage, { state, onOpenTask: setOpenId, onChanged: reload, createSignal: newReq, importSignal: importSpec, focusReq: routeFocusReq ?? focusReq })
                     : tab === 'cases'
-                      ? h(CasesPage, { state, onOpenTask: setOpenId, onOpenBoard: () => switchTab('board') })
+                      ? h(CasesPage, { state, onOpenTask: setOpenId, onOpenBoard: () => switchTab('board'), initialTask: String(hmRoute.query.workItem ?? ''), onShowAllCases: () => hmNavigate(routeForTab('cases', hmRoute)) })
                     : tab === 'releases'
-                      ? h(ReleasesPage, { state, focusRelease, onOpenTask: setOpenId })
+                      ? h(ReleasesPage, { state, focusRelease: routeFocusRelease ?? focusRelease, onOpenTask: setOpenId })
                     : tab === 'analytics'
                         ? h(AnalyticsPage, { state, onOpenTask: setOpenId, onFixPrices: models => { setCostSuggest(Array.isArray(models) ? models : []); setSettingsSection('costs'); setTab('settings') } })
                         : h('div', { className: BODY, 'data-settings-page': '' }, h(Settings, { key: `${hmRoute.query.section ?? ''}|${hmRoute.query.group ?? ''}`, state, onChanged: reload, initialSection: hmRoute.surfaceId === 'workspace-settings' && hmRoute.query.section ? hmRoute.query.section : settingsSection, onSection: setSettingsSection, suggestCosts: costSuggest, hostScope: hmScope, hostGroup: hmRoute.query.group ?? '', hostNavigate: hmNavigate }))
@@ -1636,7 +1649,8 @@ function installKeyboardActivation() {
         const rootType = surfaceId === 'processes' ? 'process' : (surfaceId === 'projects' || surfaceId === 'project') ? 'pm_project' : ''
         const project = (state.config.projects ?? []).some(entry => entry.id === hmRoute.params.projectId) ? hmRoute.params.projectId : ''
         if (surfaceId === 'project') {
-          return h(ProjectFrame, { route: hmRoute, navigate: hmNavigate, projects: state.config.projects ?? [], state, onOpenWorkItem: id => setOpenId(id), showPreview: true, onRetry: () => { void reload() } }, tab === 'board' ? renderLegacyPage('board', { rootType, project }) : null)
+          /* The Board of a project whose template declares its own columns draws THOSE columns over the same cards; every move still goes through POST /task/move (planMove). */
+          return h(ProjectFrame, { route: hmRoute, navigate: hmNavigate, projects: state.config.projects ?? [], state, onOpenWorkItem: id => setOpenId(id), showPreview: true, onRetry: () => { void reload() } }, tab === 'board' ? renderLegacyPage('board', { rootType, project, state: templateBoardState(state, hmRoute.params.projectId), issue: String(hmRoute.query.issue ?? '') }) : null)
         }
         if (surfaceId === 'projects' && tab === 'projects') {
           return h(ProjectsPage, { route: hmRoute, navigate: hmNavigate, state, onRetry: () => { void reload() } })
@@ -1644,11 +1658,12 @@ function installKeyboardActivation() {
         if (tab === 'board') {
           return h(React.Fragment, null, h(ProjectionBar, { route: hmRoute, navigate: hmNavigate }), renderLegacyPage('board', { rootType, project }))
         }
-        if (tab !== '') return renderLegacyPage(tab, { rootType })
+        if (tab !== '') return h(TitledPage, { route: hmRoute }, renderLegacyPage(tab, { rootType }))
         if (surfaceId === 'automation') return h(AutomationPage, { route: hmRoute, navigate: hmNavigate })
         if (surfaceId === 'apps' || surfaceId === 'app') return h(AppsDirectory, { route: hmRoute, navigate: hmNavigate })
         if (surfaceId === 'team' || surfaceId === 'team-routing') return h(TeamPage, { route: hmRoute, navigate: hmNavigate })
         if (surfaceId === 'inbox') return h(CommandPage, { route: hmRoute, navigate: hmNavigate })
+        if (surfaceId === 'drive') return h(DrivePage, { route: hmRoute, navigate: hmNavigate, state, onReload: () => { void reload(true) } })
         return h(SurfaceScaffold, { route: hmRoute, navigate: hmNavigate })
       }
 

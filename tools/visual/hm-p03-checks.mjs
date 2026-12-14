@@ -163,18 +163,15 @@ export function registerP03(kit) {
       await sleep(400)
       const empty = await page.evaluate(() => ({
         page: document.querySelector('[data-hm-projects-page]')?.getAttribute('data-hm-projects-page'), rows: document.querySelectorAll('[data-hm-project-row]').length,
-        seed: (() => { const el = document.querySelector('[data-hm-seed-fixture]'); return el === null ? null : { disabled: el.getAttribute('aria-disabled'), describedby: el.getAttribute('aria-describedby'), reason: window.__hm.norm(document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent) } })(),
+        seed: (() => { const el = document.querySelector('[data-hm-seed-fixture]'); return el === null ? null : { disabled: el.disabled === true || el.getAttribute('aria-disabled') === 'true', reason: window.__hm.norm(document.querySelector('[data-hm-seed-note]')?.textContent), what: window.__hm.norm(document.querySelector('[data-hm-doc-seed]')?.textContent) } })(),
         text: window.__hm.norm(document.querySelector('[data-hm-projects-state="empty"]')?.textContent),
       }))
       rec.ok(empty.page === 'empty' && empty.rows === 0, `${name}: an unseeded real backend shows the TRUE empty state (0 projects), not an error and not a fake list`, JSON.stringify([empty.page, empty.rows]))
-      rec.ok(empty.seed !== null && empty.seed.disabled === 'true' && /admin action on the server/.test(empty.seed.reason) && /never writes records/.test(empty.seed.reason), `${name}: "Seed demo fixture" is DISABLED and says it is a server-side admin action; this screen never writes`, JSON.stringify(empty.seed))
-      const writesBefore = env.log.realWrites.length
-      await page.click('[data-hm-seed-fixture]').catch(() => {})
-      await sleep(500)
+      // P03A section 4: the action is REAL (one click = seed, register the documents, link them: the chained admin POSTs; exercised end to end by the document smoke job). Here it is only inspected, never clicked.
+      rec.ok(empty.seed !== null && empty.seed.disabled === false && /admin action/i.test(empty.seed.reason) && /seed the synthetic fixture, register the canonical documents, link them/.test(empty.seed.what), `${name}: "Seed demo fixture" is an ENABLED admin action that says what its three steps are`, JSON.stringify(empty.seed))
       const after = await env.serverState()
-      rec.eq(env.log.realWrites.slice(writesBefore).filter(entry => entry.startsWith('POST')), [], `${name}: clicking Seed demo fixture sent NO POST`)
-      rec.eq([after.tasks.length, after.config.projects.length], [0, 0], `${name}: the server still has 0 cards and 0 projects after the click`)
-      rec.ok(!/seeded|fixture (was )?created/i.test(await page.evaluate(() => document.querySelector('[data-hm-projects-page]')?.innerText ?? '').then(text => text.replace(/Seed(ing)? (the )?(synthetic )?demo fixture[^.]*\./gi, '').replace(/is seeded by an admin[^.]*\./gi, ''))), `${name}: nothing on the page claims the fixture was seeded`)
+      rec.eq([after.tasks.length, after.config.projects.length], [0, 0], `${name}: nothing is seeded until the action is used (0 cards, 0 projects)`)
+      rec.ok(!/seeded|fixture (was )?created/i.test(await page.evaluate(() => document.querySelector('[data-hm-projects-page]')?.innerText ?? '').then(text => text.replace(/Seed(ing)? (the )?(synthetic )?demo fixture[^.]*\./gi, '').replace(/is seeded by an admin[^.]*\./gi, '').replace(/seed the synthetic fixture[^.]*\./gi, '').replace(/Seeding is an admin action[^]*$/i, ''))), `${name}: nothing on the page claims the fixture was seeded`)
       if (name === 'phone') rec.eq(await smallTargets(page, '[data-hm-seed-fixture],[data-hm-new-project]'), [], `${name}: Seed demo fixture / New project are >= 44px`)
       await env.shot(page, rec, 'C29', 'empty')
       assertClean(rec, page, `C29 empty ${name}`)

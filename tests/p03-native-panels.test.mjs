@@ -25,7 +25,7 @@ test('one host panel per core rail destination, in rail order, ids prefixed so t
 })
 
 test('every route surface belongs to exactly one panel: the core ones to their own, the rest to the fallback Studio panel', () => {
-  const expected = { inbox: 'hm-inbox', chat: 'hm-chat', 'chat-group': 'hm-chat', projects: 'hm-projects', project: 'hm-projects', processes: 'hm-processes', team: 'hm-team', 'team-routing': 'hm-team', apps: 'hm-apps', app: 'hm-apps', 'app-page': 'hm-apps', automation: FALLBACK_PANEL_ID, sites: FALLBACK_PANEL_ID, knowledge: FALLBACK_PANEL_ID, 'workspace-settings': FALLBACK_PANEL_ID }
+  const expected = { inbox: 'hm-inbox', chat: 'hm-chat', 'chat-group': 'hm-chat', projects: 'hm-projects', project: 'hm-projects', processes: 'hm-processes', team: 'hm-team', 'team-routing': 'hm-team', apps: 'hm-apps', app: 'hm-apps', 'app-page': 'hm-apps', automation: FALLBACK_PANEL_ID, sites: FALLBACK_PANEL_ID, drive: FALLBACK_PANEL_ID, knowledge: FALLBACK_PANEL_ID, 'workspace-settings': FALLBACK_PANEL_ID }
   for (const surface of SURFACES) assert.equal(panelIdForSurface(surface.id), expected[surface.id], surface.id)
   assert.deepEqual(SURFACES.map(surface => surface.id).sort(), Object.keys(expected).sort(), 'no surface was left out of the mapping')
   assert.equal(panelIdForSurface('nope'), FALLBACK_PANEL_ID, 'an unknown surface lands on the fallback, never on nothing')

@@ -319,3 +319,11 @@ The website's Inbox, titled **Command**: the surface id, the rail id, the panel 
 * **Workbench.** The Ask MOGUL number is the unread count of the chat it opens; on a phone the pill is docked in its own row; Escape closes the panel (focus inside, on its toggle, or nowhere); the bare Side chat tab lists the conversations.
 * **Pages start at the top** (`pageScrollKey`); the project tab row moves focus with the arrows; pinned projects sit under a "Pinned" heading and are remembered in this browser.
 * **Skip link.** "Skip to content" is the rail's first focusable element; the shell keeps its own only on a phone layout and in the fallback.
+
+
+## P03A gap closer (D24A): what the shell draws now
+
+* **Page titles.** `page-title.js` (`TitledPage`, `PageHeading`, `useDocumentTitle`) draws `routeNav(route).title` as a real `<h1>` above each preserved Studio page and in the Project frame, and sets `document.title` to `"<title> · HeyMogul"` (restored on unmount; the host's own title is never rewritten while the Studio is not mounted). The original pages are wrapped, not rebuilt.
+* **Project settings** is `?view=settings` on the project route: a header action, not a tab, so the software Project keeps exactly `Overview | Board | Work items | Runs & Handoffs | Artifacts | Decisions`. It reads the template registry and the project record only.
+* **Template Board.** `client.src.js` passes `templateBoardState(state, projectId)` to the ONE Board; marketing and business draw their own columns over the same cards and write through `POST /task/move`. The project record carries `template_id` / `template_version`; the server uses them for one thing: which evidence a move into review needs.
+* **Deep links** (all by id, all to the original pages): `projects/:id?view=board&issue=<issue>`, `apps/dsh-delivery/test-cases?workItem=<card>`, `.../requirements?requirement=<id>`, `.../releases?release=<id>`.

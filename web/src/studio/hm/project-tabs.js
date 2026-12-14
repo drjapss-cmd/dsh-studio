@@ -8,41 +8,19 @@
 
 import { client } from '../context.js'
 import { CopyId } from './copy-id.js'
+import { DocDecisionRecords, DocLinkList, DocProjectArtifacts, DocRunEvidence, useDocLibrary, useDocViewer } from './doc-views.js'
+import { docDecisionLinkModels } from './doc-model.js'
+import { CaseRowsPanel, IntakePanel, ReleaseJourney, RisksPanel } from './project-extras.js'
 import { buildPath } from './routes.js'
 import { PREVIEW_STATES } from './work-item-fixtures.js'
 import {
-  BOARD_DONE_NOTE, PREVIEW_IDS, SYNTHETIC_LABEL, dependencyText, formatUtc, previewProjectState, previewStore, projectTree, projectViewModel, projectViewsFor, templateLabel, templateOf,
-  visibleRows, workItemPath,
+  BOARD_DONE_NOTE, PREVIEW_IDS, SYNTHETIC_LABEL, dependencyText, formatUtc, previewProjectState, previewStore, projectIntakeModel, projectTree, projectViewModel, requirementPath, visibleRows, workItemPath,
 } from './projects-model.js'
 
-export const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2'
-export const PANEL = 'min-w-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-sm'
-export const BTN = `inline-flex min-h-11 min-w-11 max-w-full items-center justify-center rounded-lg border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-4 py-2 text-center text-sm font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-600 disabled:hover:bg-slate-100 dark:disabled:border-slate-700 dark:disabled:bg-slate-800 dark:disabled:text-slate-300 dark:disabled:hover:bg-slate-800 ${FOCUS}`
-export const BTN_QUIET = `inline-flex min-h-11 min-w-11 max-w-full items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-center text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-600 disabled:hover:bg-slate-100 dark:disabled:border-slate-700 dark:disabled:bg-slate-800 dark:disabled:text-slate-300 dark:disabled:hover:bg-slate-800 ${FOCUS}`
-export const BTN_OFF = `inline-flex min-h-11 min-w-11 max-w-full cursor-not-allowed items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-4 py-2 text-center text-sm font-medium text-slate-600 dark:text-slate-300 ${FOCUS}`
-export const TEXT = 'min-w-0 break-words text-sm text-slate-600 dark:text-slate-300'
-export const SMALL = 'min-w-0 break-words text-xs text-slate-500 dark:text-slate-400'
-const CHIP = 'inline-flex min-h-6 items-center rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300'
-const CHIP_ACCENT = 'inline-flex min-h-6 items-center rounded-full border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950 px-2.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300'
-const CHIP_WARN = 'inline-flex min-h-6 items-center rounded-full border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950 px-2.5 text-xs font-semibold text-amber-900 dark:text-amber-200'
-const CHIP_ALERT = 'inline-flex min-h-6 items-center rounded-full border border-rose-300 bg-rose-50 dark:bg-rose-950 px-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300'
-const H3 = 'min-w-0 break-words text-base font-semibold text-slate-900 dark:text-slate-100'
-const cap = value => { const text = String(value ?? ''); return text === '' ? '' : text[0].toUpperCase() + text.slice(1).replace(/_/g, ' ') }
-const WRAP = 'mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-4'
+import { BTN, BTN_OFF, BTN_QUIET, CHIP, CHIP_ACCENT, CHIP_WARN, CHIP_ALERT, FOCUS, H3, PANEL, ProjectChip, SMALL, SyntheticChip, TEXT, WRAP, cap } from './project-style.js'
+export { BTN, BTN_OFF, BTN_QUIET, FOCUS, PANEL, ProjectChip, SMALL, SyntheticChip, TEXT }
 
 /* ── small shared pieces ────────────────────────────────────────────────────── */
-
-export function ProjectChip({ tone = 'plain', children, ...rest }) {
-  const { h } = client()
-  const className = tone === 'accent' ? CHIP_ACCENT : tone === 'warn' ? CHIP_WARN : tone === 'alert' ? CHIP_ALERT : CHIP
-  return h('span', { className, ...rest }, children)
-}
-
-/** Everything that comes from a fixture instead of from DSH is labelled with this. */
-export function SyntheticChip() {
-  const { h } = client()
-  return h('span', { className: CHIP, title: 'Not a DSH record: a labelled synthetic fixture', 'data-hm-synthetic-chip': '' }, SYNTHETIC_LABEL)
-}
 
 const COUNT_LABELS = Object.freeze([
   ['active', 'Active', 'Not done and not cancelled'],
@@ -120,22 +98,21 @@ export function useProjectView({ route, state, projectId, showPreview = false, p
   return id === '' ? base : previewProjectState(base, id)
 }
 
-function NotOffered({ view, projectId, route, navigate }) {
+function NotOffered({ view, projectId, route, navigate, label }) {
   const { h } = client()
-  const template = templateOf(projectId)
   const back = buildPath({ workspaceId: route.workspaceId, locationId: route.locationId, surfaceId: 'project', params: { projectId }, query: { view: 'overview' } })
   return h('div', { role: 'note', className: `${PANEL} flex flex-col gap-3`, 'data-hm-not-offered': view },
-    h('p', { className: 'text-sm font-semibold text-slate-900 dark:text-slate-100' }, `This view is not part of the ${templateLabel(template)} project type`),
+    h('p', { className: 'text-sm font-semibold text-slate-900 dark:text-slate-100' }, `This view is not part of the ${label} project type`),
     h('p', { className: TEXT }, 'A project shows only the views its type uses. Overview and Work items are always available.'),
     h('div', {}, h('button', { type: 'button', className: BTN, 'data-hm-back-overview': '', onClick: () => navigate(back) }, 'Back to Overview')))
 }
 
 /** Wraps a tab: the preview banner, the loading / error / denied states, or the tab body. */
-function TabFrame({ view, props, render }) {
+export function TabFrame({ view, props, render }) {
   const { h } = client()
   const model = useProjectView(props)
   const { projectId, route, navigate } = props
-  if (!projectViewsFor(templateOf(projectId)).includes(view)) return h(NotOffered, { view, projectId, route, navigate })
+  if (view !== 'settings' && !model.def.tabs.includes(view)) return h(NotOffered, { view, projectId, route, navigate, label: model.def.label })
   const body = model.status === 'ready'
     ? render(model)
     : h(ViewStateNotice, { status: model.status, message: model.message, onRetry: props.onRetry, name: 'this project' })
@@ -164,7 +141,7 @@ export function PreviewStateBar({ showPreview = false, previewState }) {
 
 /* ── Overview ───────────────────────────────────────────────────────────────── */
 
-function Fact({ label, children, hook }) {
+export function Fact({ label, children, hook }) {
   const { h } = client()
   return h('div', { className: 'min-w-0', ...(hook ? { 'data-hm-fact': hook } : {}) },
     h('dt', { className: 'text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400' }, label),
@@ -220,6 +197,17 @@ function NeedsPerson({ overview, props }) {
         h('div', {}, h('button', { type: 'button', className: BTN_QUIET, 'data-hm-open-inbox': item.id, 'aria-label': `Open ${item.title} in Command`, onClick: () => navigate(item.inboxLink) }, 'Open in Command')))))) : null)
 }
 
+/** The evidence and gates the project's template requires. A template never removes the core gates; marketing and business templates carry no code-run or release entries. */
+function TemplateRules({ overview }) {
+  const { h } = client()
+  const list = items => h('ul', { className: 'm-0 flex list-disc flex-col gap-1 pl-5' }, items.map(text => h('li', { key: text, className: TEXT }, text)))
+  return h('div', { className: `${PANEL} flex flex-col gap-3`, 'data-hm-template-rules': overview.template_id },
+    h('h3', { className: H3 }, 'Required evidence and gates'),
+    h('div', { className: 'flex min-w-0 flex-col gap-1', 'data-hm-rules-evidence': '' }, h('h4', { className: 'text-sm font-semibold text-slate-800 dark:text-slate-200' }, 'Evidence'), overview.rules.evidence.length === 0 ? h('p', { className: TEXT }, 'This project type declares no extra evidence.') : list(overview.rules.evidence)),
+    h('div', { className: 'flex min-w-0 flex-col gap-1', 'data-hm-rules-gates': '' }, h('h4', { className: 'text-sm font-semibold text-slate-800 dark:text-slate-200' }, 'Gates'), list(overview.rules.gates)),
+    h('p', { className: SMALL }, 'A project type can add steps; it can never remove dependencies, permissions, evidence or review.'))
+}
+
 export function ProjectOverview(props) {
   const { h, React } = client()
   const { navigate } = props
@@ -227,40 +215,53 @@ export function ProjectOverview(props) {
     view: 'overview', props,
     render: model => {
       const ov = model.overview
+      const has = id => ov.sections.includes(id)
+      const field = id => ov.fields.includes(id)
+      const go = path => () => navigate(path)
+      const link = { open_work_items: [ov.paths.workItems, 'work-items'], open_board: [ov.paths.board, 'board'], open_runs: [ov.paths.runs, 'runs'], open_planning_thread: [ov.planningThread?.path ?? '', 'planning-thread'], open_command: [ov.paths.inbox, 'inbox'], project_settings: [ov.paths.settings, 'project-settings'] }
       return h(React.Fragment, null,
-        h('div', { className: `${PANEL} flex flex-col gap-4`, 'data-hm-overview-header': ov.projectId },
+        has('facts') ? h('div', { className: `${PANEL} flex flex-col gap-4`, 'data-hm-overview-header': ov.projectId },
           h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2' },
             h('h3', { className: 'min-w-0 break-words text-lg font-semibold text-slate-900 dark:text-slate-100' }, ov.name),
             ov.key !== '' ? h(ProjectChip, {}, ov.key) : null,
-            h(ProjectChip, { tone: 'accent' }, ov.templateLabel),
+            h(ProjectChip, { tone: 'accent', 'data-hm-template-version': `${ov.template_id}@${ov.template_version}` }, `${ov.templateLabel} v${ov.template_version}`),
             h(ProjectChip, {}, ov.statusLabel),
             ov.isFixture ? h(SyntheticChip, {}) : null),
           h('dl', { className: 'm-0 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2' },
             h(Fact, { label: 'Project type', hook: 'template' }, `${ov.templateLabel} — ${ov.hierarchy}`),
-            h(Fact, { label: ov.isFixture ? `Owner (${SYNTHETIC_LABEL})` : 'Owner', hook: 'owner' }, ov.owner === '' ? 'No owner recorded' : ov.owner),
-            h(Fact, { label: ov.isFixture ? `Linked apps (${SYNTHETIC_LABEL})` : 'Linked apps', hook: 'apps' }, ov.apps.length === 0 ? 'No linked app recorded' : ov.apps.join(', ')),
-            h(Fact, { label: 'Last card update', hook: 'updated' }, ov.lastUpdatedLabel === '' ? 'No card activity yet' : ov.lastUpdatedLabel)),
-          ov.description !== '' ? h('p', { className: SMALL }, ov.description) : null),
-        h('div', { className: `${PANEL} flex flex-col gap-3`, 'data-hm-overview-counts': '' },
+            field('owner') ? h(Fact, { label: ov.isFixture ? `Owner (${SYNTHETIC_LABEL})` : 'Owner', hook: 'owner' }, ov.owner === '' ? 'No owner recorded' : ov.owner) : null,
+            field('apps') ? h(Fact, { label: ov.isFixture ? `Linked apps (${SYNTHETIC_LABEL})` : 'Linked apps', hook: 'apps' }, ov.apps.length === 0 ? 'No linked app recorded' : ov.apps.join(', ')) : null,
+            field('updated') ? h(Fact, { label: 'Last card update', hook: 'updated' }, ov.lastUpdatedLabel === '' ? 'No card activity yet' : ov.lastUpdatedLabel) : null),
+          ov.templateResolved ? null : h('p', { className: SMALL, 'data-hm-template-unresolved': '' }, `This project declares ${ov.template_id} v${ov.template_version}, which is not registered here, so it is shown as Custom. Nothing was changed.`),
+          ov.description !== '' ? h('p', { className: SMALL }, ov.description) : null) : null,
+        has('work_summary') ? h('div', { className: `${PANEL} flex flex-col gap-3`, 'data-hm-overview-counts': '' },
           h('h3', { className: H3 }, 'Work summary'),
           h(WorkCounts, { summary: model.summary }),
-          h('p', { className: SMALL }, model.empty ? 'This project has no work items yet. That is a real zero, not an error.' : 'Counted from the project\'s cards. Cancelled work items are kept apart and never counted as active or done.')),
-        h(PlanCard, { plan: ov.plan }),
-        h(NeedsPerson, { overview: ov, props }),
+          h('p', { className: SMALL }, model.empty ? 'This project has no work items yet. That is a real zero, not an error.' : 'Counted from the project\'s cards. Cancelled work items are kept apart and never counted as active or done.')) : null,
+        has('work_summary') ? h(RisksPanel, { overview: ov, navigate }) : null,
+        has('plan') ? h(PlanCard, { plan: ov.plan }) : null,
+        has('needs_person') ? h(NeedsPerson, { overview: ov, props }) : null,
         h(AttentionList, { items: model.attention }),
-        h('p', { className: 'min-w-0 break-words rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-700 dark:text-slate-300', 'data-hm-board-done-note': '' }, BOARD_DONE_NOTE),
-        h('nav', { 'aria-label': 'Project links', className: 'flex min-w-0 flex-wrap gap-2', 'data-hm-overview-links': '' },
-          h('button', { type: 'button', className: BTN, 'data-hm-link': 'work-items', onClick: () => navigate(ov.paths.workItems) }, 'Open Work items'),
-          ov.paths.board !== '' ? h('button', { type: 'button', className: BTN, 'data-hm-link': 'board', onClick: () => navigate(ov.paths.board) }, 'Open Board') : null,
-          ov.planningThread !== null ? h('button', { type: 'button', className: BTN, 'data-hm-link': 'planning-thread', onClick: () => navigate(ov.planningThread.path) }, `Open planning thread: ${ov.planningThread.name}`) : null,
-          h('button', { type: 'button', className: BTN, 'data-hm-link': 'inbox', onClick: () => navigate(ov.paths.inbox) }, 'Open Command: Needs You')))
+        has('rules') ? h(TemplateRules, { overview: ov }) : null,
+        has('board_done_note') ? h('p', { className: 'min-w-0 break-words rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-700 dark:text-slate-300', 'data-hm-board-done-note': '' }, BOARD_DONE_NOTE) : null,
+        has('links') ? h('nav', { 'aria-label': 'Project links', className: 'flex min-w-0 flex-wrap gap-2', 'data-hm-overview-links': '' },
+          ov.actions.map(action => { const [path, hook] = link[action.id]; return path === '' ? null : h('button', { key: action.id, type: 'button', className: BTN, 'data-hm-link': hook, onClick: go(path) }, action.id === 'open_planning_thread' ? `${action.label}: ${ov.planningThread.name}` : action.label) })) : null)
     },
   })
 }
 
 /* ── Work items: an accessible indented tree ────────────────────────────────── */
 
-function TreeRow({ node, selected, focusable, expanded, onToggle, onOpen, onKeyDown, onFocusRow }) {
+/** The "columns" view of a template without the shared Board tab: how many live cards sit in each of ITS columns (the same canonical states, grouped by the template). Counts only; moves happen on the canonical Board / card. */
+function ColumnStrip({ columns }) {
+  const { h } = client()
+  return h('ul', { className: 'm-0 grid min-w-0 list-none grid-cols-2 gap-2 p-0 sm:grid-cols-4', 'aria-label': 'Work items by column', 'data-hm-column-strip': String(columns.length) },
+    columns.map(column => h('li', { key: column.id, className: 'min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2', 'data-hm-strip-column': column.id },
+      h('span', { className: 'block min-w-0 break-words text-xs font-semibold text-slate-500 dark:text-slate-400' }, column.label),
+      h('span', { className: 'text-lg font-semibold text-slate-900 dark:text-slate-100', 'data-hm-strip-count': column.id }, String(column.count)))))
+}
+
+function TreeRow({ node, selected, focusable, expanded, onToggle, onOpen, onKeyDown, onFocusRow, requirementLabel = '', onOpenRequirement }) {
   const { h } = client()
   const dep = dependencyText(node)
   const when = node.rationale?.at ? formatUtc(node.rationale.at) : ''
@@ -288,6 +289,7 @@ function TreeRow({ node, selected, focusable, expanded, onToggle, onOpen, onKeyD
       node.code !== '' && node.code !== node.id ? h('span', { className: SMALL, 'data-hm-code': node.code }, node.code) : null,
       h('span', { className: CHIP, 'data-hm-column-chip': node.column }, node.cancelled ? 'Cancelled (not Done)' : node.columnLabel),
       node.blocked ? h('span', { className: CHIP_WARN, 'data-hm-marker': 'blocked' }, 'Blocked') : null,
+      node.requirementId !== '' ? h('button', { type: 'button', tabIndex: -1, className: `${CHIP_ACCENT} min-h-11 cursor-pointer ${FOCUS}`, 'data-hm-requirement-ref': node.requirementId, title: 'Legacy requirement: a compatibility reference, not a card type', 'aria-label': `Open the legacy requirement ${requirementLabel === '' ? node.requirementId : requirementLabel} referenced by ${node.id}`, onClick: () => onOpenRequirement(node.requirementId) }, `Requirement ${requirementLabel === '' ? node.requirementId : requirementLabel}`) : null,
       dep !== '' ? h('span', { className: CHIP_WARN, 'data-hm-marker': 'dependency' }, node.openBlockerCodes.length > 0 ? 'Waiting on a dependency' : 'Has dependencies') : null),
     h('button', {
       type: 'button', tabIndex: -1, className: `flex min-h-11 min-w-0 max-w-full items-center rounded-lg px-2 py-1 text-left text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-800 ${muted ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-slate-100'} ${FOCUS}`,
@@ -311,8 +313,8 @@ export function ProjectWorkItems(props) {
   const [moved, setMoved] = React.useState(0)
   const treeRef = React.useRef(null)
   const model = useProjectView(props)
-  const template = templateOf(projectId)
-  const nodes = model.status === 'ready' ? projectTree(model.tasks, projectId, { showCancelled }) : []
+  const template = model.def.template_id
+  const nodes = model.status === 'ready' ? projectTree(model.tasks, projectId, { showCancelled, def: model.def }) : []
   const rows = visibleRows(nodes, collapsed)
   const selectedId = String(route?.query?.workItem ?? '')
   const focusable = rows.some(row => row.id === focusId) ? focusId : rows.some(row => row.id === selectedId) ? selectedId : rows[0]?.id ?? ''
@@ -346,6 +348,10 @@ export function ProjectWorkItems(props) {
     } else if ((key === 'Enter' || key === ' ') && event.target === event.currentTarget) { event.preventDefault(); open(node) }
   }
   const cancelledCount = model.summary?.cancelled ?? 0
+  const scope = { workspaceId: route?.workspaceId, locationId: route?.locationId }
+  const intake = model.status === 'ready' ? projectIntakeModel(props.state, projectId, scope) : null
+  const reqLabels = Object.fromEntries((props.state?.requirements ?? []).map(item => [item?.id, item?.code || item?.id]))
+  const openRequirement = id => navigate(requirementPath(scope, id))
   const parents = nodes.filter(node => node.childCount > 0).map(node => node.id)
   return h(TabFrame, {
     view: 'work-items', props,
@@ -353,9 +359,10 @@ export function ProjectWorkItems(props) {
       h('div', { className: `${PANEL} flex flex-col gap-3`, 'data-hm-workitems-header': template },
         h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2' },
           h('h3', { className: H3 }, 'Work items'),
-          h(ProjectChip, { tone: 'accent' }, templateLabel(template)),
+          h(ProjectChip, { tone: 'accent' }, model.def.label),
           h('span', { className: SMALL, 'data-hm-vocabulary': template }, template === 'custom' ? 'Canonical kind names' : `Hierarchy: ${model.overview.hierarchy}`)),
         h(WorkCounts, { summary: model.summary }),
+        model.def.views.includes('columns') ? h(ColumnStrip, { columns: model.columns }) : null,
         h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2', 'data-hm-tree-controls': '' },
           cancelledCount > 0
             ? h('button', { type: 'button', className: BTN_QUIET, 'aria-pressed': showCancelled ? 'true' : 'false', 'data-hm-toggle-cancelled': '', onClick: () => setShowCancelled(value => !value) }, `${showCancelled ? 'Hide' : 'Show'} cancelled (${cancelledCount})`)
@@ -363,6 +370,7 @@ export function ProjectWorkItems(props) {
           parents.length > 0 ? h('button', { type: 'button', className: BTN_QUIET, 'data-hm-expand-all': '', onClick: () => setCollapsed([]) }, 'Expand all') : null,
           parents.length > 0 ? h('button', { type: 'button', className: BTN_QUIET, 'data-hm-collapse-all': '', onClick: () => setCollapsed(parents) }, 'Collapse all') : null),
         !showCancelled && cancelledCount > 0 ? h('p', { className: SMALL, 'data-hm-cancelled-hidden': String(cancelledCount) }, `${cancelledCount} cancelled work item${cancelledCount === 1 ? ' is' : 's are'} hidden. Cancelled is never counted as done or active.`) : null),
+      intake === null ? null : h(IntakePanel, { intake, navigate, onOpenWorkItem }),
       nodes.length === 0
         ? h('div', { className: `${PANEL} flex flex-col gap-1`, role: 'note', 'data-hm-tree-empty': model.empty ? 'no-work' : 'only-cancelled' },
           h('p', { className: 'text-sm font-semibold text-slate-900 dark:text-slate-100' }, model.empty ? 'No work items yet' : 'Only cancelled work items exist'),
@@ -370,7 +378,7 @@ export function ProjectWorkItems(props) {
         : h('div', { ref: treeRef, role: 'tree', 'aria-label': `Work items of ${model.overview.name}`, className: 'flex min-w-0 flex-col gap-1', 'data-hm-tree': String(rows.length) },
           rows.map(node => h(TreeRow, {
             key: node.id, node, selected: node.id === selectedId, focusable: node.id === focusable, expanded: !collapsed.includes(node.id),
-            onToggle: toggle, onOpen: open, onKeyDown, onFocusRow: setFocusId,
+            onToggle: toggle, onOpen: open, onKeyDown, onFocusRow: setFocusId, requirementLabel: reqLabels[node.requirementId] ?? '', onOpenRequirement: openRequirement,
           }))),
       h(AttentionList, { items: model.attention }),
       h('p', { className: SMALL, 'data-hm-tree-help': '' }, 'Arrow keys move through the tree, Right expands, Left collapses, Enter opens the work item.')),
@@ -382,6 +390,8 @@ export function ProjectWorkItems(props) {
 export function ProjectRuns(props) {
   const { h, React } = client()
   const { navigate, onOpenWorkItem } = props
+  const library = useDocLibrary(props.state)
+  const viewer = useDocViewer({ library, route: props.route, navigate, onOpenWorkItem })
   return h(TabFrame, {
     view: 'runs', props,
     render: model => {
@@ -417,6 +427,10 @@ export function ProjectRuns(props) {
                 h('p', { className: 'min-w-0 break-words text-sm text-slate-800 dark:text-slate-200' }, `${run.review.required}.`),
                 h('p', { className: 'min-w-0 break-words text-sm text-slate-800 dark:text-slate-200' }, run.review.note)) : null,
               run.qa ? h('p', { className: SMALL, 'data-hm-qa': run.id }, `QA verdict (fixture): ${run.qa.verdict}. ${run.qa.note}`) : null,
+              h(DocRunEvidence, { library, runId: run.id, viewer }),
+              run.cases === null || run.cases === undefined ? null : h('div', { className: 'flex min-w-0 flex-col gap-2', 'data-hm-run-cases': run.id },
+                h('p', { className: SMALL }, run.cases.text),
+                run.cases.total > 0 ? h('div', {}, h('button', { type: 'button', className: BTN_QUIET, 'data-hm-open-cases': run.cardId, 'aria-label': `Open the test cases of ${run.cardId} in the Test Cases library`, onClick: () => navigate(run.cases.casesPath) }, 'Open its test cases')) : null),
               run.returnHandoff ? h('p', { className: SMALL }, `Return target: ${run.returnHandoff.target}. ${run.returnHandoff.note}`) : null,
               h('div', { className: 'flex min-w-0 flex-wrap gap-2', 'data-hm-run-links': run.id },
                 run.card ? h('button', { type: 'button', className: BTN_QUIET, 'data-hm-open-card': run.card.id, 'aria-label': `Open work item ${run.card.id}: ${run.card.title}`, onClick: () => { if (typeof onOpenWorkItem === 'function') onOpenWorkItem(run.card.id); if (run.card.path !== '') navigate(run.card.path) } }, 'Open work item') : null,
@@ -436,7 +450,10 @@ export function ProjectRuns(props) {
                 item.job !== '' ? h('span', {}, `Job: ${item.job}`) : null),
               h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2 text-sm text-slate-700 dark:text-slate-300' }, 'Head commit:', item.headSha !== '' ? h(CopyId, { value: item.headSha, head: 12, label: 'head commit' }) : h('span', { className: SMALL }, 'not recorded'),
                 item.dod !== '' ? h(ProjectChip, {}, `Definition of done: ${item.dod}`) : h(ProjectChip, { tone: 'warn' }, 'Definition of done: not recorded')))))),
-        h(AttentionList, { items: model.attention }))
+        h(CaseRowsPanel, { rows: runs.caseRows, navigate }),
+        model.def.capabilities.release_gate ? h(ReleaseJourney, { releases: runs.releases, navigate }) : null,
+        h(AttentionList, { items: model.attention }),
+        viewer.element)
     },
   })
 }
@@ -446,11 +463,14 @@ export function ProjectRuns(props) {
 export function ProjectArtifacts(props) {
   const { h, React } = client()
   const { navigate, onOpenWorkItem } = props
+  const library = useDocLibrary(props.state)
+  const viewer = useDocViewer({ library, route: props.route, navigate, onOpenWorkItem })
   return h(TabFrame, {
     view: 'artifacts', props,
     render: model => {
       const art = model.artifacts
       return h(React.Fragment, null,
+        h(DocProjectArtifacts, { library, projectId: props.projectId, viewer, onRetry: props.onRetry }),
         h(PlanCard, { plan: art.plan }),
         h('p', { className: 'min-w-0 break-words rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-700 dark:text-slate-300', 'data-hm-plan-note': '' }, art.planNote),
         h('div', { className: `${PANEL} flex flex-col gap-3`, 'data-hm-expected-artifacts': String(art.expected.length) },
@@ -469,7 +489,8 @@ export function ProjectArtifacts(props) {
               h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2 text-sm text-slate-700 dark:text-slate-300' }, 'On', h(CopyId, { value: item.cardId, head: 24, label: 'card ID' }), h('span', { className: 'min-w-0 break-words' }, item.cardTitle)),
               item.ref !== '' ? h('p', { className: SMALL }, `Reference: ${item.ref}`) : null,
               h('div', {}, h('button', { type: 'button', className: BTN_QUIET, 'data-hm-open-card': item.cardId, 'aria-label': `Open work item ${item.cardId}: ${item.cardTitle}`, onClick: () => { if (typeof onOpenWorkItem === 'function') onOpenWorkItem(item.cardId); if (item.path !== '') navigate(item.path) } }, 'Open work item')))))),
-        h(AttentionList, { items: model.attention }))
+        h(AttentionList, { items: model.attention }),
+        viewer.element)
     },
   })
 }
@@ -479,6 +500,8 @@ export function ProjectArtifacts(props) {
 export function ProjectDecisions(props) {
   const { h, React } = client()
   const { navigate, onOpenWorkItem } = props
+  const library = useDocLibrary(props.state)
+  const viewer = useDocViewer({ library, route: props.route, navigate, onOpenWorkItem })
   return h(TabFrame, {
     view: 'decisions', props,
     render: model => {
@@ -492,13 +515,16 @@ export function ProjectDecisions(props) {
           : h('ul', { className: 'm-0 flex list-none flex-col gap-4 p-0', 'data-hm-decisions': String(dec.items.length) }, dec.items.map(item => h('li', { key: item.id, className: `${PANEL} flex flex-col gap-3`, 'data-hm-decision': item.id },
             h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2' }, h(ProjectChip, { tone: 'warn' }, item.stateLabel), h(CopyId, { value: item.id, head: 24, label: 'decision ID' }), item.isRequest ? h(ProjectChip, {}, `request v${item.requestVersion}`) : null),
             h('p', { className: 'min-w-0 break-words text-sm font-medium text-slate-900 dark:text-slate-100' }, item.title),
+            docDecisionLinkModels(library, item.id).length === 0 ? null : h(DocLinkList, { items: docDecisionLinkModels(library, item.id), viewer, label: `Documents for decision ${item.id}`, hook: `decision:${item.id}` }),
             h('div', { className: 'min-w-0 text-sm text-slate-700 dark:text-slate-300' }, 'Work item: ',
               item.card ? h('span', { className: 'inline-flex min-w-0 flex-wrap items-center gap-2' }, h(CopyId, { value: item.card.id, head: 24, label: 'card ID' }), h('span', { className: 'min-w-0 break-words' }, item.card.title))
                 : item.cardMissing ? `${item.cardId} (not in the loaded cards)` : 'not tied to a single work item'),
             h('div', { className: 'flex min-w-0 flex-wrap gap-2' },
               item.card ? h('button', { type: 'button', className: BTN_QUIET, 'data-hm-open-card': item.card.id, 'aria-label': `Open work item ${item.card.id}: ${item.card.title}`, onClick: () => { if (typeof onOpenWorkItem === 'function') onOpenWorkItem(item.card.id); if (item.card.path !== '') navigate(item.card.path) } }, 'Open work item') : null,
               h('button', { type: 'button', className: BTN, 'data-hm-open-inbox': item.id, 'aria-label': `Open ${item.title} in Command`, onClick: () => navigate(item.inboxLink) }, 'Open in Command'))))),
-        h(AttentionList, { items: model.attention }))
+        h(DocDecisionRecords, { library, projectId: props.projectId, viewer }),
+        h(AttentionList, { items: model.attention }),
+        viewer.element)
     },
   })
 }

@@ -19,6 +19,7 @@ import { peekRequestDetail, peekStore } from './peek-store.js'
 import { pinStore } from './pin-store.js'
 import { defaultPathFor, panelIdForSurface } from './native-panels.js'
 import { parsePath, toHash } from './routes.js'
+import { appTarget, createAppRegistry } from './app-registry.js'
 
 const noop = () => {}
 const NO_HOST_ROWS = Object.freeze({ hide: Object.freeze({ plugins: false, automation: false, more: false, account: false }), css: '', scope: '', reasons: Object.freeze({}) })
@@ -69,18 +70,23 @@ export function railConfigurePeek({ win, doc }) {
   })
 }
 
-export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, storage = null, badges = {}, timers = null, warn = noop, accountStore = railAccountStore, pluginPanels = null }) {
+export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, storage = null, badges = {}, timers = null, warn = noop, accountStore = railAccountStore, pluginPanels = null, apps = null }) {
   const h = hostReact.createElement
   /* Plugin-added host sidebar panels ("Plugin Market" and any other plugin row; rail-plugin-panels.js): the store is created by the entry
      (main.jsx) over ctx.slots; absent in a bare runtime (tests) it is an empty, stable snapshot. */
   const panels = pluginPanels ?? NO_PLUGIN_PANELS_STORE
   const views = createRailViews({ hostReact })
+  /* THE app registration + pinning contract (app-registry.js): the rail draws its pinned apps, More lists the rest. A preference in this browser's localStorage; it grants nothing. */
+  const registry = apps ?? createAppRegistry({ storage })
   const selection = createCell(null)
   /** What the host column is ('column' | 'collapsed' | 'drawer'; 'unknown' until the sidebar wrapper has reported): the workspace switcher lives inside the host sidebar but is rendered by a different seat, so it cannot see the sidebar props. */
   const columnCell = createCell('unknown')
   /** The More menu: closed, or open (with the error a refused action left in it; `keyboard` = opened from the keyboard, so focus goes to its first row; `submenu` = the Plugins submenu is open; `focus` = where focus must go after the next render: 'first' submenu row | 'parent' row). */
   const MORE_CLOSED = Object.freeze({ open: false, error: '', keyboard: false, submenu: false, focus: '' })
   const moreCell = createCell(MORE_CLOSED)
+  /** Is the "Pin to rail" list open inside the More menu? Closed whenever the menu closes. */
+  const pinsCell = createCell(false)
+  moreCell.subscribe(() => { if (moreCell.get().open !== true && pinsCell.get() === true) pinsCell.set(false) })
   /** The account menu behind the avatar at the bottom of the rail: closed, or open (`keyboard` = opened from the keyboard, so focus goes to its first row). */
   const ACCOUNT_CLOSED = Object.freeze({ open: false, keyboard: false, error: '' })
   const accountCell = createCell(ACCOUNT_CLOSED)
@@ -117,9 +123,21 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
   const snapshot = (service, key) => { try { return bridge.get(service)?.[key]?.getSnapshot?.() ?? null } catch { return null } }
 
   /** What a click on a rail / bar item does (rail-model.js railPlanClick), applied to the host. */
+  /** Open a registered app: a route app moves the address and shows its host panel (as an account-menu pick does), a plugin panel is just selected. */
+  const openApp = id => {
+    const app = registry.get(id)
+    if (app === undefined) return false
+    const target = appTarget(app, railScopeFrom(hashCell.get()))
+    if (target.path !== '') goHash(target.path)
+    if (app.id === 'chat') selectPanel(null) // Chat IS the host Conversation (the rail item does the same)
+    else if (target.panelId !== '') selectPanel(target.panelId)
+    return true
+  }
+
   function activate(item, event, activeId, hash) {
     if (!railPlainClick(event)) return
     event.preventDefault()
+    if (item.appId !== undefined) { peekStore.dismiss('pick'); selection.set(null); openApp(item.appId); return }
     const plan = railPlanClick({ panelId: item.id, activeId, pinned: pinStore.getState() })
     if (!plan.known) return
     peekStore.dismiss('pick')
@@ -177,10 +195,18 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
       reason: available ? '' : 'The host layout service is not available in this runtime, so this panel cannot be opened from here.',
     }))
   }
-  const moreModelFor = () => railMoreModel({
-    plugins: availability(RAIL_MORE_ENTRIES.plugins), automation: availability(RAIL_MORE_ENTRIES['automation-tasks']), browse: availability(RAIL_MORE_ENTRIES['browse-plugins']), create: railCreateAvailability(bridge.get('uiWorkspace')),
-    panels: pluginPanelRows(),
-  })
+  /** `where` 'rail' (desktop) lists every app the rail does not hold; 'bar' (phone: the bar fits the six core apps) also lists the pinned non-core apps. A plugin panel is listed only while it is not pinned. */
+  const moreModelFor = (_open, where = 'rail') => {
+    const snap = registry.getSnapshot()
+    const listed = where === 'bar' ? snap.apps.filter(app => !(app.kind === 'core' && registry.isPinned(app.id))) : snap.more
+    const ids = new Set(listed.map(app => app.id))
+    return railMoreModel({
+      plugins: availability(RAIL_MORE_ENTRIES.plugins), automation: availability(RAIL_MORE_ENTRIES['automation-tasks']), browse: availability(RAIL_MORE_ENTRIES['browse-plugins']), create: railCreateAvailability(bridge.get('uiWorkspace')),
+      panels: pluginPanelRows().filter(panel => ids.has(`panel:${panel.id}`) || registry.get(`panel:${panel.id}`) === undefined),
+      apps: listed.filter(app => app.owner === 'studio'),
+      pins: { open: pinsCell.get() === true, items: snap.apps.filter(app => app.pinnable === true).map(app => ({ id: app.id, label: app.label, pinned: registry.isPinned(app.id) })) },
+    })
+  }
   const toggleMore = event => {
     peekStore.dismiss('pick')
     accountCell.set(ACCOUNT_CLOSED) // one menu at a time
@@ -190,6 +216,10 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
   const pickMore = model => rowId => {
     const row = railMorePick(model, rowId)
     if (row === null) return
+    // "Pin to rail" opens / closes its list; a pin row flips ONE app between the rail and More (the menu stays open: the person sees it move); an app row opens the app.
+    if (row.id === 'pin-to-rail') { pinsCell.set(pinsCell.get() !== true); return }
+    if (row.id.startsWith('pin:')) { if (registry.isPinned(row.appId)) registry.unpin(row.appId); else registry.pin(row.appId); return }
+    if (row.id.startsWith('app:')) { moreCell.set(MORE_CLOSED); openApp(row.appId); return }
     const outcome = runMoreRow(row)
     moreCell.set(outcome.ok ? MORE_CLOSED : { ...moreCell.get(), open: true, error: railMoreFailureText(row, outcome.message), keyboard: false, focus: '' })
   }
@@ -450,8 +480,10 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
       const peek = hostReact.useSyncExternalStore(peekStore.subscribe, peekStore.getState, peekStore.getState)
       const chosen = hostReact.useSyncExternalStore(selection.subscribe, selection.get, selection.get)
       const more = hostReact.useSyncExternalStore(moreCell.subscribe, moreCell.get, moreCell.get)
+      hostReact.useSyncExternalStore(pinsCell.subscribe, pinsCell.get, pinsCell.get)
       const accountState = hostReact.useSyncExternalStore(accountCell.subscribe, accountCell.get, accountCell.get)
       hostReact.useSyncExternalStore(accountStore.subscribe, accountStore.get, accountStore.get)
+      const registered = hostReact.useSyncExternalStore(registry.subscribe, registry.getSnapshot, registry.getSnapshot)
       const theme = useRailTheme()
       const hostScheme = useHostScheme(theme)
       const accountDriveBroken = hostReact.useSyncExternalStore(driveBroken.subscribe, driveBroken.get, driveBroken.get)
@@ -478,6 +510,7 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
       const pluginPanelRows = hostReact.useSyncExternalStore(panels.subscribe, panels.getSnapshot, panels.getSnapshot)
       const pluginPanelLabels = (Array.isArray(pluginPanelRows) ? pluginPanelRows : []).map(panel => panel.label)
       const pluginPanelKey = pluginPanelLabels.join('\u0001')
+      hostReact.useEffect(() => { registry.syncPanels(pluginPanelRows) }, [pluginPanelKey])
       const can = {
         plugins: availability(RAIL_MORE_ENTRIES.plugins).available === true,
         automation: availability(RAIL_MORE_ENTRIES['automation-tasks']).available === true,
@@ -506,15 +539,15 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
       }, [hidingOn, canKey, pluginPanelKey])
       const route = parsePath(hash)
       const scope = railScopeFrom(hash)
-      const items = railModelItems({ badges, route, override: railOverrideFor(chosen, hash), scope })
+      const items = railModelItems({ badges, route, override: railOverrideFor(chosen, hash), scope, apps: registered.rail })
       const activeId = railActiveId({ route, override: railOverrideFor(chosen, hash) })
       const onItemClick = (item, event) => activate(item, event, activeId, hash)
-      const moreModel = moreModelFor()
+      const moreModel = moreModelFor(false, props.drawer === true ? 'bar' : 'rail')
       const accountMenu = accountModelFor(hash)
       const moreProps = { entry: railMoreEntry({ open: more.open }), onToggle: toggleMore }
       if (props.drawer === true) {
         return h(hostReact.Fragment, null, h(Original, props),
-          showBar ? ReactDOM.createPortal(h(views.RailBottomBar, { items, theme, onItemClick, more: moreProps }), doc.body) : null,
+          showBar ? ReactDOM.createPortal(h(views.RailBottomBar, { items: items.filter(item => item.appId === undefined), theme, onItemClick, more: moreProps }), doc.body) : null,
           showBar && more.open ? ReactDOM.createPortal(h(MoreHost, { kind: 'bar', model: moreModel, theme, error: more.error, keyboard: more.keyboard, submenu: more.submenu, focus: more.focus }), doc.body) : null)
       }
       const peekRequest = (item, open, sticky) => peekStore.handleRequest(peekRequestDetail(open, sticky, item.rail))
@@ -578,10 +611,14 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
     /** The More menu's controller (the wrapper uses these same functions; exposed so the behaviour is testable without a DOM). */
     /** The account menu's controller (testable without a DOM). */
     account: { state: () => accountCell.get(), toggle: toggleAccount, modelFor: accountModelFor, pick: (model, rowId) => pickAccount(model)(rowId) },
-    more: { state: () => moreCell.get(), subscribe: moreCell.subscribe, toggle: toggleMore, modelFor: moreModelFor, setSubmenu, pick: (model, rowId) => pickMore(model)(rowId), run: runMoreRow },
+    /** The app registry this rail draws from (pin / unpin / register; the same object the tests drive). */
+    apps: registry,
+    more: { state: () => moreCell.get(), pinsOpen: () => pinsCell.get(), subscribe: moreCell.subscribe, toggle: toggleMore, modelFor: moreModelFor, setSubmenu, pick: (model, rowId) => pickMore(model)(rowId), run: runMoreRow },
     /** Detect + swap + watch for a late entry. `onUnavailable(reason)` runs once when the swap is impossible (the caller registers the native rows then). Returns a disposer. */
     start({ slots, onUnavailable = noop }) {
       railConfigurePeek({ win, doc })
+      const offPanels = panels.subscribe(() => { try { registry.syncPanels(panels.getSnapshot()) } catch { /* a bad panel list is not ours to fix */ } })
+      try { registry.syncPanels(panels.getSnapshot()) } catch { /* ignore */ }
       /* The workspace region: wrapped the same feature-detected way, with its OWN one-line warning (the hover flyout keeps working whatever happens here). If the rail itself cannot be installed
          the region swap goes too: without the rail there is no active destination to follow. */
       const region = railCreateSwap({ slots, makeWrapper: makeWorkspacesWrapper, warn, timers, seat: RAIL_WORKSPACES_SEAT, label: RAIL_WORKSPACES_LABEL, message: railWorkspacesUnavailableMessage })
@@ -593,7 +630,7 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
       controller.start()
       if (controller.status() !== 'unavailable') region.start()
       fire()
-      return () => { off(); controller.dispose(); region.dispose(); fire() }
+      return () => { off(); offPanels(); controller.dispose(); region.dispose(); fire() }
     },
     status: () => current.status(),
     /** The workspace-region swap: 'idle' | 'waiting' | 'installed' | 'unavailable' | 'disposed' ('idle' before start()). */

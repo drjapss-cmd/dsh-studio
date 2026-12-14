@@ -12,6 +12,7 @@ import { APPS_TAB_DEFS } from './host-model.js'
 import { appsDirectoryModel } from './scaffold-model.js'
 import { DEFAULT_SCOPE } from './scope.js'
 import { buildPath, parsePath, toHash } from './routes.js'
+import { APP_PIN_NOTE, appShows, appTarget } from './app-registry.js'
 
 /** The nav landmark's name (owner brief). The rail and the phone bar share it: only one of them is on screen. */
 export const RAIL_NAV_LABEL = 'HeyMogul'
@@ -50,9 +51,13 @@ export const railOverrideFor = (record, hash) => (record !== null && record !== 
  * The six items, in NATIVE_PANELS order, with everything a view needs. `href` is a real `#hm:` link (middle-click, copy link, no-JS) to the destination's front door
  * in the current scope; a click is handled by railPlanClick instead.
  */
-export function railModelItems({ badges = {}, route = null, override = '', scope = DEFAULT_SCOPE } = {}) {
-  const active = railActiveId({ route, override })
-  return NATIVE_PANELS.map((panel, index) => {
+export function railModelItems({ badges = {}, route = null, override = '', scope = DEFAULT_SCOPE, apps = null } = {}) {
+  /* `apps` = the registry's PINNED apps (app-registry.js railApps): a core app that is not pinned is not drawn, a pinned app-like entry / plugin panel is drawn after the core ones. null = the six, as before. */
+  const rail = apps === null ? null : new Set(apps.map(app => app.id))
+  const extras = apps === null ? [] : apps.filter(app => app.kind !== 'core')
+  const lit = extras.find(app => appShows(app, route))?.id ?? ''
+  const active = lit === '' ? railActiveId({ route, override }) : ''
+  const core = NATIVE_PANELS.filter(panel => rail === null || rail.has(panel.rail)).map((panel, index) => {
     const count = Number(badges?.[panel.rail] ?? 0)
     return {
       id: panel.id, rail: panel.rail, label: panel.label, hint: panel.hint, iconKey: panel.iconKey, index,
@@ -65,6 +70,10 @@ export function railModelItems({ badges = {}, route = null, override = '', scope
       pinnable: pinnablePanels.includes(panel.rail),
     }
   })
+  return [...core, ...extras.map((app, at) => ({
+    id: `app:${app.id}`, rail: app.id, appId: app.id, label: app.label, hint: app.hint ?? '', iconKey: app.iconKey, index: core.length + at, count: 0, countText: '', ariaLabel: app.label,
+    active: app.id === lit, href: appTarget(app, scope).href, flyout: false, pinnable: false,
+  }))]
 }
 
 /** Does hovering / focusing this item open a flyout? (Chat and Apps only: the website's two.) */
@@ -305,7 +314,7 @@ export function railMoreEntry({ open = false } = {}) {
  * `plugins` / `automation` / `browse` / `create` are { available, reason } (the host bridge's availability). An unavailable row is DISABLED and says why, as text; a disabled "Plugins" row can
  * still open its submenu (the Creator action may be available while the Plugins page is not). Rows with a submenu carry it as `submenu: { id, label, rows }`; other rows have `submenu: null`.
  */
-export function railMoreModel({ plugins, automation, browse, create, panels = [] } = {}) {
+export function railMoreModel({ plugins, automation, browse, create, panels = [], apps = [], pins = null } = {}) {
   const row = (id, label, iconKey, availability, extra = {}) => {
     const state = availabilityOf(availability)
     return { id, label, iconKey, disabled: !state.available, reason: state.reason, submenu: null, ...extra }
@@ -325,11 +334,18 @@ export function railMoreModel({ plugins, automation, browse, create, panels = []
       reason: panel.available === true ? '' : (typeof panel.reason === 'string' && panel.reason !== '' ? panel.reason : 'This host panel cannot be opened from here.'),
       submenu: null,
     }))
-  return { label: RAIL_MORE_LABEL, note: RAIL_MORE_NOTE, rows: [row('plugins', 'Plugins', 'Puzzle', plugins, { submenu }), row('automation-tasks', 'Automation tasks', 'Clock', automation), ...panelRows] }
+  /* Apps the rail does not hold (app-registry.js: the unpinned ones, host entries excluded: Plugins / Automation tasks are rows of their own above) and ONE "Pin to rail" row that opens the
+     pin list: a menuitemcheckbox per pinnable app (checked = on the rail). Pinning moves an app between the rail and this menu and nothing else (APP_PIN_NOTE). */
+  const appRows = (Array.isArray(apps) ? apps : []).map(app => ({ id: `app:${app.id}`, appId: app.id, label: app.label, iconKey: app.iconKey, note: `${app.stub === true ? 'Preview. ' : ''}${app.hint ?? ''}`, disabled: false, reason: '', submenu: null, group: null }))
+  const pinRows = pins === null ? [] : [{
+    id: 'pin-to-rail', label: 'Pin to rail', iconKey: 'PanelLeft', disabled: false, reason: '', submenu: null,
+    group: { id: 'hm-rail-pins', open: pins.open === true, note: APP_PIN_NOTE, rows: pins.open === true ? pins.items.map(item => ({ id: `pin:${item.id}`, appId: item.id, label: item.label, checked: item.pinned === true, iconKey: item.pinned === true ? 'Check' : 'Plus', disabled: false, reason: '', submenu: null, group: null })) : [] },
+  }]
+  return { label: RAIL_MORE_LABEL, note: RAIL_MORE_NOTE, rows: [row('plugins', 'Plugins', 'Puzzle', plugins, { submenu }), row('automation-tasks', 'Automation tasks', 'Clock', automation), ...panelRows, ...appRows, ...pinRows] }
 }
 
 /** Every actionable row in reading order: top rows, each followed by its submenu rows. */
-export const railMoreAllRows = model => (model?.rows ?? []).flatMap(row => [row, ...(row.submenu?.rows ?? [])])
+export const railMoreAllRows = model => (model?.rows ?? []).flatMap(row => [row, ...(row.submenu?.rows ?? []), ...(row.group?.rows ?? [])])
 
 /** The one row a pick would run, or null when the id is unknown or the row is disabled (a disabled row does nothing; its reason is already on screen). */
 export function railMorePick(model, rowId) {

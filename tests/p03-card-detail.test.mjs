@@ -600,7 +600,7 @@ test('CardDetail: the component renders without a fixture, tasks list or handler
 
 test('a DISABLED action looks disabled (the tour showed Save buttons on a cancelled card that looked clickable): both the detail and the project tabs carry disabled: variants with dark partners', async () => {
   const { readFileSync } = await import('node:fs')
-  for (const [file, names] of [['card-detail.js', ['BUTTON']], ['project-tabs.js', ['BTN', 'BTN_QUIET']]]) {
+  for (const [file, names] of [['card-detail.js', ['BUTTON']], ['project-style.js', ['BTN', 'BTN_QUIET']]]) {
     const source = readFileSync(new URL(`../web/src/studio/hm/${file}`, import.meta.url), 'utf8')
     for (const name of names) {
       const line = source.split('\n').find(row => new RegExp(`^(export )?const ${name} = `).test(row))
