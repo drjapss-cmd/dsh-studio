@@ -8,6 +8,7 @@ import { APP_PIN_NOTE, appRegistryShared } from './app-registry.js'
 import { hostBridge } from './host-bridge.js'
 import { installedInvoke, installedProject } from './installed-apps.js'
 import { installedStoreShared } from './installed-store.js'
+import { HEYMOGUL_APPS, HEYMOGUL_APPS_NOTE, heymogulAppUrl } from './heymogul-apps.js'
 import { useHostBridgeVersion } from './host-panels.js'
 
 const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2'
@@ -184,5 +185,24 @@ export function MarketplaceApps({ route, navigate }) {
             entry.install.disabled ? h('p', { id: reasonId, className: SMALL, 'data-hm-disabled-reason': entry.id }, entry.install.reason) : null,
             h('p', { className: SMALL }, 'Installing happens in the host Plugins page, with its own permission and confirmation. Nothing is installed from here.')))
       }))
-      : null)
+      : null,
+    h('section', { className: 'flex min-w-0 flex-col gap-3', 'data-hm-heymogul-apps': '' },
+      h('header', { className: 'flex min-w-0 flex-col gap-1' },
+        h('h2', { className: 'm-0 min-w-0 break-words text-lg font-semibold text-slate-900 dark:text-slate-100' }, 'HeyMogul apps'),
+        h('p', { className: SMALL, 'data-hm-heymogul-note': '' }, HEYMOGUL_APPS_NOTE)),
+      h('ul', { className: 'm-0 grid min-w-0 list-none grid-cols-1 gap-3 p-0 lg:grid-cols-2', 'data-hm-heymogul-apps-list': '' }, HEYMOGUL_APPS.map(app => {
+        const url = heymogulAppUrl(app)
+        return h('li', { key: app.id, className: 'flex min-w-0' },
+          h('article', { className: `${CARD} flex w-full flex-col gap-2`, 'data-hm-heymogul-app': app.id },
+            h('div', { className: 'flex min-w-0 flex-wrap items-center gap-2' },
+              h('h3', { className: 'm-0 min-w-0 break-words text-base font-semibold text-slate-900 dark:text-slate-100' }, app.title),
+              h('span', { className: CHIP_PLAIN, 'data-hm-heymogul-kind': app.type }, app.type),
+              h('span', { className: CHIP_PLAIN }, app.category)),
+            h('p', { className: TEXT }, app.description),
+            h('p', { className: SMALL }, 'Opens on HeyMogul — not installed in this DSH host.'),
+            h('div', { className: 'flex min-w-0' }, h('a', {
+              href: url, target: '_blank', rel: 'noopener noreferrer', className: `${BUTTON} no-underline`,
+              'data-hm-heymogul-open': app.id, 'aria-label': `Open ${app.title} on HeyMogul in a new tab`,
+            }, 'Open ↗'))))
+      }))))
 }
