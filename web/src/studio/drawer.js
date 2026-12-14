@@ -18,6 +18,7 @@ import { ProgressTrack } from '../components/base/progress/progress'
 import { archiveFailureNotice, archiveNotice, archivePendingNotice } from './archive-copy.js'
 import { productChainRow } from './collab-chain.js'
 import { Disclosure, deliveryDefaultOpen, deliverySummary } from './disclosure.js'
+import { CardDetail } from './hm/card-detail.js'
 import { DependsOnField, DomainSelect, LinksField, ParentSelect, TypeSelect, cardLabel, incomingLinks, openBlockers } from './card-fields.js'
 import { blockedByText, childCardsOf, completeLinks, linksReadyToSave, linksSignature, relationsSummary } from './relations-summary.js'
 
@@ -149,7 +150,7 @@ function SectionHead({ children }) {
   return h('div', { className: SECTION_HEAD }, h('div', { className: SECTION_TITLE }, list[0]), list.slice(1))
 }
 
-function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequirement = null }) {
+function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequirement = null, hmDetail = false, hmRoute = null, hmNavigate = null }) {
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState(null)
   /* 状态历史全文（/state 只带最近 12 条）：null = 未加载，直接用 task.history。 */
@@ -380,9 +381,10 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
   const v8Source = () => ({
     card_goal: String(v8.card_goal ?? ''),
     acceptance: (v8.acceptance_criteria ?? []).map(item => String(item?.text ?? item ?? '')).join('\n'),
-    always: (v8.boundaries?.always ?? []).join('\n'),
-    ask: (v8.boundaries?.ask ?? []).join('\n'),
-    never: (v8.boundaries?.never ?? []).join('\n'),
+    // Boundaries are one text per key (src/host/v8-card.js sanitizeBoundaries): edit them as text, never as arrays.
+    always: String(v8.boundaries?.always ?? ''),
+    ask: String(v8.boundaries?.ask ?? ''),
+    never: String(v8.boundaries?.never ?? ''),
     context_index_ref: String(v8.context_index_ref ?? ''),
     context_tags: (v8.context_tags ?? []).join(', '),
     execution_lane: String(v8.execution_lane ?? ''),
@@ -491,7 +493,8 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     return () => { alive = false }
   }, [task.id, task.updatedAt, caseSum.total, caseSum.pass, caseSum.fail, checkSum.total, checkSum.done])
   /* 打开卡默认落在最该干活的页：待测试 → 测试，待评审 → 执行记录，其余回概览。 */
-  const initialPaneFor = status => status === 'test' ? 'test' : status === 'review' ? 'coding' : status === 'accept' ? 'delivery' : 'overview'
+  /* HeyMogul mode opens on the progressive card detail (summary, blockers, relations and evidence before any action); the classic panes stay one click away. */
+  const initialPaneFor = status => hmDetail ? 'detail' : status === 'test' ? 'test' : status === 'review' ? 'coding' : status === 'accept' ? 'delivery' : 'overview'
   const [pane, setPane] = React.useState(() => initialPaneFor(task.status))
   React.useEffect(() => { setPane(initialPaneFor(task.status)) }, [task.id])
   /* 换一张卡就把评审意见换成那张卡自己的（抽屉是 key 重建的兜底之外的保险）。 */
@@ -509,6 +512,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     void loadDiff()
   }, [pane, task.id])
   const tabs = [
+    ...(hmDetail ? [{ id: 'detail', label: 'Card detail', hint: 'Summary, brief, relations, context, execution, evidence and advanced fields, with blockers and evidence before any action' }] : []),
     { id: 'overview', label: 'Overview', hint: 'Title, status, owner, blocked reason and key dates' },
     { id: 'content', label: 'Content', hint: 'Requirement body and acceptance criteria, Markdown supported' },
     { id: 'delivery', label: 'Delivery (v8)', count: task.status === 'accept' ? 'Gate' : '', hint: 'v8 delivery view: stage, job, lane, retry budget, card goal, acceptance criteria, boundaries, review verdict, CI / TEST evidence and the Human Gate' },
@@ -678,9 +682,9 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     setPicker(null)
   }
   const remove = async () => {
-    if (!(await confirmDialog(`Delete task "${task.title}"?`, { title: 'Delete task', danger: true, okText: 'Delete' }))) return
+    if (!(await confirmDialog(`Cancel task "${task.title}"? Its evidence, history and run ids are kept, and a cancelled card never moves again.`, { title: 'Cancel task', danger: true, okText: 'Cancel card' }))) return
     setBusy(true)
-    try { await api('/task/delete', { id: task.id }); onClose(); await onChanged() }
+    try { await api('/v8/events', { event: 'card.cancelled', payload: { card_id: task.id, reason: 'Cancelled from the card panel' } }); onClose(); await onChanged() }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
 
@@ -694,6 +698,12 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) }
   }
 
+  /* The card detail's writes go through the SAME server path as every other edit (POST /task/update validates parent, dependencies, links and domain). A refusal
+     rejects with the server's own sentence, which the detail shows inline next to the control that caused it. */
+  const detailPatch = async patch => {
+    await api('/task/update', { id: task.id, patch, ...(Number.isInteger(Number(task.version)) ? { ifVersion: Number(task.version) } : {}) })
+    await onChanged()
+  }
   const blocked = task.blocked ?? null
   const markBlocked = async () => {
     const reason = await promptDialog('Where is it stuck? (Be specific; it decides how to continue later)', { title: 'Mark blocked', defaultValue: blocked?.reason ?? '', placeholder: 'e.g. Waiting for a payment gateway integration account' })
@@ -1189,7 +1199,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
     const patch = {
       card_goal: v8Draft.card_goal.trim(),
       acceptance_criteria: lines(v8Draft.acceptance),
-      boundaries: { always: lines(v8Draft.always), ask: lines(v8Draft.ask), never: lines(v8Draft.never) },
+      boundaries: { always: String(v8Draft.always ?? '').trim(), ask: String(v8Draft.ask ?? '').trim(), never: String(v8Draft.never ?? '').trim() },
       context_index_ref: v8Draft.context_index_ref.trim(),
       context_tags: v8Draft.context_tags.split(',').map(item => item.trim()).filter(Boolean),
       execution_lane: v8Draft.execution_lane,
@@ -2272,7 +2282,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
             h('div', { className: LABEL }, 'Boundaries'),
             h('div', { className: C2 },
               [['Always', boundaries.always], ['Ask first', boundaries.ask], ['Never', boundaries.never]].map(([label, items]) => h('div', { key: label, className: C4 },
-                h('div', { className: 'text-caption-1-semibold text-text-secondary' }, label), listLines(items))))),
+                h('div', { className: 'text-caption-1-semibold text-text-secondary' }, label), listLines(String(items ?? '').split('\n').map(line => line.trim()).filter(Boolean)))))),
           h('div', { className: FIELD, 'data-v8-context': '' },
             h('div', { className: LABEL }, 'Context index ref · Progressive disclosure slice'),
             h('div', { className: C1 },
@@ -2325,13 +2335,13 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
       tabIndex: -1,
       'data-drawer': '',
     },
-      h('div', { className: 'flex shrink-0 items-start gap-2 border-b border-separator-border px-5 pt-4 pb-3' },
+      h('div', { className: 'flex shrink-0 flex-wrap items-start gap-2 border-b border-separator-border px-5 pt-4 pb-3' },
         h('div', { className: GROW },
           h('div', { className: 'text-title-1-semibold break-words text-text-primary' }, task.title),
           h('div', { className: 'mt-1 ' + HINT }, `${task.id} · ${columnLabel}${assignee === '' ? '' : ` · ${assignee}`} · updated ${fmtTime(task.updatedAt)}`),
         ),
-        h(Button, { variant: 'ghost', size: 'sm', disabled: busy, title: 'Needs a final draft + approved review before development', onClick: () => setPane('design') }, 'Design: ' + (DESIGN_LABEL[task.design?.status] ?? 'Not registered') + (designDrafts.length > 0 ? ` (${designDrafts.length} draft(s))` : '')),
-        h(Button, { variant: 'secondary', size: 'sm', onClick: onClose }, 'Close'),
+        h(Button, { variant: 'ghost', size: 'sm', className: 'max-sm:order-3 max-sm:min-h-11 max-sm:basis-full', disabled: busy, title: 'Needs a final draft + approved review before development', onClick: () => setPane('design') }, 'Design: ' + (DESIGN_LABEL[task.design?.status] ?? 'Not registered') + (designDrafts.length > 0 ? ` (${designDrafts.length} draft(s))` : '')),
+        h(Button, { variant: 'secondary', size: 'sm', className: 'max-sm:min-h-11', onClick: onClose }, 'Close'),
         (Number(task.agentFailures) || 0) > 0
           ? tipOf(
             task.retryAt > 0 ? `Next automatic retry: ${fmtTime(task.retryAt)}` : 'Failure attempts used up; reset to dispatch again',
@@ -2350,6 +2360,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
             items: tabs.map(tab => ({ id: tab.id, label: tab.label, count: tab.count })),
             value: pane,
             onChange: next => setPane(next),
+            className: 'shrink-0 overflow-x-auto overflow-y-hidden [scrollbar-width:thin] max-sm:[&_[role=tab]]:min-h-11',
           })
         : h('div', { className: 'flex shrink-0 flex-wrap items-center gap-1 border-b border-separator-border px-5 pt-3', 'data-drawer-tabs': '' },
           tabs.map(tab => h('button', {
@@ -2377,7 +2388,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
           'data-role': (task.dispatch?.state === 'running' && task.dispatch?.expert) ? undefined : task.role,
           'data-open': (cardOwner(task, state.config ?? {}).label === 'Unassigned' || cardOwner(task, state.config ?? {}).label === '未指派') ? '1' : '0',
           title: cardOwner(task, state.config ?? {}).note,
-        }, `Owner: ${cardOwner(task, state.config ?? {}).label}`),
+        }, `${hmDetail ? 'Column owner' : 'Owner'}: ${cardOwner(task, state.config ?? {}).label}`),
         task.type === 'bug'
           ? h(SelectField, {
             style: { height: 20, fontSize: 11, padding: '0 4px' }, value: task.severity || 'p2',
@@ -2671,7 +2682,7 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
         : null,
       h('div', { className: ROW },
         h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void push(draft) }, 'Save changes'),
-        h(Button, { variant: 'danger', size: 'sm', disabled: busy, 'data-danger': '1', onClick: remove }, 'Delete card only'),
+        h(Button, { variant: 'danger', size: 'sm', disabled: busy, 'data-danger': '1', onClick: remove }, 'Cancel card'),
       ),
       ),
       h(Section, { pane: 'plan', current: pane, id: 'plan' },
@@ -3292,6 +3303,19 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
           testPlanBlock(),
         ),
       ),
+      hmDetail
+        ? h(Section, { pane: 'detail', current: pane, id: 'hm-detail' },
+          h(CardDetail, {
+            task, tasks: state.tasks ?? [], state, onPatch: detailPatch, onOpenCard: id => { if (typeof onOpenTask === 'function') onOpenTask(id) },
+            navigate: hmNavigate ?? undefined, route: hmRoute ?? undefined, itemTypes: state.itemTypes, domains: state.config?.domains,
+            onAction: ({ id }) => {
+              if (id === 'block') void markBlocked()
+              else if (id === 'unblock') void resolveBlocked('clear')
+              else if (id === 'cancel') void remove()
+              else if (id === 'request_review' || id === 'open_human_gate') setPane('delivery') // the Delivery (v8) pane is where the gateway-backed review / Human Gate controls live
+            },
+          }))
+        : null,
       renderClassification(),
       renderRelations(),
       h(Section, { pane: 'overview', current: pane, id: 'meta' },
@@ -3382,16 +3406,16 @@ function Drawer({ task, state, onClose, onChanged, onOpenTask = null, onOpenRequ
          一个 refactor 把唯一的入口弄丢了）。放在概览最下面，二次确认走 confirmDialog。 */
       h(Section, { pane: 'overview', current: pane, id: 'danger' },
         h(SectionHead, null, 'Danger zone',
-          h('span', { className: HINT }, 'Cannot be undone after deletion: the card disappears from the board and the requirement')),
+          h('span', { className: HINT }, 'Cards are never deleted. Cancelling keeps the evidence, history and run ids, and the card never moves again')),
         h('div', { className: SECTION_BODY },
           h(Button, {
             variant: 'danger',
             size: 'sm',
             disabled: busy,
             'data-task-delete': '',
-            title: 'Delete this card (asks for confirmation)',
+            title: 'Cancel this card (asks for confirmation; nothing is deleted)',
             onClick: () => void remove(),
-          }, 'Delete this card'),
+          }, 'Cancel this card'),
         ),
       ),
       h(Section, { pane: 'discuss', current: pane, id: 'comments' },

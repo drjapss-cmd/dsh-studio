@@ -35,6 +35,7 @@ declareRoute('/seed/import', ['mode', 'confirm', 'seed', 'experts', 'skills', 's
 declareRoute('/requirement/review', ['id', 'decision', 'note', 'by', 'operator'])
 declareRoute('/requirement/signoff', ['id', 'action', 'note', 'by', 'override', 'operator'])
 declareRoute('/task/verify-coding', ['id', 'by'])
+declareRoute('/task/move', ['id', 'column', 'reason', 'by', 'preview'])
 declareRoute('/task/merge-gate', ['id', 'by', 'publish', 'action'])
 declareRoute('/task/merge', ['id', 'by'])
 declareRoute('/requirement/split', ['id', 'pointIds', 'status'])

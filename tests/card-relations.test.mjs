@@ -7,8 +7,8 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import {
-  ITEM_TYPE_IDS, LINK_KIND_IDS, REQUIREMENT_OPTIONAL_TYPES, RelationError, ancestorsOf, blockerMessage, checkDependencies, checkLinks, checkParent,
-  childTypeFor, descendantsOf, dropReferences, heymogulView, openBlockers, parentAllowed,
+  ITEM_TYPE_IDS, LINK_KIND_IDS, REQUIREMENT_OPTIONAL_TYPES, RelationError, ancestorsOf, blockerMessage, canonicalType, checkDependencies, checkLinks, checkParent,
+  childTypeFor, depthOf, descendantsOf, dropReferences, heymogulView, openBlockers, parentAllowed, rootKindFor, subtreeHeight,
 } from '../src/host/card-graph.js'
 import { resolveRelationPatch } from '../src/host/card-relations.js'
 import { DEFAULT_DOMAINS, legacyDomainsFrom, resolveDomain, sanitizeDomains, setDomainArchived, upsertDomain } from '../src/host/domains.js'
@@ -19,60 +19,86 @@ import { SecretStore, StudioStore } from '../src/host/store.js'
 import { resolveJob, sanitizeV8Card, sanitizeWriteSet, inWriteSet, writeSetViolations, writeSetsOverlap, publicV8 } from '../src/host/v8-card.js'
 import { applyEvent, GatewayError } from '../src/host/v8-events.js'
 import { pickFromPool, roleCandidates } from '../src/host/dispatch-owners.js'
+import { sha } from './helpers/p02.mjs'
 
 const card = (id, type, extra = {}) => ({ id, code: id.toUpperCase(), title: `Card ${id}`, type, status: 'dev', parent: '', dependsOn: [], links: [], ...extra })
 const codeOf = fn => { try { fn(); return null } catch (error) { assert.ok(error instanceof RelationError || error instanceof GatewayError, String(error?.stack)); return error.code } }
 
 /* ── types ─────────────────────────────────────────────────────────────────── */
 
-test('item types: epic / feature / story / task / bug / spike / requirement, legacy types kept, every type has a code prefix', () => {
-  for (const type of ['epic', 'feature', 'story', 'task', 'bug', 'spike', 'requirement']) assert.ok(TASK_TYPES.includes(type), type)
-  for (const type of ['design', 'dev', 'test', 'ops']) assert.ok(TASK_TYPES.includes(type), `${type} (legacy) stays valid`)
+test('item types: the canonical kinds, the legacy DSH kinds mapped onto them, every accepted type has a code prefix', () => {
+  for (const type of ['process', 'campaign', 'idea', 'epic', 'feature', 'story', 'bug', 'spike', 'task', 'request']) assert.ok(TASK_TYPES.includes(type), `${type} (canonical)`)
+  for (const type of ['requirement', 'design', 'dev', 'test', 'ops']) assert.ok(TASK_TYPES.includes(type), `${type} (legacy) is still accepted, via the mapping`)
+  for (const frozen of ['process_run', 'subtask']) assert.ok(!TASK_TYPES.includes(frozen), `${frozen} is not a card kind`)
   assert.deepEqual(TASK_TYPES, ITEM_TYPE_IDS)
   for (const type of TASK_TYPES) assert.ok(CODE_PREFIX[type] !== undefined, `${type} has a code prefix`)
-  assert.deepEqual(REQUIREMENT_OPTIONAL_TYPES.sort(), ['bug', 'epic', 'spike'])
+  assert.deepEqual([...REQUIREMENT_OPTIONAL_TYPES].sort(), ['bug', 'campaign', 'epic', 'idea', 'process', 'request', 'spike'])
   assert.equal(normalizePatch({ item_type_key: 'story' }).type, 'story', 'HeyMogul alias item_type_key')
   assert.throws(() => normalizePatch({ type: 'saga' }), /unknown type/)
+  assert.throws(() => normalizePatch({ type: 'subtask' }), /unknown type/)
+  assert.throws(() => normalizePatch({ type: 'process_run' }), /unknown type/)
 })
 
-test('parent hierarchy rules: epic is top level; feature under epic; story under feature or epic; bug / spike anywhere', () => {
-  assert.equal(parentAllowed('epic', 'feature'), false)
-  assert.equal(parentAllowed('feature', 'epic'), true)
-  assert.equal(parentAllowed('feature', 'story'), false)
-  assert.equal(parentAllowed('story', 'feature'), true)
-  assert.equal(parentAllowed('story', 'epic'), true)
-  assert.equal(parentAllowed('story', 'task'), false)
-  assert.equal(parentAllowed('task', 'story'), true)
-  assert.equal(parentAllowed('task', 'task'), true, 'sub-task')
-  assert.equal(parentAllowed('bug', 'story'), true)
-  assert.equal(parentAllowed('spike', 'epic'), true)
-  assert.equal(parentAllowed('dev', 'anything'), true, 'legacy types are unrestricted')
-  assert.deepEqual(['epic', 'feature', 'story', 'task', 'requirement', 'bug', 'dev'].map(childTypeFor), ['feature', 'story', 'task', 'task', 'requirement', 'task', 'dev'])
+test('the canonical parent matrix (parity spec 8.1): every allowed and every forbidden combination', () => {
+  const MATRIX = {
+    process: [], campaign: [],
+    idea: ['pm_project', 'process', 'campaign'],
+    epic: ['pm_project', 'campaign'],
+    feature: ['pm_project', 'epic', 'campaign'],
+    story: ['pm_project', 'epic', 'feature', 'process', 'campaign', 'request'],
+    bug: ['pm_project', 'epic', 'feature', 'campaign'],
+    spike: ['pm_project', 'epic', 'feature', 'campaign'],
+    task: ['feature', 'story', 'process', 'campaign', 'request'],
+  }
+  const parents = ['pm_project', 'process', 'campaign', 'request', 'idea', 'epic', 'feature', 'story', 'bug', 'spike', 'task']
+  for (const [child, allowed] of Object.entries(MATRIX)) {
+    for (const parent of parents) assert.equal(parentAllowed(child, parent), allowed.includes(parent), `${child} under ${parent}`)
+  }
+  // request is its own intake kind: placed under a project, and nothing else may be its parent
+  assert.equal(parentAllowed('request', 'pm_project'), true)
+  for (const parent of parents.filter(parent => parent !== 'pm_project')) assert.equal(parentAllowed('request', parent), false, `request under ${parent}`)
+  // children generated under a parent: the kind the matrix allows, or '' when that parent allows none (the caller must REFUSE, never guess)
+  assert.deepEqual(['epic', 'feature', 'story', 'process', 'campaign', 'request', 'pm_project'].map(childTypeFor), ['feature', 'story', 'task', 'task', 'feature', 'task', 'story'])
+  assert.deepEqual(['task', 'bug', 'spike', 'idea'].map(childTypeFor), ['', '', '', ''], 'these kinds cannot have children')
+  // legacy kinds map explicitly
+  assert.deepEqual(['requirement', 'dev', 'test', 'ops', 'design'].map(type => canonicalType(type).type), ['story', 'story', 'story', 'story', 'spike'])
+  assert.equal(canonicalType('requirement').legacy, true)
+  assert.equal(canonicalType('process_run').type, '', 'frozen vocabulary never resolves')
 })
 
 test('checkParent: refuses self-parenting, cycles, unknown cards and the wrong parent type; accepts ids or codes', () => {
   const tasks = [card('e1', 'epic'), card('f1', 'feature', { parent: 'e1' }), card('s1', 'story', { parent: 'f1' })]
-  assert.equal(checkParent(tasks, { id: 's1', type: 'story' }, 'f1').id, 'f1')
-  assert.equal(checkParent(tasks, { id: '', type: 'task' }, 'S1').id, 's1', 'by code')
-  assert.equal(checkParent(tasks, { id: 's1', type: 'story' }, ''), null)
+  assert.equal(checkParent(tasks, { id: 's1', type: 'story' }, 'f1').parent.id, 'f1')
+  assert.equal(checkParent(tasks, { id: '', type: 'task' }, 'S1').parent.id, 's1', 'by code')
+  assert.equal(checkParent(tasks, { id: 's1', type: 'story' }, '').parent, null, 'a story may sit directly under its project')
   assert.equal(codeOf(() => checkParent(tasks, { id: 's1', type: 'story' }, 's1')), 'self_parent')
   assert.equal(codeOf(() => checkParent(tasks, { id: 'e1', type: 'epic' }, 's1')), 'parent_cycle', 's1 is below e1: the cycle is reported first')
-  assert.equal(codeOf(() => checkParent([...tasks, card('e2', 'epic')], { id: 'e2', type: 'epic' }, 's1')), 'parent_type', 'an epic can never have a parent')
+  assert.equal(codeOf(() => checkParent([...tasks, card('e2', 'epic')], { id: 'e2', type: 'epic' }, 's1')), 'parent_type_not_allowed', 'an epic can only sit under a project or campaign')
   assert.equal(codeOf(() => checkParent([...tasks, card('t1', 'task', { parent: 's1' })], { id: 's1', type: 'task' }, 't1')), 'parent_cycle', 'a card under its own descendant')
   assert.equal(codeOf(() => checkParent(tasks, { id: 'f1', type: 'feature' }, 'nope')), 'unknown_parent')
-  assert.equal(codeOf(() => checkParent(tasks, { id: '', type: 'story' }, 's1')), 'parent_type', 'a story cannot sit under a story')
+  assert.equal(codeOf(() => checkParent(tasks, { id: '', type: 'story' }, 's1')), 'parent_type_not_allowed', 'a story cannot sit under a story')
+  assert.equal(codeOf(() => checkParent(tasks, { id: '', type: 'task' }, '')), 'parent_type_not_allowed', 'a task always needs a parent')
   assert.deepEqual(ancestorsOf(tasks, 's1'), ['f1', 'e1'])
   assert.deepEqual(descendantsOf(tasks, 'e1').sort(), ['f1', 's1'])
   // legacy data that already has a cycle must not hang the helpers
   const loop = [card('a', 'dev', { parent: 'b' }), card('b', 'dev', { parent: 'a' })]
   assert.deepEqual(ancestorsOf(loop, 'a'), ['b'])
   assert.deepEqual(descendantsOf(loop, 'a'), ['b'])
+  assert.equal(rootKindFor(loop, loop[0]), 'pm_project', 'a cycle cannot loop the root derivation either')
 })
 
-test('nesting depth is bounded', () => {
-  const chain = []
-  for (let i = 0; i < 9; i += 1) chain.push(card(`t${i}`, 'task', { parent: i === 0 ? '' : `t${i - 1}` }))
-  assert.equal(codeOf(() => checkParent(chain, { id: '', type: 'task' }, 't8')), 'too_deep')
+test('nesting depth is bounded: the root is level 1 and at most 8 levels are allowed', () => {
+  // process (1) > story (2) > task (3) ... a task may not be a parent, so build the deepest legal chain with epics/features/stories/process roots
+  const chain = [card('p0', 'process')]
+  chain.push(card('s1', 'story', { parent: 'p0' }), card('t2', 'task', { parent: 's1' }))
+  assert.equal(depthOf(chain, chain[2]), 3)
+  // a synthetic over-deep chain (legacy data) is refused when something is placed beneath it
+  const deep = [card('d1', 'epic')]
+  for (let i = 2; i <= 8; i += 1) deep.push(card(`d${i}`, i % 2 === 0 ? 'feature' : 'story', { parent: `d${i - 1}` }))
+  assert.equal(depthOf(deep, deep[7]), 9, 'the chain is already at depth 9 in legacy data')
+  assert.equal(codeOf(() => checkParent(deep, { id: '', type: 'task' }, 'd8')), 'depth_ceiling_exceeded')
+  // moving a subtree under a deep parent counts the subtree's height
+  assert.equal(subtreeHeight([card('a', 'feature'), card('b', 'story', { parent: 'a' }), card('c', 'task', { parent: 'b' })], 'a'), 3)
 })
 
 /* ── blocking dependencies ─────────────────────────────────────────────────── */
@@ -210,19 +236,27 @@ test('write set: relative globs only; membership, violations and overlap', () =>
 function buildBoard(writeSet) {
   const state = claimBoard('done')
   state.tasks[0].v8.write_set = writeSet
-  state.tasks[0].githubPr = { number: 9, url: 'https://github.com/acme/app/pull/9', head_commit_sha: 'abc1234' }
+  state.tasks[0].githubPr = { number: 9, url: 'https://github.com/acme/app/pull/9', head_commit_sha: sha('abc') }
   claim(state)
   return state
 }
-const submit = (state, extra = {}) => applyEvent(state, { name: 'build.submitted', payload: { card_id: 't-1', run_id: 'run-1', head_commit_sha: 'abc1234', evidence_ref: 'PR #9', dod_exit_code: 0, ...extra }, source: 'agent', actor: 't', agentIdentity: undefined })
+const submit = (state, extra = {}, ctx = {}) => applyEvent(state, { name: 'build.submitted', payload: { card_id: 't-1', run_id: 'run-1', head_commit_sha: sha('abc'), evidence_ref: 'PR #9', dod_exit_code: 0, ...extra }, source: 'agent', actor: 't', agentIdentity: undefined }, { ctx })
+/** The gateway reads the commit's REAL changes from git before the handler runs; here the test supplies what it read. */
+const real = files => ({ actualChanges: { ok: true, files, base: 'main' } })
 
-test('build.submitted checks changed_files against the allowed write set; an empty set restricts nothing', () => {
+test('build.submitted judges the REAL changed paths against the allowed write set; an empty set restricts nothing', () => {
   const none = buildBoard([])
   assert.doesNotThrow(() => submit(none))
   const limited = buildBoard(['src/api/**'])
-  assert.equal(codeOf(() => submit(limited)), 'changed_files_required')
-  assert.equal(codeOf(() => submit(limited, { changed_files: ['src/api/a.js', 'package.json'] })), 'write_set_violation')
-  assert.doesNotThrow(() => submit(limited, { changed_files: ['src/api/a.js', 'src/api/v2/b.js'] }))
+  // nothing could be read from git: not accepted (an unverifiable change is not an allowed one)
+  assert.equal(codeOf(() => submit(limited)), 'changed_paths_unverified')
+  assert.equal(codeOf(() => submit(limited, {}, { actualChanges: { ok: false, reason: 'no worktree' } })), 'changed_paths_unverified')
+  // the REAL paths decide: a builder that reports only in-set files cannot hide a real change outside the set
+  assert.equal(codeOf(() => submit(limited, { changed_files: ['src/api/a.js'] }, real(['src/api/a.js', 'package.json']))), 'write_set_violation')
+  // ...and a builder that admits a path outside the set is refused even if git shows nothing there
+  assert.equal(codeOf(() => submit(limited, { changed_files: ['src/api/a.js', 'package.json'] }, real(['src/api/a.js']))), 'write_set_violation')
+  assert.equal(limited.tasks[0].status, 'dev', 'a refused build moved nothing')
+  assert.doesNotThrow(() => submit(limited, { changed_files: ['src/api/a.js'] }, real(['src/api/a.js', 'src/api/v2/b.js'])))
   assert.equal(limited.tasks[0].status, 'review')
 })
 
@@ -251,15 +285,15 @@ test('updateTask validates domain / parent / dependsOn / links in one place; a r
     await updateTask(store, 's1', { parent_id: 'F1' }) // HeyMogul alias + code lookup
     assert.equal(tasksOf(store).s1.parent, 'f1')
     await assert.rejects(() => updateTask(store, 'e1', { parent: 's1' }), /cycle/)
-    await assert.rejects(() => updateTask(store, 't2', { type: 'epic', parent: 'e1' }), /top-level|can only nest under/)
-    await assert.rejects(() => updateTask(store, 'f1', { parent: 'f1' }), /own parent|can only nest under/)
+    await assert.rejects(() => updateTask(store, 't2', { type: 'epic', parent: 'e1' }), /can only sit under/)
+    await assert.rejects(() => updateTask(store, 'f1', { parent: 'f1' }), /own parent/)
     await assert.rejects(() => updateTask(store, 't2', { parent: 'ghost' }), /does not exist/)
     await updateTask(store, 'f1', { parent: '' })
     assert.equal(tasksOf(store).f1.parent, '')
     assert.equal(tasksOf(store).f1.v8.parent_card_id, '', 'clearing the parent clears the mirror too')
     // a type change under an existing parent is re-checked
     await updateTask(store, 'f1', { parent: 'e1' })
-    await assert.rejects(() => updateTask(store, 'f1', { type: 'epic' }), /can only nest under/)
+    await assert.rejects(() => updateTask(store, 'f1', { type: 'epic' }), /can only sit under/)
     assert.equal(tasksOf(store).f1.type, 'feature')
     // dependencies
     await updateTask(store, 't2', { dependsOn: ['t1'] })
@@ -270,8 +304,9 @@ test('updateTask validates domain / parent / dependsOn / links in one place; a r
     await assert.rejects(() => updateTask(store, 's1', { blocked_by: ['ghost'] }), /does not exist/)
     assert.deepEqual(tasksOf(store).t1.dependsOn, [], 'refused writes left the card untouched')
     // moving under a parent that is already a blocker is refused too
-    await updateTask(store, 't2', { dependsOn: ['e1'] })
-    await assert.rejects(() => updateTask(store, 't2', { type: 'task', parent: 'e1' }), /parent of this card|deadlock/)
+    await updateTask(store, 't2', { dependsOn: ['s1'] })
+    await assert.rejects(() => updateTask(store, 't2', { type: 'task', parent: 's1' }), /parent of this card|deadlock/)
+    assert.equal(tasksOf(store).t2.parent, '', 'the refused re-parent changed nothing')
     // links
     await updateTask(store, 't1', { links: [{ kind: 'relates_to', target: 't2' }, { kind: 'supersedes', target: 's1' }] })
     assert.equal(tasksOf(store).t1.links.length, 2)

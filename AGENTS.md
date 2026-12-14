@@ -170,7 +170,13 @@ Every module is listed here (a repo test enforces it). New in this fork are mark
 - `zstd-log.js`
 - `analytics.js` — delivery analytics (first-pass, rework, cycle time, dwell per column)
 - `auth-config.js` — LDAP and local super-admin sign-in settings, scrypt password hashing
-- `card-graph.js` — item types, parent hierarchy, blocking dependencies (cycle-safe), typed links
+- `card-contract.js` — PURE canonical card contract: item kinds, the parent matrix, root kinds, depth ceiling, the legacy-type mapping, typed link kinds, the 40-hex SHA and run-reference shapes, the run-state vocabulary
+- `card-graph.js` — PURE card relations over a task array: placement (parent matrix, cycles, depth, roots, request immutability), blocking dependencies (cycle-safe, fail-closed `openBlockers`), typed links
+- `execution-policy.js` — PURE policy: risk, required handling, lane routing (an explicit Fast Lane cannot suppress it), the security-review rule, the full-payload intake-screen text, and the constant that disables automatic System acceptance
+- `evidence-gates.js` — PURE evidence rules: strict 40-hex commit bindings, head-movement invalidation of review / security / CI / TEST evidence, the write-set check, builder / reviewer separation, reviewer provider-memory proof
+- `workflow-engine.js` — PURE lifecycle rules: the eight columns and the HeyMogul Board projection over them, the circuit breaker, and the human-move rules (no override past the Human Gate)
+- `changed-paths.js` — the paths a commit REALLY changed, read from local git in the card worktree (the impure half of the write-set check; both names of a rename, never the network)
+- `demo-fixture.js` — the SYNTHETIC HeyMogul demo fixture (proj-runtime, epic-slice-1 ... task-15, a cancelled card) created as real cards through the one all-or-none creator; explicit, admin-only, idempotent
 - `card-relations.js` — the one validator for domain / parent / dependsOn / links on every card write
 - `domains.js` — Settings -> Domains registry (archive, defaults per domain)
 - `routes/` — HTTP handlers by prefix: `v8.js` (board gateway, registry, GitHub/alerts settings, signed webhooks, Spec Importer), `tasks.js`, `coding.js`, `requirements.js`, `releases.js`, `insights.js`, `agents.js`, `admin.js`, `connect.js`, `auth.js`, `skills.js`, `state.js`, `exports.js`

@@ -158,7 +158,7 @@ test('the @ list matches the popup; a dispatch that did not start must be report
 test('the project "view these cards" opens the board with the filter', () => {
   const client = source('client.src.js')
   const board = source('web/src/studio/board.js')
-  assert.match(client, /initialProject: boardProject/)
+  assert.match(client, /initialProject: (opts\.project \?\? )?boardProject/, 'the Board still receives boardProject (a project taken from a HeyMogul route may take precedence)')
   assert.match(client, /onOpenBoard: \(project, issue\) => \{ setBoardProject/)
   assert.match(board, /initialProject = ''/)
 })

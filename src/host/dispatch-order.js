@@ -13,6 +13,8 @@
  * 依赖：`dependsOn` 里的卡必须全部「已完成」，否则这张卡这一轮不派（不是失败，只是排队）。
  */
 
+import { openBlockers } from './card-graph.js'
+
 /** 派单优先级：数字小的先派。 */
 export const PRIORITY_RANK = { urgent: 0, normal: 1, relaxed: 2 }
 
@@ -40,13 +42,10 @@ export function orderedTasks(tasks) {
 export function waitingFor(task, byId) {
   const deps = Array.isArray(task?.dependsOn) ? task.dependsOn : []
   if (deps.length === 0) return []
-  const lookup = byId instanceof Map ? byId : new Map((Array.isArray(byId) ? byId : []).map(item => [String(item?.id ?? ''), item]))
-  const waiting = []
-  for (const id of deps) {
-    const dep = lookup.get(String(id))
-    if (dep === undefined || String(dep.status ?? '') !== 'done') waiting.push(String(id))
-  }
-  return waiting
+  // The SAME fail-closed calculation as the claim path (card-graph.openBlockers): a missing or CANCELLED blocker stays open until the edge is removed.
+  const cards = byId instanceof Map ? [...byId.values()] : (Array.isArray(byId) ? byId : [])
+  const open = openBlockers(cards, task)
+  return deps.map(String).filter(id => open.some(entry => entry.id === id || entry.code === id))
 }
 
 /** 给人看的一句话（写进派单日志，说明为什么这一轮没派它）。 */

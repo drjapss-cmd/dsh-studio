@@ -9,6 +9,7 @@
 import { isExecutable } from './case-strength.js'
 import { dispatchPhase } from './dispatch-state.js'
 import { emitEvent } from './events.js'
+import { autoAcceptAllowed } from './execution-policy.js'
 
 /** The "signer" of auto-acceptance: not a human and not an AI - the system closes it out by rule. */
 export const AUTO_ACCEPTOR = 'System'
@@ -53,6 +54,8 @@ export function shouldAutoComplete(task, gate, options = {}) {
  * so auto-acceptance does not have to live in dispatcher.js (which is at the 2000-line gate).
  */
 export async function runAutoComplete(engine, state, exitGate) {
+  // Automatic System acceptance is DISABLED for this demonstration (execution-policy.AUTO_ACCEPT_ENABLED): nothing is closed out by rule.
+  if (!autoAcceptAllowed()) return 0
   const store = engine?.store
   if (typeof exitGate !== 'function' || store === null || store === undefined) return 0
   let count = 0

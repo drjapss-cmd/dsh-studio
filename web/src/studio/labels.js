@@ -69,7 +69,7 @@ export const ACCESS_ROLE_OPTIONS = [
       '/config': 'Change settings',
       '/task/create': 'Create card',
       '/task/update': 'Edit card',
-      '/task/delete': 'Delete card',
+      '/task/delete': 'Delete card (disabled: cancel instead)',
       '/task/block': 'Mark blocked',
       '/task/unblock': 'Unblock',
       '/task/comment': 'Comment',

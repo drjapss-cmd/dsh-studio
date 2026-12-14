@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { SecretStore, StudioStore } from '../src/host/store.js'
+import { sha } from './helpers/p02.mjs'
 import { GithubError, defaultGithubConfig } from '../src/host/github.js'
 import { changeRequestOf } from '../src/host/change-request.js'
 import { configureIntegrations, githubPullRequestDetail, githubSync, githubSyncPullRequests, mergePullRequest, publishMergeGate } from '../src/host/integrations.js'
@@ -81,6 +82,10 @@ function githubStub(routes) {
   }
   return { fetch, calls, posted: () => calls.filter(call => call.method === 'POST' && call.path.startsWith('/statuses/')) }
 }
+
+// Full 40-hex commit bindings (the gateway refuses short SHAs); the same logical commit uses the same seed everywhere.
+const SHA_1 = sha('sha-1')
+const SHA_2 = sha('sha-2')
 
 const prJson = (overrides = {}) => ({ number: 7, state: 'open', draft: false, title: 'feat', html_url: 'https://github.com/demo/order/pull/7', head: { ref: 'task/dev-001', sha: 'feedfacecafe' }, base: { ref: 'main' }, body: '<!-- studio-card: t-m1 -->', ...overrides })
 
@@ -264,7 +269,7 @@ const syncRoutes = (state) => [
 ]
 
 test('sync: records the PR, its CI verdict and head_commit_sha on the matched card; unmatched PRs are ignored', async () => {
-  const world = { sha: 'sha1111', checks: [{ name: 'build', status: 'completed', conclusion: 'success', html_url: 'https://github.com/demo/order/actions/runs/9' }] }
+  const world = { sha: SHA_1, checks: [{ name: 'build', status: 'completed', conclusion: 'success', html_url: 'https://github.com/demo/order/actions/runs/9' }] }
   const stub = githubStub([
     ['GET', /^\/pulls\?state=open/, () => ({ json: [prJson({ head: { ref: 'task/dev-001', sha: world.sha } }), prJson({ number: 8, body: '', head: { ref: 'feature/other', sha: 'zzz' } }), prJson({ number: 9, body: '<!-- studio-card: t-by-marker -->', head: { ref: 'whatever', sha: 'mmm' } })] })],
     ['GET', /^\/commits\/[^/]+\/check-runs/, () => ({ json: { check_runs: world.checks } })],
@@ -280,12 +285,12 @@ test('sync: records the PR, its CI verdict and head_commit_sha on the matched ca
     const byCode = taskIn(store)
     assert.equal(byCode.githubProject, 'gh-1')
     assert.equal(byCode.githubPr.number, 7)
-    assert.equal(byCode.githubPr.head_commit_sha, 'sha1111')
+    assert.equal(byCode.githubPr.head_commit_sha, SHA_1)
     assert.equal(byCode.githubPr.repo, 'demo/order')
     assert.equal(byCode.githubPr.draft, false)
     assert.equal(byCode.githubPr.ci.state, 'green')
     assert.equal(byCode.githubPr.ci.url, 'https://github.com/demo/order/actions/runs/9')
-    assert.equal(byCode.v8.head_commit_sha, 'sha1111', 'the head commit is tracked on the v8 record too')
+    assert.equal(byCode.v8.head_commit_sha, SHA_1, 'the head commit is tracked on the v8 record too')
     assert.equal(byCode.status, 'dev', 'syncing never moves a card between columns on its own')
     assert.equal(taskIn(store, 't-by-marker').githubPr.number, 9, 'matched through the studio-card marker')
     assert.equal(taskIn(store, 't-untouched').githubPr, null, 'a card with no matching PR is left alone')
@@ -294,34 +299,34 @@ test('sync: records the PR, its CI verdict and head_commit_sha on the matched ca
 })
 
 test('sync: a new head commit voids a review pass bound to the old commit and sends the card back to Pending Review', async () => {
-  const world = { sha: 'sha2222' }
+  const world = { sha: SHA_2 }
   const stub = githubStub(syncRoutes(world))
   await withStore(state => {
     state.tasks.push(baseTask({
       status: 'test',
-      githubPr: { ...baseTask().githubPr, head_commit_sha: 'sha1111' },
+      githubPr: { ...baseTask().githubPr, head_commit_sha: SHA_1 },
     }))
   }, async store => {
-    // The card was reviewed and passed at sha1111
+    // The card was reviewed and passed at SHA_1
     await store.mutate(state => {
       const task = state.tasks[0]
-      task.v8 = { ...(task.v8 ?? {}), head_commit_sha: 'sha1111', review: { verdict: 'PASS', head_commit_sha: 'sha1111', voided: false }, run_state: 'Running', run_id: 'r1' }
+      task.v8 = { ...(task.v8 ?? {}), head_commit_sha: SHA_1, review: { verdict: 'PASS', head_commit_sha: SHA_1, voided: false }, run_state: 'Running', run_id: 'r1' }
     })
     await withGlobalFetch(stub, () => githubSyncPullRequests(store, store.snapshot().config, store.snapshot().config.github.projects[0]))
     const task = taskIn(store)
-    assert.equal(task.githubPr.head_commit_sha, 'sha2222')
-    assert.equal(task.v8.head_commit_sha, 'sha2222')
+    assert.equal(task.githubPr.head_commit_sha, SHA_2)
+    assert.equal(task.v8.head_commit_sha, SHA_2)
     assert.equal(task.v8.review.voided, true, 'a pass bound to the old commit is void')
     assert.equal(task.status, 'review', 're-review is required')
-    assert.ok((task.history ?? []).some(entry => /head commit changed sha1111/.test(String(entry.note ?? ''))), 'the move leaves a trace')
+    assert.ok((task.history ?? []).some(entry => new RegExp(`head commit changed ${SHA_1.slice(0, 10)}`).test(String(entry.note ?? ''))), 'the move leaves a trace')
   })
 })
 
 test('sync: the same head commit twice is a no-op for the review state', async () => {
-  const world = { sha: 'sha1111' }
+  const world = { sha: SHA_1 }
   const stub = githubStub(syncRoutes(world))
-  await withStore(state => { state.tasks.push(baseTask({ status: 'test', githubPr: { ...baseTask().githubPr, head_commit_sha: 'sha1111' } })) }, async store => {
-    await store.mutate(state => { state.tasks[0].v8 = { ...(state.tasks[0].v8 ?? {}), head_commit_sha: 'sha1111', review: { verdict: 'PASS', head_commit_sha: 'sha1111', voided: false } } })
+  await withStore(state => { state.tasks.push(baseTask({ status: 'test', githubPr: { ...baseTask().githubPr, head_commit_sha: SHA_1 } })) }, async store => {
+    await store.mutate(state => { state.tasks[0].v8 = { ...(state.tasks[0].v8 ?? {}), head_commit_sha: SHA_1, review: { verdict: 'PASS', head_commit_sha: SHA_1, voided: false } } })
     await withGlobalFetch(stub, async () => {
       await githubSyncPullRequests(store, store.snapshot().config, store.snapshot().config.github.projects[0])
       await githubSyncPullRequests(store, store.snapshot().config, store.snapshot().config.github.projects[0])
@@ -336,7 +341,7 @@ test('sync: the same head commit twice is a no-op for the review state', async (
 // The GitHub sync no longer does: after a push the new head carries NO studio/merge-gate status until somebody calls publish by hand,
 // and a repo that requires the check cannot be merged even though the gate is green. mergeGateNeedsRefresh is now dead code.
 test('sync auto-refreshes the gate: republish once on a new commit, not when nothing changed', async () => {
-  const world = { sha: 'sha1111' }
+  const world = { sha: SHA_1 }
   const stub = githubStub(syncRoutes(world))
   await withStore(state => {
     state.tasks.push(baseTask({ githubPr: null, githubProject: '', coding: { ...baseTask().coding, review: { status: 'pending' } } }))
@@ -345,19 +350,19 @@ test('sync auto-refreshes the gate: republish once on a new commit, not when not
     await withGlobalFetch(stub, async () => {
       await githubSyncPullRequests(store, store.snapshot().config, project)
       assert.equal(stub.posted().length, 1, 'The first sync should publish one status')
-      assert.match(stub.posted()[0].path, /statuses\/sha1111$/)
+      assert.match(stub.posted()[0].path, new RegExp(`statuses/${SHA_1}$`))
       await githubSyncPullRequests(store, store.snapshot().config, project)
       assert.equal(stub.posted().length, 1, 'Nothing changed, so do not publish again')
-      world.sha = 'sha2222'
+      world.sha = SHA_2
       await githubSyncPullRequests(store, store.snapshot().config, project)
       assert.equal(stub.posted().length, 2, 'A new head commit must republish')
-      assert.match(stub.posted()[1].path, /statuses\/sha2222$/)
+      assert.match(stub.posted()[1].path, new RegExp(`statuses/${SHA_2}$`))
     })
   })
 })
 
 test('githubSync: summarises per repository, reports unconfigured repos and API errors without throwing, and stamps the outcome', async () => {
-  const world = { sha: 'sha1111' }
+  const world = { sha: SHA_1 }
   const healthy = githubStub(syncRoutes(world))
   await withStore(state => {
     state.config.github.projects.push({ ...PROJECT, id: 'gh-2', name: 'no-token', repo: 'demo/notoken' })

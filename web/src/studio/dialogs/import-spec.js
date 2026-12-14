@@ -26,6 +26,8 @@ const ERROR = 'rounded-lg bg-status-rose-background px-3 py-2 text-caption-1-reg
 const TH = 'whitespace-nowrap border-b border-separator-border px-2 py-1 text-left text-caption-2-medium text-text-secondary'
 const TD = 'border-b border-separator-border px-2 py-1 align-top text-caption-1-regular text-text-primary'
 const CHIP_WARN = 'inline-flex rounded-md bg-status-yellow-background px-1.5 py-0.5 text-caption-1-medium text-status-yellow-text'
+const CHIP_BAD = 'inline-flex rounded-md bg-status-rose-background px-1.5 py-0.5 text-caption-1-medium text-status-rose-text'
+const CHIP_OK = 'inline-flex rounded-md bg-status-lime-background px-1.5 py-0.5 text-caption-1-medium text-status-lime-text'
 const CHIP_DUP = 'inline-flex rounded-md bg-background-tertiary-default px-1.5 py-0.5 text-caption-1-medium text-text-secondary'
 const FILE_INPUT = 'block w-full cursor-pointer text-caption-1-regular text-text-primary file:mr-3 file:cursor-pointer file:rounded-md file:border file:border-separator-border file:bg-background-secondary-default file:px-3 file:py-1'
 
@@ -115,8 +117,12 @@ export function ImportSpecDialog({ state, onClose, onImported }) {
   }
 
   const items = preview?.items ?? []
-  const importable = items.filter(item => item.duplicate === null || force).length
-  const skippedCount = items.length - importable
+  /* The dry run asks the same validators apply uses (placement, relations, the PHI screen): a refused card is never counted as importable. */
+  const importable = items.filter(item => item.verdict !== 'refused' && (item.duplicate === null || force)).length
+  const counts = preview?.counts ?? null
+  const screen = preview?.screen ?? { status: 'not_required' }
+  const canApply = preview?.can_apply !== false
+  const skippedCount = items.filter(item => item.duplicate !== null && !force).length
   const hasDuplicates = items.some(item => item.duplicate !== null)
 
   const submit = async () => {
@@ -152,7 +158,7 @@ export function ImportSpecDialog({ state, onClose, onImported }) {
   const table = items.length === 0 ? null : h('div', { className: 'overflow-auto rounded-lg border border-separator-border', 'data-import-preview': '' },
     h('table', { className: 'w-full min-w-[980px] border-collapse', 'aria-label': 'Import preview' },
       h('thead', null, h('tr', null,
-        ['Title', 'Type', 'Domain', 'Priority', 'Initial column', 'Why', 'Job · Lane', 'Agent · model', 'AC', 'Deliv.', 'Context ref', 'Notes']
+        ['Title', 'Result', 'Type', 'Domain', 'Priority', 'Initial column', 'Why', 'Job · Lane', 'Agent · model', 'AC', 'Deliv.', 'Context ref', 'Notes']
           .map(title => h('th', { key: title, scope: 'col', className: TH }, title)))),
       h('tbody', null, items.map((item, index) => {
         const depth = depthOf(item)
@@ -165,6 +171,14 @@ export function ImportSpecDialog({ state, onClose, onImported }) {
             h('span', { className: 'font-medium' }, item.title),
             item.parent_existing ? h('div', { className: HINT }, `under existing ${item.parent_existing}`) : null,
             item.historical ? h('div', { className: HINT }, 'historical') : null),
+          h('td', { className: TD + ' min-w-[200px]', 'data-import-verdict': item.verdict ?? 'ok' },
+            item.verdict === 'refused'
+              ? h('div', { className: 'flex flex-col items-start gap-1' }, h('span', { className: CHIP_BAD }, 'Will be refused'), h('span', { className: HINT, 'data-import-refusal': '' }, item.refusal))
+              : item.verdict === 'blocked'
+                ? h('div', { className: 'flex flex-col items-start gap-1' }, h('span', { className: CHIP_WARN }, 'Created Blocked'), (item.dependency_problems ?? []).map((problem, pi) => h('span', { key: pi, className: HINT, 'data-import-dependency-problem': '' }, problem)))
+                : item.verdict === 'skipped'
+                  ? h('span', { className: CHIP_DUP }, 'Skipped (duplicate)')
+                  : h('div', { className: 'flex flex-col items-start gap-1' }, h('span', { className: CHIP_OK }, 'Will be created'), (item.notes ?? []).map((note, ni) => h('span', { key: ni, className: HINT, 'data-import-note': '' }, note)))),
           h('td', { className: TD }, item.work_type),
           h('td', { className: TD }, item.domain),
           h('td', { className: TD }, item.severity ? item.severity.toUpperCase() : (item.priority ?? '')),
@@ -210,6 +224,10 @@ export function ImportSpecDialog({ state, onClose, onImported }) {
         ? h('div', { className: BANNER_WARN, role: 'status', 'data-import-warnings': '' },
           preview.warnings.map((warning, index) => h('div', { key: index }, warning)))
         : null,
+      counts === null ? null : h('div', { className: counts.refused > 0 || counts.blocked > 0 ? BANNER_WARN : BANNER, role: 'status', 'data-import-counts': '' },
+        `${counts.ok} will be created · ${counts.blocked} created Blocked (a dependency could not be kept) · ${counts.refused} will be refused${counts.skipped > 0 ? ` · ${counts.skipped} skipped` : ''}. Nothing has been written yet.`),
+      screen.status === 'refused' ? h('div', { className: ERROR, role: 'alert', 'data-import-screen': 'refused' }, `Import would be refused: ${screen.message}`) : null,
+      screen.status === 'clean' ? h('div', { className: BANNER, role: 'status', 'data-import-screen': 'clean' }, 'The PHI screen found nothing in this upload.') : null,
       table,
       hasDuplicates
         ? h('div', { className: FIELD },
@@ -221,7 +239,7 @@ export function ImportSpecDialog({ state, onClose, onImported }) {
         preview !== null && skippedCount > 0 ? h('span', { className: HINT }, `${skippedCount} duplicate${skippedCount === 1 ? '' : 's'} will be skipped`) : null,
         h('div', { className: 'flex-1' }),
         h(Button, { variant: 'secondary', size: 'sm', 'data-action': 'cancel', onClick: onClose }, 'Cancel'),
-        h(Button, { variant: 'primary', size: 'sm', 'data-action': 'submit', disabled: busy || loading || preview === null || importable === 0, onClick: () => void submit() },
+        h(Button, { variant: 'primary', size: 'sm', 'data-action': 'submit', disabled: busy || loading || preview === null || importable === 0 || !canApply, title: canApply ? undefined : 'The PHI screen refused this upload; fix it and choose the file again', onClick: () => void submit() },
           busy ? 'Importing…' : `Import ${importable} card${importable === 1 ? '' : 's'}`),
       ),
     ),

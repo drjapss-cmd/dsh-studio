@@ -10,6 +10,20 @@ import {
   JOB_SECURITY, DEPENDENCY_TYPES, DOD_STATUSES, JOB_DELIVERY_MGR, RETRY_CAP, RUN_STATES, V8_DOMAINS, WORK_TYPES,
   isReviewJob, modelFamily, normalizeLane, v8PositionOf,
 } from './v8-contract.js'
+import { canonicalType } from './card-contract.js'
+import { inWriteSet, writeSetViolations, writeSetsOverlap } from './evidence-gates.js'
+import {
+  FAST_LANE_CONTEXT_PCT, SLOW_LANE_MIN_CRITERIA, SLOW_LANE_MIN_MINUTES, exemptFromDesignGate, laneContextPct, riskOf, routeLane, securityPassed,
+  securityPending, securityReason,
+} from './execution-policy.js'
+import { breakerAction, mayStartRun } from './workflow-engine.js'
+
+/* The card-lifecycle rules live in four pure modules (card-contract / card-graph, execution-policy, evidence-gates, workflow-engine).
+   They are re-exported here so every existing import of v8-card.js keeps working with one definition of each rule. */
+export {
+  FAST_LANE_CONTEXT_PCT, SLOW_LANE_MIN_CRITERIA, SLOW_LANE_MIN_MINUTES, exemptFromDesignGate, laneContextPct, riskOf, routeLane, securityPassed,
+  securityPending, securityReason, breakerAction, mayStartRun, inWriteSet, writeSetViolations, writeSetsOverlap,
+}
 
 /** The 34 columns of "Agent Execution Board" in workbook order. */
 export const V8_COLUMNS = [
@@ -74,40 +88,6 @@ export function sanitizeWriteSet(input) {
     if (!out.includes(path)) out.push(path)
   }
   return out.slice(0, 30)
-}
-
-function globToRegExp(glob) {
-  let source = ''
-  for (let i = 0; i < glob.length; i += 1) {
-    const c = glob[i]
-    if (c === '*') {
-      if (glob[i + 1] === '*') { source += '.*'; i += 1; if (glob[i + 1] === '/') i += 1 } else source += '[^/]*'
-    } else if (c === '?') source += '[^/]'
-    else source += c.replace(/[.+^${}()|[\]\\]/g, '\\$&')
-  }
-  return new RegExp(`^${source}$`)
-}
-
-/** True when `file` is covered by one of the write-set patterns (a pattern without glob characters also covers everything under that directory). */
-export function inWriteSet(file, writeSet) {
-  const path = String(file ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '')
-  return (writeSet ?? []).some(pattern => (/[*?]/.test(pattern) ? globToRegExp(pattern).test(path) : (path === pattern || path.startsWith(`${pattern.replace(/\/$/, '')}/`))))
-}
-
-/** Files that fall outside the write set ([] when the set is empty: no restriction). */
-export function writeSetViolations(writeSet, files) {
-  if (!Array.isArray(writeSet) || writeSet.length === 0) return []
-  return (files ?? []).map(file => String(file ?? '').trim()).filter(file => file !== '' && !inWriteSet(file, writeSet))
-}
-
-/** Two write sets overlap when some pair of patterns could touch the same file (conservative: compares the literal prefix before the first glob). */
-export function writeSetsOverlap(a, b) {
-  const literal = pattern => pattern.split(/[*?]/)[0]
-  return (a ?? []).some(left => (b ?? []).some(right => {
-    const x = literal(left)
-    const y = literal(right)
-    return x.startsWith(y) || y.startsWith(x)
-  }))
 }
 
 /** Fresh v8 block. Unknown / invalid input collapses to safe defaults. */
@@ -315,24 +295,6 @@ export function modelForRun(profile, retryCount = 0, failedModel = '') {
 
 /* ── Circuit breaker ──────────────────────────────────────────────────────── */
 
-/**
- * What happens when a run fails / a review rejects, as a pure function of the new retry_count.
- *   1 → switch to the fallback model and post /revise
- *   2 → flip Current Job to JOB-DELIVERY-MGR (rewrite the brief or split the card, humans stay out)
- *   ≥ cap → the budget is spent: Blocked + human alert
- */
-export function breakerAction(retryCountAfterFailure, cap = RETRY_CAP) {
-  const count = Number(retryCountAfterFailure) || 0
-  if (count >= cap) return 'halt'
-  if (count === 2) return 'delivery_manager'
-  return 'fallback_revise'
-}
-
-/** A card may only start a run while its retry budget is not spent. */
-export function mayStartRun(task, cap = RETRY_CAP) {
-  return (Number(task?.v8?.retry_count) || 0) < cap
-}
-
 /* ── Pre-flight checks + SHA-256 card lock ───────────────────────────────── */
 
 /** Lock covers what the builder is allowed to rely on: change any of it and the lock no longer matches. */
@@ -348,15 +310,6 @@ export function cardSha256(task) {
     parent_card_id: v8.parent_card_id ?? '',
   })
   return createHash('sha256').update(body).digest('hex')
-}
-
-/** Risk is deterministic: schema / auth / prod / secrets / migrations words in the brief → high. */
-export function riskOf(task) {
-  const v8 = task?.v8 ?? {}
-  if (['low', 'medium', 'high'].includes(v8.risk) && v8.risk !== 'low') return v8.risk
-  const hay = `${task?.title ?? ''} ${v8.card_goal ?? ''} ${(v8.context_tags ?? []).join(' ')} ${(task?.tags ?? []).join(' ')}`.toLowerCase()
-  if (/\b(schema|migration|auth|oauth|password|secret|credential|production|prod\b|billing|payment|phi|hipaa|delete data)/.test(hay)) return 'high'
-  return v8.risk ?? 'low'
 }
 
 /**
@@ -389,77 +342,7 @@ export function preflight(task, { siblings = [], baseGitOk = true } = {}) {
 
 /* ── Fast Lane vs Slow Lane routing ───────────────────────────────────────── */
 
-export const FAST_LANE_CONTEXT_PCT = 0.25
-export const SLOW_LANE_MIN_CRITERIA = 7
-export const SLOW_LANE_MIN_MINUTES = 30
-
-/**
- * Deterministic lane routing (no LLM). An explicit lane on the card always wins. Otherwise:
- *   Slow Lane (reasoning / E2E) when the card is high risk, a Feature or Research item, has a large brief
- *   (>= 7 acceptance criteria), a long estimate (>= 30 min) or sub-cards.
- *   Fast Lane (deterministic / cheap) for everything else: small, low-risk work.
- * The lane is stored on the card when pre-flight passes (or at import) and then drives three things:
- *   - the Design Gate: a Fast Lane, low-risk card never waits for design approval even when the gate is on;
- *   - the context budget: a Fast Lane run gets at most FAST_LANE_CONTEXT_PCT of the window;
- *   - what the board shows (lane column, importer preview).
- * Returns { lane, reason }.
- */
-export function routeLane(task, { hasChildren = false } = {}) {
-  const v8 = task?.v8 ?? {}
-  const explicit = normalizeLane(v8.execution_lane, '')
-  if (explicit !== '') return { lane: explicit, reason: 'set on the card' }
-  const risk = riskOf(task)
-  if (risk === 'high') return { lane: 'Slow Lane', reason: 'high risk (schema / auth / production / billing / PHI)' }
-  const type = workTypeOf(task)
-  if (type === 'Feature' || type === 'Research' || type === 'Epic' || type === 'Spike') return { lane: 'Slow Lane', reason: `${type.toLowerCase()} work needs reasoning and E2E` }
-  if ((v8.acceptance_criteria ?? []).length >= SLOW_LANE_MIN_CRITERIA) return { lane: 'Slow Lane', reason: `large brief (${v8.acceptance_criteria.length} acceptance criteria)` }
-  if ((Number(v8.est_duration_min) || 0) >= SLOW_LANE_MIN_MINUTES) return { lane: 'Slow Lane', reason: `long estimate (${v8.est_duration_min} min)` }
-  if (hasChildren) return { lane: 'Slow Lane', reason: 'has sub-cards' }
-  return { lane: 'Fast Lane', reason: 'small, low-risk work' }
-}
-
 /* ── Conditional security / HIPAA review ───────────────────────────────────── */
-
-const SECURITY_FLAG = /(^|[^a-z0-9])(phi|hipaa|security|(database|db|schema)[ _-]?migrations?)([^a-z0-9]|$)/i
-
-/**
- * Why a card needs the security review, or '' when it does not. Required for SLOW LANE cards only, and only when
- *   - the card's project is flagged `project_regulated`, or
- *   - the title, tags or context tags say PHI / HIPAA / security / database migration.
- * A Fast Lane card is never routed here (small, low-risk work); `config.v8.securityReview = false` turns the whole gate off.
- */
-export function securityReason(task, config) {
-  if (config?.v8?.securityReview === false) return ''
-  if (routeLane(task).lane !== 'Slow Lane') return ''
-  const project = (config?.projects ?? []).find(entry => entry.id === String(task?.project ?? ''))
-  if (project?.project_regulated === true) return 'the project is regulated (project_regulated)'
-  const haystack = [task?.title, ...(task?.tags ?? []), ...(task?.v8?.context_tags ?? [])].join(' ')
-  const hit = SECURITY_FLAG.exec(haystack)
-  return hit === null ? '' : `the card is flagged "${hit[2].toLowerCase()}"`
-}
-
-/** A security PASS that is still valid: for the card's current head commit and not voided. */
-export function securityPassed(task) {
-  const security = task?.v8?.security
-  return security !== null && security !== undefined && security.verdict === 'PASS' && security.voided !== true
-    && security.head_commit_sha !== '' && security.head_commit_sha === task.v8.head_commit_sha
-}
-
-/** True while a flagged card still owes a security PASS before it may reach the Human Gate. */
-export function securityPending(task, config) {
-  return securityReason(task, config) !== '' && !securityPassed(task)
-}
-
-/** A Fast Lane card that is not high risk is exempt from the Design Gate. */
-export function exemptFromDesignGate(task) {
-  return normalizeLane(task?.v8?.execution_lane, '') === 'Fast Lane' && riskOf(task) !== 'high'
-}
-
-/** The share of the context window a run may use: the Job's ceiling, tightened on the Fast Lane. */
-export function laneContextPct(job, lane) {
-  const ceiling = Number(job?.maxContextPct) || 0.5
-  return normalizeLane(lane, '') === 'Fast Lane' ? Math.min(ceiling, FAST_LANE_CONTEXT_PCT) : ceiling
-}
 
 /* ── DoD ──────────────────────────────────────────────────────────────────── */
 
@@ -478,12 +361,9 @@ const PRIORITY_LABEL = { urgent: 'P0', normal: 'P1', relaxed: 'P2' }
 
 export function workTypeOf(task) {
   if (task?.v8?.work_type !== undefined && task.v8.work_type !== '') return task.v8.work_type
-  const TYPE_WORK = { bug: 'Bug', epic: 'Epic', feature: 'Feature', story: 'Story', spike: 'Spike' }
-  if (TYPE_WORK[task?.type] !== undefined) return TYPE_WORK[task.type]
-  const nested = String(task?.parent ?? task?.v8?.parent_card_id ?? '') !== ''
-  if (isMarketing(task)) return nested ? 'Subtask' : 'Task'
-  if (nested) return 'Requirement / Subtask'
-  return task?.type === 'requirement' ? 'Feature' : 'Task'
+  const kind = canonicalType(task?.type).type
+  const LABEL = { process: 'Process', campaign: 'Campaign', idea: 'Idea', epic: 'Epic', feature: 'Feature', story: 'Story', task: 'Task', bug: 'Bug', spike: 'Spike', request: 'Request' }
+  return LABEL[kind] ?? 'Task'
 }
 
 /** One card as a v8 board row. Keys are the workbook headers, so the row exports straight to CSV/XLSX. */

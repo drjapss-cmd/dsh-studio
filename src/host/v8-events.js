@@ -14,9 +14,14 @@ import {
   EVENT_MAX_BYTES, JOB_DELIVERY_MGR, JOB_SECURITY, RETRY_CAP, columnForV8, isReviewJob,
 } from './v8-contract.js'
 import {
-  breakerAction, cardSha256, defaultJobId, mayStartRun, pickReviewerProfile, preflight, resolveJob,
-  routeLane, writeSetViolations, securityPassed, securityPending, securityReason, sanitizeAcceptanceCriteria, sanitizeBoundaries, sanitizeV8Card, syncLegacyFields,
+  cardSha256, defaultJobId, pickReviewerProfile, preflight, resolveJob,
+  sanitizeAcceptanceCriteria, sanitizeBoundaries, sanitizeV8Card, syncLegacyFields,
 } from './v8-card.js'
+import { routeLane, securityPassed, securityPending, securityReason } from './execution-policy.js'
+import {
+  evidenceCurrent, invalidateOnHeadMove, isSha40, reviewerMemoryProblem, reviewerMemoryStatus, sameCommit, separationProblem, shaProblem, writeSetViolations,
+} from './evidence-gates.js'
+import { breakerAction, humanMoveRefusal, mayStartRun } from './workflow-engine.js'
 
 export class GatewayError extends Error {
   constructor(code, message, status = 422) {
@@ -72,6 +77,20 @@ export function validateEnvelope(name, payload, rawBytes = null) {
 }
 
 /* ── Helpers ──────────────────────────────────────────────────────────────── */
+
+/** Every commit binding is a full lowercase 40-hex SHA: short, uppercase, padded and malformed values are refused before anything else looks at them. */
+function requireSha(value, field = 'head_commit_sha') {
+  const problem = shaProblem(value, field)
+  if (problem !== '') throw new GatewayError('bad_sha', problem, 422)
+  return value
+}
+
+/** A REAL review runs only on a reviewer whose provider memory is proven disabled; anything else is an unverified execution path and fails closed. */
+function requireVerifiedReviewer(profile, id) {
+  if (profile === undefined || profile === null) throw new GatewayError('unknown_agent', `Reviewer profile ${id || '(none)'} is not configured; a review cannot run on an unknown agent`, 403)
+  const problem = reviewerMemoryProblem(profile)
+  if (problem !== '') throw new GatewayError(reviewerMemoryStatus(profile) === 'enabled' ? 'memory_enabled' : 'memory_unverified', problem, 403)
+}
 
 function findCard(state, id) {
   const wanted = String(id ?? '')
@@ -199,8 +218,8 @@ export function failCard(task, { now, by, reason, runId = '', fixes = [], cap = 
 /** The commit an event talks about must be the card's head commit AND carry a valid cross-family PASS. */
 function requireVerifiedHead(task, sha, label) {
   const v8 = v8Of(task)
-  if (sha !== v8.head_commit_sha) throw new GatewayError('stale_sha', `${label} is for ${sha.slice(0, 10)} but the card's head is ${v8.head_commit_sha.slice(0, 10)}`, 409)
-  if (v8.review === null || v8.review.verdict !== 'PASS' || v8.review.voided === true || v8.review.head_commit_sha !== sha) {
+  if (!sameCommit(sha, v8.head_commit_sha)) throw new GatewayError('stale_sha', `${label} is for ${sha.slice(0, 10)} but the card's head is ${(v8.head_commit_sha || 'not set').slice(0, 10)}`, 409)
+  if (v8.review === null || v8.review.verdict !== 'PASS' || !evidenceCurrent(v8.review, sha)) {
     throw new GatewayError('review_not_passed', 'No valid cross-family PASS is bound to this commit; it cannot advance toward the Human Gate', 409)
   }
 }
@@ -278,8 +297,8 @@ const handlers = {
     }
     // Lane routing: decided here, deterministically, unless the card already carries an explicit lane.
     const v8 = v8Of(task)
-    const routed = routeLane({ ...task, v8: { ...v8, risk: result.risk } }, { hasChildren: state.tasks.some(entry => entry.id !== task.id && (entry.parent === task.id || entry.v8?.parent_card_id === task.id)) })
-    if (v8.execution_lane === '') v8.execution_lane = routed.lane
+    const routed = routeLane({ ...task, v8: { ...v8, risk: result.risk } }, { config, hasChildren: state.tasks.some(entry => entry.id !== task.id && (entry.parent === task.id || entry.v8?.parent_card_id === task.id)) })
+    if (v8.execution_lane === '' || routed.overridden) v8.execution_lane = routed.lane
     // config.design.enabled is the ONE Design Gate toggle (off by default). A high-risk card is always gated; a Fast Lane
     // (small, low-risk) card is never gated.
     const gateRequired = result.risk === 'high' || (config.design?.enabled === true && v8.execution_lane !== 'Fast Lane')
@@ -319,6 +338,7 @@ const handlers = {
     const agent = config.v8.agents.find(entry => entry.id === String(payload.agent_id) && entry.enabled !== false)
     if (agent === undefined || !agent.jobs.includes(job.id)) throw new GatewayError('agent_not_allowed', `${payload.agent_id} may not run ${job.id}`, 403)
     if (isReviewJob(job)) {
+      requireVerifiedReviewer(agent, agent.id)
       // Reviewer ≠ builder, and never the same model family.
       const paired = pickReviewerProfile(config.v8, job, v8.builder_agent)
       if (v8.builder_agent !== '' && (agent.id === v8.builder_agent || agent.family === config.v8.agents.find(entry => entry.id === v8.builder_agent)?.family)) {
@@ -338,26 +358,28 @@ const handlers = {
     return { effects: [] }
   },
 
-  'build.submitted'({ task, config, payload, now, by }) {
+  'build.submitted'({ task, config, payload, now, by, ctx }) {
     requireColumn(task, ['dev'], 'build.submitted')
     notBlocked(task)
     requireLease(task, payload.run_id)
     requireAgentIdentity(config, task, payload)
     if (Number(payload.dod_exit_code) !== 0) throw new GatewayError('dod_failed', `Local DoD exited ${payload.dod_exit_code}; fix and resubmit`, 422)
     if (String(payload.evidence_ref).trim() === '') throw new GatewayError('no_evidence', 'evidence_ref is required', 422)
-    const sha = String(payload.head_commit_sha).trim()
-    if (!/^[0-9a-f]{6,64}$/i.test(sha)) throw new GatewayError('bad_sha', 'head_commit_sha must be a hex commit id (6-64 chars)', 422)
+    const sha = requireSha(payload.head_commit_sha)
     const v8 = v8Of(task)
-    // Allowed write set: when the card has one, the build must say which files it changed and every one must be inside the set.
-    // (changed_files from the event, else the files the builder recorded with studio_task_coding.)
+    // Allowed write set: judged on the paths the commit REALLY changed (the gateway reads them from local git before this runs), plus anything the
+    // builder itself admits to. If the real changes cannot be established the build is NOT accepted: an unverifiable change is not an allowed one.
     if ((v8.write_set ?? []).length > 0) {
+      const actual = ctx?.actualChanges
+      if (actual === undefined || actual === null || actual.ok !== true) {
+        throw new GatewayError('changed_paths_unverified', `This card has an allowed write set (${v8.write_set.join(', ')}) but what ${sha.slice(0, 10)} really changed could not be read (${actual?.reason ?? 'no change reader available'}). A build is accepted only when its real changes can be checked against the write set`, 409)
+      }
       const reported = Array.isArray(payload.changed_files) ? payload.changed_files.map(file => String(file ?? '')) : (task.coding?.files ?? []).map(file => String(file?.path ?? ''))
-      if (reported.filter(Boolean).length === 0) throw new GatewayError('changed_files_required', `This card has an allowed write set (${v8.write_set.join(', ')}): build.submitted must include changed_files so the control plane can check it`, 422)
-      const outside = writeSetViolations(v8.write_set, reported)
+      const outside = [...new Set(writeSetViolations(v8.write_set, [...actual.files, ...reported]))]
       if (outside.length > 0) throw new GatewayError('write_set_violation', `Changed files outside the allowed write set (${v8.write_set.join(', ')}): ${outside.slice(0, 5).join(', ')}${outside.length > 5 ? ', …' : ''}`, 422)
     }
-    // A new head commit voids any earlier review pass: the verdict was bound to a different SHA.
-    if (v8.review !== null && v8.review.head_commit_sha !== sha) v8.review = { ...v8.review, voided: true }
+    // A new head commit voids every earlier review, security verdict, CI result and TEST deployment: each was bound to a different SHA.
+    invalidateOnHeadMove(v8, sha)
     v8.head_commit_sha = sha
     v8.evidence_ref = String(payload.evidence_ref).slice(0, 400)
     v8.dod_gate = { status: 'Passed', ref: v8.dod_gate.ref }
@@ -380,12 +402,11 @@ const handlers = {
     if (reviewer === '' || reviewer === v8.builder_agent) throw new GatewayError('self_review', 'A builder can never review its own card', 403)
     const reviewerProfile = config.v8.agents.find(entry => entry.id === reviewer)
     const builderProfile = config.v8.agents.find(entry => entry.id === v8.builder_agent)
-    if (reviewerProfile !== undefined && builderProfile !== undefined && reviewerProfile.family === builderProfile.family) {
-      throw new GatewayError('self_review', `Reviewer ${reviewer} and builder ${v8.builder_agent} share the model family "${reviewerProfile.family}"`, 403)
-    }
-    if (reviewerProfile !== undefined && reviewerProfile.memory?.enabled !== false) throw new GatewayError('memory_enabled', 'Reviewer profiles must run with memory.enabled=false', 403)
-    const sha = String(payload.head_commit_sha).trim()
-    if (sha !== v8.head_commit_sha) throw new GatewayError('stale_sha', `Verdict is bound to ${sha.slice(0, 10)} but the card's head is ${v8.head_commit_sha.slice(0, 10)}; the verdict is void`, 409)
+    const separation = separationProblem(builderProfile, reviewerProfile)
+    if (separation !== '') throw new GatewayError('self_review', `Reviews must be cross-agent and cross-family: ${separation}`, 403)
+    requireVerifiedReviewer(reviewerProfile, reviewer)
+    const sha = requireSha(payload.head_commit_sha)
+    if (!sameCommit(sha, v8.head_commit_sha)) throw new GatewayError('stale_sha', `Verdict is bound to ${sha.slice(0, 10)} but the card's head is ${v8.head_commit_sha.slice(0, 10)}; the verdict is void`, 409)
     const verdict = String(payload.verdict).toUpperCase()
     if (!['PASS', 'REVISE'].includes(verdict)) throw new GatewayError('bad_verdict', 'verdict must be PASS or REVISE', 422)
     const fixes = (Array.isArray(payload.fixes) ? payload.fixes : []).slice(0, 30).map(fix => ({ loc: String(fix?.loc ?? '').slice(0, 160), msg: String(fix?.msg ?? '').slice(0, 400) })).filter(fix => fix.msg !== '')
@@ -422,14 +443,13 @@ const handlers = {
     const reviewer = String(payload.reviewer_agent ?? payload.agent_id ?? profile?.id ?? '')
     const reviewerProfile = config.v8.agents.find(entry => entry.id === reviewer)
     const builderProfile = config.v8.agents.find(entry => entry.id === v8.builder_agent)
-    if (reviewer === '' || reviewer === v8.builder_agent || (reviewerProfile !== undefined && builderProfile !== undefined && reviewerProfile.family === builderProfile.family)) {
-      throw new GatewayError('self_review', 'The security reviewer must be a different agent and model family than the builder', 403)
-    }
-    if (reviewerProfile !== undefined && reviewerProfile.memory?.enabled !== false) throw new GatewayError('memory_enabled', 'Reviewer profiles must run with memory.enabled=false', 403)
-    const sha = String(payload.head_commit_sha).trim()
-    if (sha !== v8.head_commit_sha) throw new GatewayError('stale_sha', `Security verdict is bound to ${sha.slice(0, 10)} but the card's head is ${v8.head_commit_sha.slice(0, 10)}; the verdict is void`, 409)
+    const separation = reviewer === '' ? 'no reviewer was named' : separationProblem(builderProfile, reviewerProfile)
+    if (separation !== '') throw new GatewayError('self_review', `The security reviewer must be a different agent and model family than the builder: ${separation}`, 403)
+    requireVerifiedReviewer(reviewerProfile, reviewer)
+    const sha = requireSha(payload.head_commit_sha)
+    if (!sameCommit(sha, v8.head_commit_sha)) throw new GatewayError('stale_sha', `Security verdict is bound to ${sha.slice(0, 10)} but the card's head is ${v8.head_commit_sha.slice(0, 10)}; the verdict is void`, 409)
     // The security review judges code that already passed code review; a voided or missing code-review PASS means the card must go back first.
-    if (v8.review === null || v8.review.verdict !== 'PASS' || v8.review.voided === true || v8.review.head_commit_sha !== sha) {
+    if (v8.review === null || v8.review.verdict !== 'PASS' || !evidenceCurrent(v8.review, sha)) {
       throw new GatewayError('review_not_passed', 'The security review runs after a valid code-review PASS on this commit', 409)
     }
     const verdict = String(payload.verdict).toUpperCase()
@@ -453,7 +473,7 @@ const handlers = {
     requireColumn(task, ['test'], 'ci.e2e_result')
     notBlocked(task)
     const v8 = v8Of(task)
-    const sha = String(payload.head_commit_sha).trim()
+    const sha = requireSha(payload.head_commit_sha)
     requireVerifiedHead(task, sha, 'CI result')
     // Never reach the Human Gate with a security review still owed (the flag may have been added after code review).
     if (securityPending(task, config)) {
@@ -496,7 +516,7 @@ const handlers = {
     requireColumn(task, ['test'], 'test.deployed')
     notBlocked(task)
     const v8 = v8Of(task)
-    const sha = String(payload.head_commit_sha).trim()
+    const sha = requireSha(payload.head_commit_sha)
     requireVerifiedHead(task, sha, 'TEST deploy result')
     if (securityPending(task, config)) throw new GatewayError('security_not_passed', 'This card owes a security / HIPAA review of this commit before it can reach the Human Gate', 409)
     if (v8.ci.e2e_passed !== true || v8.ci.status !== 'green' || v8.ci.head_commit_sha !== sha) {
@@ -596,8 +616,10 @@ const handlers = {
     if (ctx?.humanName !== undefined && ctx.humanName !== '' && String(payload.reviewed_by) !== ctx.humanName) {
       throw new GatewayError('reviewer_mismatch', 'reviewed_by must be the authenticated human', 403)
     }
+    const merge = String(payload.merge_commit_sha ?? '')
+    if (merge !== '') requireSha(merge, 'merge_commit_sha')
     v8.reviewed_by = String(payload.reviewed_by).slice(0, 80)
-    v8.approval = { reviewed_by: v8.reviewed_by, note: String(payload.approval_note ?? '').slice(0, 400), merge_commit_sha: String(payload.merge_commit_sha ?? '').slice(0, 64), at: now }
+    v8.approval = { reviewed_by: v8.reviewed_by, note: String(payload.approval_note ?? '').slice(0, 400), merge_commit_sha: merge, at: now }
     v8.run_state = 'Succeeded'
     task.signoff = { by: v8.reviewed_by, at: now, note: v8.approval.note || 'Verified on TEST', actorKind: 'human' }
     moveTo(task, 'done', now, v8.reviewed_by, `human.release_approved${v8.approval.merge_commit_sha ? ` (merge ${v8.approval.merge_commit_sha.slice(0, 10)})` : ''}`)
@@ -686,26 +708,31 @@ export function applyEvent(state, event, options = {}) {
  * re-judged by a fresh cross-family reviewer. Returns true when the head actually changed.
  */
 export function applyHeadUpdate(task, sha, now = Date.now(), by = 'GitHub') {
-  const next = String(sha ?? '').trim()
-  if (next === '') return false
   const v8 = v8Of(task)
+  const next = typeof sha === 'string' ? sha : ''
+  if (next === '') return false
+  // A head that is not a full lowercase 40-hex SHA is NEVER recorded: it could not bind any evidence. Say so on the card instead of guessing.
+  const problem = shaProblem(next, 'head commit')
+  if (problem !== '') {
+    note(task, now, by, `ignored head update: ${problem}`)
+    return false
+  }
   if (v8.head_commit_sha === next) return false
   const previous = v8.head_commit_sha
   v8.head_commit_sha = next
   if (previous === '') return true // first sighting: nothing was bound to an older commit
   const hadPass = v8.review !== null && v8.review.verdict === 'PASS' && v8.review.voided !== true
-  if (v8.review !== null && v8.review.head_commit_sha !== next) v8.review = { ...v8.review, voided: true }
-  if (v8.security !== null && v8.security !== undefined && v8.security.head_commit_sha !== next) v8.security = { ...v8.security, voided: true }
+  const voided = invalidateOnHeadMove(v8, next)
   // A card waiting for its security review goes back to the code review first: the new commit has not been reviewed at all.
   if (task.status === 'review' && v8.current_job_id === JOB_SECURITY) { v8.current_job_id = ''; v8.run_state = 'Idle'; v8.run_id = ''; task.dispatch = null }
-  v8.ci = { ...v8.ci, status: '', e2e_passed: false, head_commit_sha: '' }
+  const detail = voided.length > 0 ? `; voided: ${voided.join(', ')}` : ''
   if (hadPass && ['test', 'accept'].includes(task.status)) {
     v8.current_job_id = ''
     v8.run_state = 'Idle'
     v8.run_id = ''
-    moveTo(task, 'review', now, by, `head commit changed ${previous.slice(0, 10)} → ${next.slice(0, 10)}: review pass and CI result are void, re-review required`)
+    moveTo(task, 'review', now, by, `head commit changed ${previous.slice(0, 10)} → ${next.slice(0, 10)}: review pass and CI result are void, re-review required${detail}`)
   } else {
-    note(task, now, by, `head commit changed ${previous.slice(0, 10)} → ${next.slice(0, 10)}`)
+    note(task, now, by, `head commit changed ${previous.slice(0, 10)} → ${next.slice(0, 10)}${detail}`)
   }
   task.updatedAt = now
   return true
@@ -718,18 +745,9 @@ export function applyHeadUpdate(task, sha, now = Date.now(), by = 'GitHub') {
  * explicit override reason (recorded on the card); agents have no such path (the tool layer blocks them).
  * Returns '' when the move is fine, otherwise the reason.
  */
-export function humanMoveBlockers(config, task, target, override = '') {
-  if (config?.v8?.enforceEvents === false || String(override).trim() !== '') return ''
-  const from = String(task?.status ?? '')
-  if (target === from) return ''
-  const v8 = task?.v8 ?? {}
-  if (target === 'accept') {
-    return 'Pending Acceptance is the Human Gate and only opens after GitHub CI and the Test-Env E2E passed on the verified commit (the control plane moves the card). To force it, provide an override with a reason.'
-  }
-  if (target === 'done' && !(from === 'accept' && v8.ci?.e2e_passed === true)) {
-    return 'A card can only be completed from Pending Acceptance, after CI + Test-Env E2E passed and a human approved it on TEST. To force it, provide an override with a reason.'
-  }
-  return ''
+export function humanMoveBlockers(config, task, target) {
+  // No override argument and no enforceEvents switch: see workflow-engine.humanMoveRefusal.
+  return humanMoveRefusal(task, target)
 }
 
 /** Convenience for the dispatcher: mint a run id. */

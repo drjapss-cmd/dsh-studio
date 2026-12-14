@@ -97,7 +97,15 @@ test('bundle: client half registers through the harness module loader', () => {
   // 注册 id 必须是运行时推导的（写死短名/写死包名都会在另一种安装方式下失效，issue #3）
   assert.ok(bundle.includes("/plugins/"), "bundle 应该从自己的 script 地址推导模块 id")
   assert.ok(bundle.includes('"react"') && bundle.includes('"react-dom"'), 'bundle must require the host React, not ship its own')
-  assert.ok(!bundle.includes('@deepseek-ai/'), 'bundle must not import @deepseek-ai packages directly')
+  // What is forbidden is IMPORTING a host package (the host provides them at runtime). The package name may still appear as plain text,
+  // for example in the host-capabilities inventory ("…rows for @deepseek-ai/dsh-mcp-client"), so look at import specifiers, not substrings.
+  const importsHostPackage = text => /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s*)["'`]@deepseek-ai\//.test(text)
+  assert.ok(!importsHostPackage(bundle), 'bundle must not import @deepseek-ai packages directly')
+  // negative controls: the detector really catches each import form, and ignores prose
+  for (const sample of ['import{a}from"@deepseek-ai/dsh-x"', "import x from '@deepseek-ai/dsh-x'", 'const m=await import("@deepseek-ai/dsh-x")', 'const r=require("@deepseek-ai/dsh-x")', 'import"@deepseek-ai/dsh-x"']) {
+    assert.ok(importsHostPackage(sample), `detector misses: ${sample}`)
+  }
+  assert.ok(!importsHostPackage('description:"rows for @deepseek-ai/dsh-mcp-client."'), 'prose that names a package is not an import')
 })
 
 test('host: apply/inject contract', () => {
@@ -1208,6 +1216,7 @@ test('client: every studio module pulls in what it borrows from its siblings', (
   const missing = []
   for (const name of modules) {
     const code = stripComments(read(name))
+    const withoutQuotedStrings = code.replace(/'(?:[^'\\\n]|\\.)*'/g, "''").replace(/"(?:[^"\\\n]|\\.)*"/g, '""')
     const own = new Set([
       ...[...code.matchAll(/(?:export )?(?:async )?function ([A-Za-z_$][\w$]*)/g)].map((m) => m[1]),
       ...[...code.matchAll(/(?:export )?(?:const|let|var) ([A-Za-z_$][\w$]*)/g)].map((m) => m[1]),
@@ -1218,7 +1227,9 @@ test('client: every studio module pulls in what it borrows from its siblings', (
     ])
     for (const [symbol, owner] of owners) {
       if (owner === name || own.has(symbol)) continue
-      if (!new RegExp('(^|[^\\w$.' + "'" + '"])' + symbol + '\\b').test(code)) continue
+      // A USE of a borrowed symbol is code. Plain quoted strings are data (host file paths such as 'dsh-client-ui-layout/src/client/service.ts'
+      // contain the word `client`), so they are blanked before looking; template literals stay in, so `${client()}` is still caught.
+      if (!new RegExp('(^|[^\\w$.' + "'" + '"])' + symbol + '\\b').test(withoutQuotedStrings)) continue
       missing.push(name + ' borrows ' + symbol + ' from ' + owner + ' without importing it')
     }
   }

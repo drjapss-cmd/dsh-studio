@@ -93,8 +93,9 @@ if (method === 'POST' && route === '/docs/test') {
   return true
 }
 if (method === 'POST' && route === '/reset') {
-  await store.mutate(state => { state.tasks = [] })
-  host.sendJson(res, 200, { ok: true, state: host.publicState(store) })
+  // This used to empty the whole board. Cards are cancelled, never deleted (parity spec 10.13): a wipe would destroy every card's evidence, history,
+  // run ids and decision rationale, and it has no cancellation equivalent. Snapshot restore (admin) is the supported recovery tool.
+  host.sendJson(res, 405, { ok: false, error: 'hard_delete_disabled', message: 'Wiping the board is disabled: cards are cancelled, never deleted, so their evidence and history are preserved. Cancel individual cards, or restore a snapshot.' })
   return true
 }
   return false

@@ -7,6 +7,9 @@
    The server computes work type, lane, job, stage/status and the resolved model in `task.v8view` (src/host/v8-card.js publicV8);
    this module only reads it, so the table can never disagree with the Kanban card or with GET /studio-api/v8/board. */
 
+import { CopyId } from './hm/copy-id.js'
+import { NARROW_WIDTH, cardModels, sortAnnouncement, sortOptions } from './hm/board-table-cards.js'
+
 /** Column definitions in display order. `sort` returns the comparable value of a row. */
 export const TABLE_COLUMNS = [
   { id: 'code', label: 'Card ID', sort: row => row.code },
@@ -16,7 +19,7 @@ export const TABLE_COLUMNS = [
   { id: 'lane', label: 'Execution Lane', sort: row => row.lane },
   { id: 'status', label: 'Stage / Status', sort: row => row.columnIndex },
   { id: 'job', label: 'Current Job', sort: row => row.job },
-  { id: 'model', label: 'Model', sort: row => row.model },
+  { id: 'model', label: 'Configured model', sort: row => row.model },
   { id: 'revisions', label: 'Revisions', sort: row => row.revisions },
   { id: 'evidence', label: 'Evidence Ref', sort: row => row.evidence },
 ]
@@ -103,20 +106,96 @@ const LINK = 'min-w-0 max-w-full truncate text-left text-accent-600 hover:underl
 const MUTED = 'text-text-tertiary'
 const PAGE = 100
 
+/* Narrow presentation (below NARROW_WIDTH): one card per row. Every control is a 44px touch target; colours carry a dark: partner. */
+const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500'
+const TOUCH = '[&_button]:min-h-11 [&_button]:min-w-11 [&_select]:min-h-11 [&_summary]:min-h-11 [&_a]:min-h-11'
+const CARD = 'flex min-w-0 max-w-full flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900'
+const CARD_CANCELLED = 'flex min-w-0 max-w-full flex-col gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-100 p-3 text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300'
+const CONTROL = `inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 ${FOCUS}`
+
+/** True while the element is narrower than `limit` px. Uses the element's OWN width (not the window), so the Phone preview frame behaves like a phone. */
+function useNarrow(React, ref, limit = NARROW_WIDTH) {
+  const [narrow, setNarrow] = React.useState(false)
+  React.useEffect(() => {
+    const el = ref.current
+    if (el === null || el === undefined) return undefined
+    const measure = () => setNarrow(el.getBoundingClientRect().width < limit)
+    measure()
+    if (typeof ResizeObserver === 'undefined') { window.addEventListener('resize', measure); return () => window.removeEventListener('resize', measure) }
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [ref, limit])
+  return narrow
+}
+
 export function createBoardTable({ h, React }) {
-  function BoardTable({ tasks, state, onOpen, emptyHint = '' }) {
+  /** One card of the narrow list: code + full id, the title that opens the card, column / type / owner as text, a one-line status, the rest inside "More". */
+  function NarrowCard({ model, onOpen }) {
+    const open = () => onOpen(model.id)
+    const meta = [['Column', model.column.label], ['Work type', model.workType === '' ? 'Not set' : model.workType], ['Owner', model.owner]]
+    return h('li', { className: model.cancelled ? CARD_CANCELLED : CARD, 'data-board-table-card': model.id, 'data-column': model.column.id, 'data-cancelled': model.cancelled ? '1' : undefined },
+      h('div', { className: 'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1' },
+        model.code !== model.id ? h('span', { className: 'text-xs font-bold text-slate-900 dark:text-slate-100', 'data-board-table-card-code': '' }, model.code) : null,
+        h(CopyId, { value: model.id, head: 12, label: 'card id' })),
+      h('button', {
+        type: 'button', className: `min-w-0 max-w-full break-words rounded-lg px-1 text-left text-sm font-semibold text-indigo-700 underline decoration-slate-400 underline-offset-2 hover:text-indigo-600 dark:hover:text-indigo-400 dark:text-indigo-300 ${FOCUS}`,
+        onClick: open, 'data-open-card': model.id, title: model.title,
+      }, model.title),
+      h('p', { className: 'text-xs text-slate-700 dark:text-slate-300', 'data-board-table-card-meta': '' },
+        meta.map(([label, value], index) => h(React.Fragment, { key: label }, index === 0 ? null : ' · ', `${label}: ${value}`))),
+      model.statusText === '' ? null : h('p', { className: 'text-xs font-semibold text-slate-800 dark:text-slate-200', 'data-board-table-card-status': '' }, model.statusText),
+      h('details', { className: 'min-w-0 text-xs text-slate-700 dark:text-slate-300', 'data-board-table-card-more': '' },
+        h('summary', { className: `flex cursor-pointer items-center rounded-lg px-1 font-semibold ${FOCUS}` }, 'More'),
+        h('dl', { className: 'mt-1 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1' },
+          model.details.map(detail => h(React.Fragment, { key: detail.label },
+            h('dt', { className: 'font-semibold' }, detail.label),
+            h('dd', { className: 'min-w-0 break-all' }, detail.href === undefined ? detail.value
+              : h('a', { href: detail.href, target: '_blank', rel: 'noreferrer noopener', className: `inline-flex items-center rounded-lg text-indigo-700 underline dark:text-indigo-300 ${FOCUS}` }, detail.value)))))))
+  }
+
+  function BoardTable({ tasks, state, onOpen, emptyHint = '', forceNarrow }) {
+    const root = React.useRef(null)
+    const measured = useNarrow(React, root)
+    const narrow = typeof forceNarrow === 'boolean' ? forceNarrow : measured // forceNarrow is a test seam: server render cannot measure a width
     const [sort, setSort] = React.useState({ column: 'status', direction: 'asc' })
     const [limit, setLimit] = React.useState(PAGE)
     const rows = React.useMemo(() => sortRows(tableRows(tasks, state), sort.column, sort.direction), [tasks, state, sort])
+    const cards = React.useMemo(() => (narrow ? cardModels(tasks, state, sort) : []), [narrow, tasks, state, sort])
     const shown = rows.slice(0, limit)
     const toggle = id => setSort(current => (current.column === id ? { column: id, direction: current.direction === 'asc' ? 'desc' : 'asc' } : { column: id, direction: 'asc' }))
-    const open = row => { if (typeof onOpen === 'function') onOpen(row.task) }
+    // the page's handler stores a card ID (the Kanban Card passes task.id); passing the task object opened nothing
+    const open = row => { if (typeof onOpen === 'function') onOpen(row.task.id) }
 
     if (rows.length === 0) {
-      return h('div', { className: WRAP, 'data-board-table': '' },
+      return h('div', { ref: root, className: WRAP, 'data-board-table': '' },
         h('div', { className: `${SCROLL} flex items-center justify-center p-8 ${MUTED}`, 'data-board-table-empty': '' }, emptyHint || 'No cards match the current filters.'))
     }
-    return h('div', { className: WRAP, 'data-board-table': '' },
+    if (narrow) {
+      const shownCards = cards.slice(0, limit)
+      return h('div', { ref: root, className: `${WRAP} ${TOUCH}`, 'data-board-table': '', 'data-board-table-mode': 'narrow' },
+        h('div', { className: 'flex flex-none flex-wrap items-end gap-2 pb-2', role: 'group', 'aria-label': 'Sort the cards' },
+          h('label', { className: 'flex min-w-0 flex-1 flex-col gap-1 text-xs font-semibold text-slate-700 dark:text-slate-300', htmlFor: 'board-table-sort-by' }, 'Sort by',
+            h('select', {
+              id: 'board-table-sort-by', value: sort.column, 'data-board-table-sort': '',
+              className: `min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 text-sm font-normal text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 ${FOCUS}`,
+              onChange: event => setSort(current => ({ column: event.target.value, direction: current.direction })),
+            }, sortOptions().map(option => h('option', { key: option.value, value: option.value }, option.label)))),
+          h('button', {
+            type: 'button', className: CONTROL, 'aria-pressed': sort.direction === 'desc' ? 'true' : 'false', 'data-board-table-direction': '',
+            onClick: () => setSort(current => ({ column: current.column, direction: current.direction === 'asc' ? 'desc' : 'asc' })),
+          }, sort.direction === 'desc' ? 'Descending ▼' : 'Ascending ▲'),
+          h('span', { className: 'sr-only', role: 'status', 'aria-live': 'polite' }, sortAnnouncement(sort))),
+        h('div', { className: 'min-h-0 flex-1 overflow-y-auto overflow-x-hidden', 'data-board-table-cards': '' },
+          h('ul', { className: 'm-0 flex list-none flex-col gap-2 p-0', 'aria-label': 'Cards' },
+            shownCards.map(model => h(NarrowCard, { key: model.id, model, onOpen: id => { const row = rows.find(entry => entry.id === id); if (row !== undefined) open(row) } }))),
+          cards.length > shownCards.length
+            ? h('div', { className: 'flex justify-center p-3' },
+              h('button', { type: 'button', className: CONTROL, onClick: () => setLimit(current => current + PAGE), 'data-board-table-more': '' }, `Show more (+${cards.length - shownCards.length})`))
+            : null),
+        h('div', { className: `px-1 pt-2 ${MUTED}`, 'data-board-table-stat': '' }, `${rows.length} card(s)`))
+    }
+    return h('div', { ref: root, className: WRAP, 'data-board-table': '' },
       h('div', { className: SCROLL, tabIndex: 0, 'aria-label': 'Cards table, scroll to see all columns' },
         h('table', { className: TABLE },
           h('thead', {},

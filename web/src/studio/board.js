@@ -13,6 +13,18 @@ import { Button } from '../boardui/index'
 import { ImportSpecDialog } from './dialogs/import-spec.js'
 import { createBoardTable } from './board-table.js'
 import { EmptyState } from '../boardui/empty-state'
+import { ROOT_TYPES, ROOT_TYPE_IDS, filterByRootType, rootTypeCounts } from './hm/root-type.js'
+import { createProjectedKanban } from './hm/board-kanban.js'
+import { columnsOf, projectBoard } from './hm/board-projection.js'
+
+/* Root Type filter (HeyMogul parity): the unified Board seen as the Projects projection (pm_project) or the Processes projection (process).
+   A prop value that is not a known root type means "all root types". */
+const normalizeRootType = value => (ROOT_TYPE_IDS.includes(String(value ?? '')) ? String(value) : '')
+/* The root of a card is derived from its parent chain, so a projection is empty exactly when no card hangs under a root of that kind. Said plainly, never as a zero that hides an error. */
+const ROOT_EMPTY = {
+  process: 'No cards under a process yet. A card belongs to the Processes projection when its parent chain ends at a process card.',
+  campaign: 'No cards under a campaign yet. A card belongs to the Campaigns projection when its parent chain ends at a campaign card. This is the same Board, not a separate one.',
+}
 
 /** 每列先渲染这么多张；上千张卡时 DOM 会先炸，而不是服务端。 */
 const COLUMN_PAGE = 40
@@ -62,9 +74,10 @@ const ROLE_ACCENT = {
 
 export function createBoard({ h, React, Card, TextField, SearchField, SelectField, CheckField, toast }) {
 const BoardTable = createBoardTable({ h, React })
+const ProjectedKanban = createProjectedKanban({ Card })
 /* Kanban | Table: the same filtered cards, either as swimlane columns or as one row per card (v8 board columns). Remembered locally. */
 const VIEW_KEY = 'studio.boardView'
-function Board({ state, onOpen, onMove, onWip, onCreate, onChanged, initialProject = '', initialIssue = '' }) {
+function Board({ state, onOpen, onMove, onWip, onCreate, onChanged, initialProject = '', initialIssue = '', rootType = '', onRootTypeChange, projection = false }) {
   const config = state.config ?? {}
   const experts = config.experts ?? []
   const [query, setQuery] = React.useState('')
@@ -76,6 +89,46 @@ function Board({ state, onOpen, onMove, onWip, onCreate, onChanged, initialProje
     setViewState(next)
     try { window.localStorage.setItem(VIEW_KEY, next) } catch { /* private mode: keep it for this session only */ }
   }
+  /* Root Type: starts from the `rootType` prop and follows it when it changes. The prop is also the "cleared" value: Clear filters
+     returns to it (a destination that opens the Board as Processes keeps that projection; a plain Board returns to all root types). */
+  const baseRootType = normalizeRootType(rootType)
+  const [rootTypeFilter, setRootTypeState] = React.useState(baseRootType)
+  React.useEffect(() => { setRootTypeState(baseRootType) }, [baseRootType])
+  const setRootTypeFilter = next => {
+    const clean = normalizeRootType(next)
+    setRootTypeState(clean)
+    if (typeof onRootTypeChange === 'function') onRootTypeChange(clean)
+  }
+  const rootTypeChanged = rootTypeFilter !== baseRootType
+  /* HeyMogul projection: six columns over the one lifecycle + a Cancelled lane (hidden by default, never counted as Done or as active work). */
+  const [showCancelled, setShowCancelled] = React.useState(false)
+  /* On a phone-width Board (its OWN width, not the window's) the filters collapse behind one Filters button so the column tabs stay on the first screen. */
+  const boardRef = React.useRef(null)
+  const [narrowBoard, setNarrowBoard] = React.useState(false)
+  const [filtersOpen, setFiltersOpen] = React.useState(false)
+  React.useEffect(() => {
+    const el = boardRef.current
+    if (!projection || el === null || el === undefined) { setNarrowBoard(false); return undefined }
+    const measure = () => setNarrowBoard(el.getBoundingClientRect().width < 640)
+    measure()
+    if (typeof ResizeObserver === 'undefined') { window.addEventListener('resize', measure); return () => window.removeEventListener('resize', measure) }
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [projection])
+  const collapsedFilters = projection && narrowBoard && !filtersOpen
+  // Escape closes the phone filter panel and returns focus to its button (the panel must never stay open on its own)
+  React.useEffect(() => {
+    if (!(projection && narrowBoard && filtersOpen)) return undefined
+    const onKey = event => {
+      if (event.key !== 'Escape') return
+      setFiltersOpen(false)
+      document.querySelector('[data-board-filters-toggle]')?.focus()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [projection, narrowBoard, filtersOpen])
+  const touch = projection && narrowBoard ? 'min-h-11 min-w-11' : undefined
   const [expertFilter, setExpertFilter] = React.useState('')
   const [typeFilter, setTypeFilter] = React.useState('')
   const [projectFilter, setProjectFilter] = React.useState(initialProject)
@@ -126,16 +179,22 @@ function Board({ state, onOpen, onMove, onWip, onCreate, onChanged, initialProje
   const [shown, setShown] = React.useState({})
   // 筛选后视角常停在最左边的空列：自动滚到第一个有卡的列（只在开启筛选时做，别打断正常浏览）
   React.useEffect(() => {
-    const filtering = query !== '' || expertFilter !== '' || typeFilter !== '' || projectFilter !== '' || iterationFilter !== '' || serviceFilter !== '' || requirementFilter !== '' || onlyBlocked === true || onlyNoBody === true
+    const filtering = query !== '' || expertFilter !== '' || typeFilter !== '' || projectFilter !== '' || iterationFilter !== '' || serviceFilter !== '' || requirementFilter !== '' || onlyBlocked === true || onlyNoBody === true || rootTypeChanged
     if (!filtering) return undefined
     const timer = setTimeout(() => {
       const columns = [...document.querySelectorAll('[data-dsh-studio] [data-board-column]')]
       // 空列里也有一行「暂无任务」，所以要看真正的卡片，不能数子节点
       const first = columns.find(node => (node.querySelectorAll('[data-board-column-body] [data-kanban-card]').length) > 0)
-      if (first !== undefined && typeof first.scrollIntoView === 'function') first.scrollIntoView({ block: 'nearest', inline: 'start' })
+      /* Scroll only the board's own horizontal row. scrollIntoView() scrolls EVERY scrollable ancestor too: inside the HeyMogul outlet that
+         pushed the toolbar and the projection bar out of view on load (the filtered Board opened scrolled past its own controls). */
+      const row = rowRef.current
+      if (first !== undefined && row !== null && row !== undefined && typeof row.scrollBy === 'function') {
+        const delta = first.getBoundingClientRect().left - row.getBoundingClientRect().left - 16
+        if (Math.abs(delta) > 4) row.scrollBy({ left: delta, behavior: 'smooth' })
+      }
     }, 150)
     return () => clearTimeout(timer)
-  }, [query, expertFilter, typeFilter, projectFilter, iterationFilter, serviceFilter, requirementFilter, onlyBlocked, onlyNoBody, issueFilter])
+  }, [query, expertFilter, typeFilter, projectFilter, iterationFilter, serviceFilter, requirementFilter, onlyBlocked, onlyNoBody, issueFilter, rootTypeFilter])
 
   const projects = config.projects ?? []
   const activeProject = projects.find(item => item.id === projectFilter)
@@ -143,7 +202,8 @@ function Board({ state, onOpen, onMove, onWip, onCreate, onChanged, initialProje
     const keyword = query.trim().toLowerCase()
     const map = new Map()
     for (const column of state.statuses) map.set(column.id, [])
-    for (const task of state.tasks) {
+    /* Root Type is applied first, so Kanban, Table and the card count all see the same scoped set. */
+    for (const task of filterByRootType(state.tasks, rootTypeFilter)) {
       if (onlyBlocked && !isOpenBlocked(task)) continue
       /* 工作台/项目页点进来的问题筛选：判据在 issue-filter.js（与 dashboard.js 的统计同源）。
          以前这块是内联的 if 链，`gateFailed` 读 `task.gate` —— /state 根本没这个字段，
@@ -165,9 +225,11 @@ function Board({ state, onOpen, onMove, onWip, onCreate, onChanged, initialProje
       list.sort((left, right) => (weight[left.priority] ?? 1) - (weight[right.priority] ?? 1) || right.updatedAt - left.updatedAt)
     }
     return map
-  }, [state, query, expertFilter, typeFilter, projectFilter, iterationFilter, serviceFilter, requirementFilter, onlyBlocked, onlyNoBody, issueFilter])
-  const total = [...byStatus.values()].reduce((sum, list) => sum + list.length, 0)
-  const bugCount = [...byStatus.values()].reduce((sum, list) => sum + list.filter(task => task.type === 'bug').length, 0)
+  }, [state, query, expertFilter, typeFilter, projectFilter, iterationFilter, serviceFilter, requirementFilter, onlyBlocked, onlyNoBody, issueFilter, rootTypeFilter])
+  const filteredFlat = React.useMemo(() => [...byStatus.values()].flat(), [byStatus])
+  const projected = React.useMemo(() => projectBoard(filteredFlat, { projection: columnsOf(state), showCancelled }), [filteredFlat, state?.boardProjection, showCancelled])
+  const total = projection ? projected.counts.total : [...byStatus.values()].reduce((sum, list) => sum + list.length, 0)
+  const bugCount = [...byStatus.values()].reduce((sum, list) => sum + list.filter(task => task.type === 'bug' && !(projection && task.v8?.cancelled)).length, 0)
   const designPending = state.tasks.filter(task => task.design !== null && task.design !== undefined && task.design.status !== 'approved').length
   /* 口径与宿主一致：未完成且挂阻塞（src/host/blocked.js）。已完成的卡留着标记不算阻塞。 */
   const blockedCount = state.tasks.filter(isOpenBlocked).length
@@ -177,17 +239,21 @@ function Board({ state, onOpen, onMove, onWip, onCreate, onChanged, initialProje
      注意顺序：filtering 必须先声明。以前它写在 boardEmpty 后面，靠 && 短路侥幸不触发 ——
      空看板（新装用户）第一条就为 true，于是去读还没初始化的 filtering：
      `Cannot access 're' before initialization`（issue #6，macOS 桌面版首次打开看板）。 */
-  const filtering = query !== '' || expertFilter !== '' || typeFilter !== '' || onlyBlocked || onlyNoBody || projectFilter !== '' || iterationFilter !== '' || serviceFilter !== '' || requirementFilter !== '' || issueFilter !== ''
-  const boardEmpty = (state.tasks ?? []).length === 0 && filtering === false
+  const filtering = query !== '' || expertFilter !== '' || typeFilter !== '' || onlyBlocked || onlyNoBody || projectFilter !== '' || iterationFilter !== '' || serviceFilter !== '' || requirementFilter !== '' || issueFilter !== '' || rootTypeChanged
+  /* Counts for the Root Type select are taken over ALL cards in state.tasks (not the project/search-filtered set), so the numbers do not
+     move while other filters change and always add up to the 'All root types' count. */
+  const rootCounts = rootTypeCounts((state.tasks ?? []).filter(task => !(projection && task.v8?.cancelled)))
+  const processRootEmpty = (rootTypeFilter === 'process' || rootTypeFilter === 'campaign') && rootCounts[rootTypeFilter] === 0
+  const boardEmpty = (state.tasks ?? []).length === 0 && filtering === false && !processRootEmpty
   /* data-issue-filter 是稳定钩子：探针要能断言「工作台点过来的筛选真的生效了」。 */
-  return h('div', { className: ROOT, 'data-board': '', 'data-issue-filter': issueFilter },
+  return h('div', { ref: boardRef, className: ROOT, 'data-board': '', 'data-issue-filter': issueFilter },
     /* 闸门关掉时要一眼看见：数据来自 /state.gates（服务端算好的按钮态），不是前端猜配置 */
     (() => {
       const gates = state.gates ?? {}
       const off = []
       if (gates.design !== undefined && gates.design.enabled !== true) off.push('Design gate')
       if (gates.review !== undefined && gates.review.enabled === false) off.push('Review gate')
-      if (off.length === 0) return null
+      if (off.length === 0 || projection) return null
       return h('div', { className: `px-5 pt-1 ${HINT}`, 'data-gate-off': '1' },
         off.join(' / ') + ' off: cards can skip the corresponding review and move on (the Design Gate is off by default in v8; the Human Gate before Done is always on). To enable, go to "Settings → Who owns each column".')
     })(),
@@ -199,14 +265,37 @@ function Board({ state, onOpen, onMove, onWip, onCreate, onChanged, initialProje
           action: h(Button, { variant: 'primary', size: 'sm', onClick: () => onCreate() }, 'Create your first card'),
         }))
       : null,
+    processRootEmpty
+      ? h('div', { className: 'px-5 pt-4', 'data-board-root-empty': rootTypeFilter }, h(EmptyState, { title: ROOT_EMPTY[rootTypeFilter] }))
+      : null,
     h('div', { className: TOOLBAR, 'data-board-toolbar': '' },
       /* View toggle: a two-button radio group (aria-pressed), first in the toolbar so it never moves when filters appear. */
       h('div', { role: 'group', 'aria-label': 'Board view', className: 'flex flex-none items-center gap-1', 'data-board-view-toggle': view },
         ['kanban', 'table'].map(mode => h(Button, {
-          key: mode, variant: view === mode ? 'primary' : 'secondary', size: 'xs', 'aria-pressed': view === mode ? 'true' : 'false', 'data-board-view': mode,
+          key: mode, className: touch, variant: view === mode ? 'primary' : 'secondary', size: 'xs', 'aria-pressed': view === mode ? 'true' : 'false', 'data-board-view': mode,
           title: mode === 'kanban' ? 'Swimlane columns, drag cards between them' : 'One row per card with lane, job, model, revisions and evidence',
           onClick: () => setView(mode),
         }, mode === 'kanban' ? 'Kanban' : 'Table'))),
+      projection && projected.counts.cancelled > 0
+        ? h(Button, { className: touch, variant: showCancelled ? 'primary' : 'secondary', size: 'xs', 'aria-pressed': showCancelled ? 'true' : 'false', 'data-board-show-cancelled': showCancelled ? '1' : '0',
+          title: 'Cancelled is not Done: cancelled cards keep their evidence and rationale, and are not counted as active work',
+          onClick: () => setShowCancelled(value => !value) }, `${showCancelled ? 'Hide' : 'Show'} cancelled (${projected.counts.cancelled})`)
+        : null,
+      /* Root Type: Projects (pm_project) vs Processes (process). The frozen Slice-7 vocabulary is deliberately not offered. */
+      h(SelectField, {
+        style: { width: 168, ...(touch ? { minHeight: 44 } : {}) }, value: rootTypeFilter, 'aria-label': 'Root type', 'data-board-root-type': rootTypeFilter,
+        title: 'Show the unified Board as Projects or as Processes. Both are the same work-item backend.',
+        onChange: event => setRootTypeFilter(event.target.value),
+      },
+        // the counts are WORK ITEMS under that kind of root (cancelled excluded), not the number of projects / processes / campaigns
+        h('option', { value: '' }, projection ? `All root types (${rootCounts.all} items)` : `All root types (${rootCounts.all})`),
+        ROOT_TYPES.map(item => h('option', { key: item.id, value: item.id }, projection ? `${item.label} (${rootCounts[item.id]} items)` : `${item.label} (${rootCounts[item.id]})`)),
+      ),
+      projection && narrowBoard
+        ? h(Button, { className: touch, variant: 'secondary', size: 'xs', 'aria-expanded': filtersOpen ? 'true' : 'false', 'aria-controls': 'hm-board-filters', 'data-board-filters-toggle': filtersOpen ? 'open' : 'closed',
+          title: 'Search and narrow the cards: project, type, expert and more', onClick: () => setFiltersOpen(value => !value) }, filtersOpen ? 'Hide filters' : 'Filters')
+        : null,
+      h('div', { id: 'hm-board-filters', className: collapsedFilters ? 'hidden' : (projection && narrowBoard ? 'flex w-full flex-wrap items-center gap-2' : 'contents'), 'data-board-filters': collapsedFilters ? 'collapsed' : 'open' },
       /* 搜索用官方 SearchField：放大镜与清除键都是组件自带的，以前是给普通 Input 用 ::before 画了个假放大镜。 */
       h(SearchField, {
         style: { width: 200 }, value: query, placeholder: 'Search title / requirement / domain / number',
@@ -266,12 +355,12 @@ function Board({ state, onOpen, onMove, onWip, onCreate, onChanged, initialProje
         experts.filter(expert => expert.enabled !== false).map(expert =>
           h('option', { key: expert.id, value: expert.id }, expert.name)),
       ),
-      h('label', { className: LABEL_ROW },
+      projection ? null : h('label', { className: LABEL_ROW },
         h(CheckField, { checked: hideEmpty, onChange: event => setHideEmpty(event.target.checked) }),
 
         h('span', {}, 'Hide empty columns'),
       ),
-      h('label', {
+      projection ? null : h('label', {
         className: LABEL_ROW,
         title: 'Squeeze columns to fit one screen: faster than horizontal scrolling when there are many columns, at the cost of card titles wrapping',
       },
@@ -308,22 +397,31 @@ function Board({ state, onOpen, onMove, onWip, onCreate, onChanged, initialProje
       filtering
         ? h(Button, {
           variant: 'secondary', size: 'xs',
-          onClick: () => { setQuery(''); setExpertFilter(''); setTypeFilter(''); setOnlyBlocked(false); setOnlyNoBody(false); setProjectFilter(''); setIterationFilter(''); setServiceFilter(''); setRequirementFilter(''); setIssueFilter('') },
+          onClick: () => { setRootTypeFilter(baseRootType); setQuery(''); setExpertFilter(''); setTypeFilter(''); setOnlyBlocked(false); setOnlyNoBody(false); setProjectFilter(''); setIterationFilter(''); setServiceFilter(''); setRequirementFilter(''); setIssueFilter('') },
         }, 'Clear filters')
         : null,
       h('span', { className: STAT, 'data-board-stat': '' },
-        `${ISSUE_LABEL[issueFilter] ? ISSUE_LABEL[issueFilter] + ' · ' : ''}${total} cards · `),
+        `${ISSUE_LABEL[issueFilter] ? ISSUE_LABEL[issueFilter] + ' · ' : ''}${total} cards${projection && showCancelled && projected.counts.cancelled > 0 ? ` + ${projected.counts.cancelled} cancelled (shown, not counted)` : ''} · `),
       /* 这两个数是最该点得动的筛选，以前是纯文本。 */
       designPending > 0 ? h('button', { className: STAT + ' hover:underline', 'data-board-stat-link': 'designPending', onClick: () => setIssueFilter('designPending') }, `${designPending} design(s) pending review`) : null,
-      bugCount > 0 ? h('button', { className: STAT + ' hover:underline', 'data-board-stat-link': 'bug', onClick: () => setIssueFilter('bug') }, `${bugCount} bug(s)`) : h('span', { className: STAT }, `${columns.length} columns`),
+      bugCount > 0 ? h('button', { className: STAT + ' hover:underline', 'data-board-stat-link': 'bug', onClick: () => setIssueFilter('bug') }, `${bugCount} bug(s)`) : h('span', { className: STAT }, projection ? `${projected.columns.length} columns` : `${columns.length} columns`),
+      ),
     ),
     view === 'table'
       ? h(BoardTable, {
-        tasks: (state.statuses ?? []).flatMap(column => byStatus.get(column.id) ?? []),
+        tasks: projection
+          ? projected.columns.flatMap(column => column.tasks).concat(showCancelled ? projected.cancelled.tasks : [])
+          : (state.statuses ?? []).flatMap(column => byStatus.get(column.id) ?? []),
         state, onOpen,
-        emptyHint: filtering ? 'No cards match the current filters.' : 'No cards yet.',
+        emptyHint: processRootEmpty ? ROOT_EMPTY[rootTypeFilter] : (filtering ? 'No cards match the current filters.' : 'No cards yet.'),
       })
-      : h('div', { className: 'relative flex min-h-0 min-w-0 flex-1' },
+      : projection
+        ? h(ProjectedKanban, {
+          state, tasks: filteredFlat, showCancelled, onOpen, onChanged, config,
+          onPickRequirement: id => setRequirementFilter(current => (current === id ? '' : id)),
+          onPickProject: id => { setProjectFilter(current => (current === id ? '' : id)); setIterationFilter('') },
+        })
+        : h('div', { className: 'relative flex min-h-0 min-w-0 flex-1' },
     h('div', {
       ref: rowRef,
       className: BOARD_ROW,

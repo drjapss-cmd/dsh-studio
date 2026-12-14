@@ -74,8 +74,17 @@ export function ancestorIds(tasks, id) {
 
 /** May a card of `childType` sit under a card of `parentType`? `itemTypes` comes from the server (`state.itemTypes`). */
 export function parentAllowed(itemTypes, childType, parentType) {
-  const rule = (itemTypes ?? []).find(entry => entry.id === childType)?.parents
-  return rule === undefined || rule === 'any' || (Array.isArray(rule) && rule.includes(parentType))
+  const list = Array.isArray(itemTypes) ? itemTypes : []
+  const rule = list.find(entry => entry.id === childType)?.parents
+  // A legacy parent card (type "requirement" / "dev" ...) is judged by the canonical kind it maps to, exactly as the server does.
+  const parentKind = list.find(entry => entry.id === parentType)?.canonical ?? parentType
+  return rule === undefined || rule === 'any' || (Array.isArray(rule) && rule.includes(parentKind))
+}
+
+/** Kinds that MUST have a parent card (the server refuses them directly under the project): a task, for example. */
+export function requiresParent(itemTypes, type) {
+  const rule = (itemTypes ?? []).find(entry => entry.id === type)?.parents
+  return Array.isArray(rule) && rule.length > 0 && !rule.includes('pm_project')
 }
 
 /** Cards that can be the parent: right type, not itself, not one of its own descendants (that would be a cycle). Open cards first. */
@@ -188,9 +197,14 @@ export function ParentSelect({ tasks, itemTypes, type, selfId = '', value, onCha
   const candidates = parentCandidates(tasks, itemTypes, { type, selfId })
   const known = candidates.some(task => task.id === value)
   const current = value !== '' && !known ? (tasks ?? []).find(task => task.id === value) : undefined
-  return h(Labeled, { label, hint: topLevel ? 'An epic is a top-level card.' : (candidates.length === 0 ? 'No card of an allowed type to nest under yet.' : null) },
-    h(SelectField, { 'aria-label': label, 'data-field': 'parent', value: value ?? '', disabled: topLevel, onChange: event => onChange(event.target.value) },
-      h('option', { value: '' }, 'No parent'),
+  const needsParent = requiresParent(itemTypes, type)
+  const hint = topLevel
+    ? 'A process or campaign is a root: it has no parent.'
+    : (needsParent ? (candidates.length === 0 ? 'This kind always sits under another card (a feature, story, process, campaign or request), and none exists yet.' : 'This kind always sits under another card: pick its parent.')
+      : (candidates.length === 0 ? 'No card of an allowed type to nest under yet.' : null))
+  return h(Labeled, { label, hint },
+    h(SelectField, { 'aria-label': label, 'data-field': 'parent', 'data-parent-required': needsParent ? '1' : undefined, value: value ?? '', disabled: topLevel, onChange: event => onChange(event.target.value) },
+      h('option', { value: '', disabled: needsParent }, needsParent ? 'Choose a parent card' : 'No parent'),
       current !== undefined ? h('option', { key: current.id, value: current.id }, `${cardLabel(current)} (not allowed for this type)`) : null,
       candidates.map(task => h('option', { key: task.id, value: task.id }, cardLabel(task)))))
 }

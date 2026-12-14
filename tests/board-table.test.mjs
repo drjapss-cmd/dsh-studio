@@ -17,7 +17,7 @@ function card(id, overrides = {}) {
 }
 
 test('the table has exactly the requested columns, in order', () => {
-  assert.deepEqual(TABLE_COLUMNS.map(column => column.label), ['Card ID', 'Parent ID', 'Work Type', 'Title', 'Execution Lane', 'Stage / Status', 'Current Job', 'Model', 'Revisions', 'Evidence Ref'])
+  assert.deepEqual(TABLE_COLUMNS.map(column => column.label), ['Card ID', 'Parent ID', 'Work Type', 'Title', 'Execution Lane', 'Stage / Status', 'Current Job', 'Configured model', 'Revisions', 'Evidence Ref'])
 })
 
 test('rows are built from the server-computed v8 view: parent code, lane, stage/status, job, model, revisions, evidence', () => {
@@ -70,9 +70,20 @@ test('wiring: the Board has a Kanban | Table toggle, remembers it, and the Table
   assert.match(board, /'aria-pressed': view === mode/)
   assert.match(board, /mode === 'kanban' \? 'Kanban' : 'Table'/)
   assert.match(board, /localStorage\.setItem\(VIEW_KEY, next\)/)
-  assert.match(board, /view === 'table'\s*\? h\(BoardTable, \{\s*tasks: \(state\.statuses \?\? \[\]\)\.flatMap\(column => byStatus\.get\(column\.id\) \?\? \[\]\)/, 'the Table shows the same filtered cards as the Kanban columns')
+  // classic mode: exactly the cards the Kanban columns hold; HeyMogul projection mode: the same filtered set, in projection order, with the cancelled lane only when shown
+  assert.match(board, /view === 'table'\s*\? h\(BoardTable, \{\s*tasks: projection\s*\? projected\.columns\.flatMap\(column => column\.tasks\)\.concat\(showCancelled \? projected\.cancelled\.tasks : \[\]\)\s*: \(state\.statuses \?\? \[\]\)\.flatMap\(column => byStatus\.get\(column\.id\) \?\? \[\]\)/, 'the Table shows the same filtered cards as the Kanban columns')
   const table = readFileSync(new URL('../web/src/studio/board-table.js', import.meta.url), 'utf8')
   assert.match(table, /'aria-sort'/, 'sortable headers expose their state')
   assert.match(table, /data-open-card/, 'a row opens the card drawer')
   assert.ok(!/from '\.\.\/boardui/.test(table), 'the row model must stay importable in plain Node')
+})
+
+test('narrow presentation: the table keeps its sortable wide form and gains a measured, card-per-row narrow form', () => {
+  const table = readFileSync(new URL('../web/src/studio/board-table.js', import.meta.url), 'utf8')
+  assert.match(table, /from '\.\/hm\/board-table-cards\.js'/, 'the narrow model lives in hm/board-table-cards.js')
+  assert.match(table, /new ResizeObserver\(measure\)/, 'the element measures its OWN width')
+  assert.match(table, /typeof forceNarrow === 'boolean'/, 'forceNarrow is the server-render test seam')
+  assert.match(table, /'data-open-card': model\.id/, 'a narrow card opens the same drawer')
+  assert.match(table, /'aria-pressed': sort\.direction === 'desc'/, 'the narrow direction button exposes its state')
+  assert.deepEqual(TABLE_COLUMNS.map(column => column.id), ['code', 'parent', 'workType', 'title', 'lane', 'status', 'job', 'model', 'revisions', 'evidence'], 'column ids (the narrow Sort by options) are unchanged')
 })

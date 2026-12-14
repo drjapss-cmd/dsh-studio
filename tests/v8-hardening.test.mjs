@@ -12,13 +12,15 @@ import { configureIntegrations } from '../src/host/integrations.js'
 import { defaultConfig, mergeConfig } from '../src/host/domain.js'
 import { effectiveSandbox, sanitizeEscalation } from '../src/host/escalation.js'
 import { SecretStore, StudioStore } from '../src/host/store.js'
+import { routeLane } from '../src/host/execution-policy.js'
 import { securityPassed, securityPending, securityReason, sanitizeV8Card } from '../src/host/v8-card.js'
 import { applyEvent, applyHeadUpdate, GatewayError } from '../src/host/v8-events.js'
 import { mountedStudioTools } from '../src/host/v8-prompt.js'
 import { submitEvent } from '../src/host/v8-gateway.js'
+import { sha, withProvenReviewers } from './helpers/p02.mjs'
 
-const SHA = '7c1e9b4d2a'
-const SHA2 = '9d44a1ffee'
+const SHA = sha('head-1')
+const SHA2 = sha('head-2')
 
 /* ── (1) progressive disclosure at the agent level ─────────────────────────── */
 
@@ -53,7 +55,7 @@ test('job tool mounts: no job can browse the skill library through a studio tool
 const slow = (title, extra = {}) => ({ id: 't-1', title, status: 'review', domain: 'Software', type: 'dev', tags: [], project: '', v8: sanitizeV8Card({ card_goal: 'g', acceptance_criteria: ['a'], boundaries: { never: 'x' }, execution_lane: 'Slow Lane', ...(extra.v8 ?? {}) }), ...extra, ...(extra.v8 === undefined ? {} : { v8: sanitizeV8Card({ card_goal: 'g', acceptance_criteria: ['a'], boundaries: { never: 'x' }, execution_lane: 'Slow Lane', ...extra.v8 }) }) })
 const config = defaultConfig()
 
-test('securityReason: Slow Lane cards that are regulated or flagged PHI / HIPAA / security / database migration; nothing else', () => {
+test('securityReason: cards that are regulated or flagged PHI / HIPAA / security / database migration (in ANY lane, even an explicit Fast Lane); nothing else', () => {
   assert.equal(securityReason(slow('Add a filter'), config), '')
   assert.match(securityReason(slow('Update PHI export'), config), /"phi"/)
   assert.match(securityReason(slow('Harden login', { tags: ['Security'] }), config), /"security"/)
@@ -64,12 +66,33 @@ test('securityReason: Slow Lane cards that are regulated or flagged PHI / HIPAA 
   const regulated = { ...config, projects: [{ id: 'clinic', project_regulated: true }] }
   assert.match(securityReason(slow('Add a filter', { project: 'clinic' }), regulated), /regulated/)
   assert.equal(securityReason(slow('Add a filter', { project: 'other' }), regulated), '')
-  assert.equal(securityReason(slow('Update PHI export', { v8: { execution_lane: 'Fast Lane' } }), config), '', 'a card explicitly in the Fast Lane is not routed here')
-  assert.equal(securityReason(slow('Update PHI export'), { ...config, v8: { ...config.v8, securityReview: false } }), '', 'admin switch')
+  // An explicit Fast Lane never suppresses required handling: the flagged / regulated card is refused the Fast Lane and still owes the review.
+  const fastPhi = slow('Update PHI export', { v8: { execution_lane: 'Fast Lane' } })
+  assert.equal(fastPhi.v8.execution_lane, 'Fast Lane', 'the card really asks for the Fast Lane')
+  assert.match(securityReason(fastPhi, config), /"phi"/, 'an explicit Fast Lane does NOT suppress the security review of a flagged card')
+  assert.equal(securityPending(fastPhi, config), true)
+  const fastRoute = routeLane(fastPhi, { config })
+  assert.equal(fastRoute.lane, 'Slow Lane')
+  assert.equal(fastRoute.overridden, true, 'the explicit Fast Lane was refused')
+  assert.match(fastRoute.reason, /^Fast Lane refused: .*"phi"/)
+  const fastRegulated = routeLane(slow('Add a filter', { project: 'clinic', v8: { execution_lane: 'Fast Lane' } }), { config: regulated })
+  assert.deepEqual({ lane: fastRegulated.lane, overridden: fastRegulated.overridden }, { lane: 'Slow Lane', overridden: true })
+  assert.match(securityReason(slow('Add a filter', { project: 'clinic', v8: { execution_lane: 'Fast Lane' } }), regulated), /regulated/)
+  const fastPlain = routeLane(slow('Add a filter', { v8: { execution_lane: 'Fast Lane' } }), { config })
+  assert.deepEqual({ lane: fastPlain.lane, overridden: fastPlain.overridden }, { lane: 'Fast Lane', overridden: false }, 'an unflagged explicit Fast Lane is honoured')
+  assert.equal(securityReason(slow('Add a filter', { v8: { execution_lane: 'Fast Lane' } }), config), '')
+  // The admin switch relaxes ONLY the optional generic "security" wording. Every mandatory trigger (PHI / HIPAA, regulated, authentication,
+  // database migration, harness, high risk) is always reviewed: the exhaustive matrix is in tests/p02-canonical-card-contract.test.mjs.
+  const off = { ...config, v8: { ...config.v8, securityReview: false } }
+  assert.equal(securityReason(slow('Tidy the headers', { tags: ['Security'] }), off), '', 'admin switch relaxes the generic security flag')
+  assert.match(securityReason(slow('Harden login'), off), /"login"/, 'authentication wording is mandatory: the switch cannot relax it')
+  assert.match(securityReason(slow('Rework billing', { v8: { context_tags: ['database_migration'] } }), off), /"database_migration"|migration/, 'database migration is mandatory too')
+  assert.match(securityReason(slow('Update PHI export'), off), /"phi"/, 'admin switch cannot switch off PHI / HIPAA review')
+  assert.match(securityReason(slow('Add a filter', { project: 'clinic' }), { ...regulated, v8: { ...config.v8, securityReview: false } }), /regulated/, 'nor a regulated project')
   assert.equal(securityPending(slow('Update PHI export'), config), true)
 })
 
-function board(title, overrides = {}, cfg = defaultConfig()) {
+function board(title, overrides = {}, cfg = withProvenReviewers(defaultConfig())) {
   const task = { id: 't-1', code: 'DEV-001', title, status: 'dev_ready', role: 'dev', blocked: null, dispatch: null, comments: [], history: [], dependsOn: [], cases: [], domain: 'Software', type: 'dev', tags: [], project: '', githubPr: { number: 9, url: 'https://github.com/acme/app/pull/9', head_commit_sha: SHA }, ...overrides }
   task.v8 = sanitizeV8Card({ card_goal: 'g', acceptance_criteria: ['a'], boundaries: { never: 'x' }, execution_lane: 'Slow Lane', ...(overrides.v8 ?? {}) })
   return { config: cfg, tasks: [task] }
@@ -168,14 +191,22 @@ test('the Human Gate can never be reached with a security review owed, even if t
   void state
 })
 
-test('unflagged, Fast Lane and switched-off cards go straight from code review to testing', () => {
+test('unflagged, unflagged Fast Lane and switched-off (generic flag) cards go straight to testing; an explicit Fast Lane never skips the review of a flagged card', () => {
   const plain = board('Add a filter'); throughCodeReview(plain)
   assert.equal(card(plain).status, 'test')
+  const fastPlain = board('Add a filter', { v8: { execution_lane: 'Fast Lane' } }); throughCodeReview(fastPlain)
+  assert.equal(card(fastPlain).status, 'test', 'an unflagged Fast Lane card is not held')
   const fast = board('Update PHI export', { v8: { execution_lane: 'Fast Lane' } }); throughCodeReview(fast)
-  assert.equal(card(fast).status, 'test')
-  const off = board('Update PHI export'); off.config.v8.securityReview = false; throughCodeReview(off)
-  assert.equal(card(off).status, 'test')
-  const regulatedConfig = defaultConfig(); regulatedConfig.projects = [{ id: 'clinic', project_regulated: true }]
+  assert.equal(card(fast).status, 'review', 'a flagged card is held for the security review even when it explicitly asked for the Fast Lane')
+  assert.equal(card(fast).v8.current_job_id, 'JOB-SEC-HIPAA')
+  const off = board('Tidy the headers', { tags: ['Security'] }); off.config.v8.securityReview = false; throughCodeReview(off)
+  assert.equal(card(off).status, 'test', 'the admin switch relaxes the optional generic security flag')
+  const offAuth = board('Harden login'); offAuth.config.v8.securityReview = false; throughCodeReview(offAuth)
+  assert.equal(card(offAuth).status, 'review', 'but never authentication')
+  const offPhi = board('Update PHI export'); offPhi.config.v8.securityReview = false; throughCodeReview(offPhi)
+  assert.equal(card(offPhi).status, 'review', 'but never PHI / HIPAA')
+  assert.equal(card(offPhi).v8.current_job_id, 'JOB-SEC-HIPAA')
+  const regulatedConfig = withProvenReviewers(defaultConfig()); regulatedConfig.projects = [{ id: 'clinic', project_regulated: true }]
   const regulated = board('Add a filter', { project: 'clinic' }, regulatedConfig); throughCodeReview(regulated)
   assert.equal(card(regulated).status, 'review', 'a regulated project holds every Slow Lane card for the security review')
   assert.equal(card(regulated).v8.current_job_id, 'JOB-SEC-HIPAA')
@@ -194,6 +225,7 @@ async function harness(t, { tasks, agents = {} }) {
   await store.mutate(state => {
     Object.assign(state.config.agents, { enabled: true, maxConcurrent: 2, workspaceDir: dir, isolation: 'none', ...agents })
     state.tasks = tasks
+    withProvenReviewers(state.config)
   })
   configureExecutor({ commentTask: async () => {}, getDispatcher: () => undefined })
   configureIntegrations({ getStore: () => store, serviceOf: () => undefined })

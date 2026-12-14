@@ -97,6 +97,8 @@ export const LEVEL_RANK = { read: 0, write: 1, admin: 2 }
 /** 只有管理员能碰的动作：改全局配置、删东西、发布/回滚、装插件。 */
 export const ADMIN_ROUTES = new Set([
   '/config', '/access/save', '/access/delete',
+  /* The synthetic HeyMogul demo fixture writes projects and cards: an administrator seeds it, explicitly. */
+  '/demo/heymogul/seed',
   '/task/delete', '/experts/delete', '/teams/delete', '/skills/delete', '/experts/save', '/teams/save', '/skills/upload',
   /* 导入种子包会改专家/技能/列负责人，按管理员算。 */
   '/seed/import',
@@ -120,7 +122,7 @@ export const REQ_REVIEW_LABEL = { pending: 'Pending Review', approved: 'Approved
 /** 卡片编号前缀：同一需求下 DEV-001、TEST-001、BUG-001 各自递增。
     需求卡（拆卡产物，type=requirement）不用这里的前缀，而是「需求编号-NN」（`REQ-2026-003-01`），
     见 nextRequirementTaskCode()：卡号自带需求归属，也不会和需求编号本身混成一个。 */
-export const CODE_PREFIX = { requirement: 'REQ', design: 'DES', dev: 'DEV', test: 'TEST', bug: 'BUG', ops: 'OPS', epic: 'EPIC', feature: 'FEAT', story: 'STORY', task: 'TASK', spike: 'SPIKE' }
+export const CODE_PREFIX = { requirement: 'REQ', design: 'DES', dev: 'DEV', test: 'TEST', bug: 'BUG', ops: 'OPS', epic: 'EPIC', feature: 'FEAT', story: 'STORY', task: 'TASK', spike: 'SPIKE', idea: 'IDEA', process: 'PROC', campaign: 'CAMP', request: 'RQST' }
 
 /** 每种卡片默认要交什么，建卡时铺成验收清单（可在设置里改）。 */
 export function defaultTemplates() {
@@ -1662,12 +1664,18 @@ export function normalizePatch(input, roles = ROLE_IDS) {
   if (input.item_type_key !== undefined && input.type === undefined) input = { ...input, type: input.item_type_key }
   if (input.parent_id !== undefined && input.parent === undefined) input = { ...input, parent: input.parent_id }
   if (input.blocked_by !== undefined && input.dependsOn === undefined) input = { ...input, dependsOn: input.blocked_by }
+  if (input.origin_process_run_id !== undefined && input.originProcessRunId === undefined) input = { ...input, originProcessRunId: input.origin_process_run_id }
+  if (input.root_type !== undefined && input.rootType === undefined) input = { ...input, rootType: input.root_type }
   if (input.title !== undefined) {
     const title = text(input.title, 200)
     if (title === undefined) throw new Error('title must not be empty')
     patch.title = title
   }
   if (input.requirement !== undefined) patch.requirement = text(input.requirement, 20000) ?? ''
+  /* A card spawned by a process run REFERENCES that run (set once, validated in card-relations); the run is never its parent. A declared rootType is only
+     checked against the parent chain (the root is derived, not stored). */
+  if (input.originProcessRunId !== undefined) patch.originProcessRunId = String(input.originProcessRunId ?? '').trim().slice(0, 80)
+  if (input.rootType !== undefined) patch.rootType = String(input.rootType ?? '').trim().slice(0, 40)
   if (input.type !== undefined) {
     const type = String(input.type)
     if (!TASK_TYPES.includes(type)) throw new Error(`unknown type ${type}`)

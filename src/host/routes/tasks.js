@@ -5,6 +5,7 @@ import { readArtifactImage } from '../artifact-image.js'
 import { artifactInputFromBody, clearDeletedReferences } from '../domain.js'
 import { designPatchFrom } from '../design.js'
 import { rejectUnknownFields } from '../route-contract.js'
+import { BOARD_PROJECTION, planMove, projectionOf } from '../workflow-engine.js'
 import { resolveRequirement, requirementRefHint, saveTaskDesign } from '../reviews.js'
 import { publishNoteMentions } from '../mention-note.js'
 import { parseMentions, ownerFor, resolveDispatchTarget } from '../dispatcher.js'
@@ -168,6 +169,54 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     if (ifVersion !== undefined && ifVersion !== null) patchBody.ifVersion = ifVersion
     const task = await host.updateTask(store, String(body.id ?? ''), patchBody)
     host.sendJson(res, 200, { ok: true, task, state: host.publicState(store) })
+    return true
+  }
+  if (method === 'POST' && route === '/task/move') {
+    /* A Board move (drag, or the keyboard "Move to" menu): the HeyMogul projection column -> what it means in canonical states. planMove is the pure pre-check
+       (cancelled never moves, Done is not a drag target, Blocked is a flag, In progress needs open blockers cleared, In review needs the built evidence);
+       an accepted move then goes through updateTask, which still enforces every canonical gate. A refused move changes NOTHING and says why. */
+    const body = await host.readJsonBody(req)
+    rejectUnknownFields('/task/move', body)
+    const id = String(body.id ?? '')
+    const by = text(body.by, 60) ?? 'User'
+    const snapshot = store.snapshot()
+    const task = snapshot.tasks.find(entry => entry.id === id || entry.code === id)
+    if (task === undefined) { host.sendJson(res, 404, { ok: false, error: 'no_such_card', message: `No card ${id}` }); return true }
+    if (body.preview === true) {
+      // What would each column do for this card? Read-only: the Board's "Move to" menu shows each refusal BEFORE the person picks, so no option is a surprise.
+      const plans = Object.fromEntries([...BOARD_PROJECTION].map(column => [column.id, planMove(task, column.id, { tasks: snapshot.tasks })]))
+      host.sendJson(res, 200, { ok: true, preview: true, card: task.id, current: projectionOf(task), plans })
+      return true
+    }
+    const plan = planMove(task, String(body.column ?? ''), { tasks: snapshot.tasks })
+    if (plan.kind === 'refused') {
+      emitEvent('gate/blocked', { taskId: task.id, gate: 'board-move', blockers: [plan.reason] })
+      host.sendJson(res, 409, { ok: false, refused: true, error: plan.code, message: plan.reason, state: host.publicState(store) })
+      return true
+    }
+    if (plan.kind === 'noop') { host.sendJson(res, 200, { ok: true, noop: true, message: plan.reason, task, state: host.publicState(store) }); return true }
+    if (plan.kind === 'block') {
+      const reason = text(body.reason, 500) ?? ''
+      if (reason === '') { host.sendJson(res, 400, { ok: false, error: 'reason_required', message: 'Say where this card is stuck: a blocked card waits for a person to decide how to continue.' }); return true }
+      const lock = { ifVersion: Number(task.version) || 0 } // same semantics as updateTask: a never-edited card is version 0
+      try {
+        const blocked = await host.updateTask(store, task.id, { blocked: true, blockedReason: reason, by, ...lock })
+        host.getDispatcher?.()?.abortTask?.(task.id, undefined, by)
+        host.sendJson(res, 200, { ok: true, kind: 'block', task: blocked, state: host.publicState(store) })
+      } catch (error) {
+        host.sendJson(res, 409, { ok: false, refused: true, error: error?.code === 'version_conflict' ? 'version_conflict' : 'gate', message: String(error?.message ?? error).slice(0, 500), state: host.publicState(store) })
+      }
+      return true
+    }
+    try {
+      // The plan was made on a snapshot: ifVersion makes the write fail (version_conflict) if anyone changed the card since, instead of overwriting their block / edit.
+      const lock = { ifVersion: Number(task.version) || 0 } // same semantics as updateTask: a never-edited card is version 0
+      const moved = await host.updateTask(store, task.id, plan.kind === 'unblock' ? { blocked: false, by, ...lock } : { status: plan.status, by, ...lock })
+      host.sendJson(res, 200, { ok: true, kind: plan.kind, task: moved, state: host.publicState(store) })
+    } catch (error) {
+      // A canonical gate (design gate, exit gate, version conflict ...) refused it: explain, change nothing.
+      host.sendJson(res, 409, { ok: false, refused: true, error: error?.code === 'version_conflict' ? 'version_conflict' : 'gate', message: String(error?.message ?? error).slice(0, 500), state: host.publicState(store) })
+    }
     return true
   }
   if (method === 'POST' && route === '/task/block') {
@@ -406,22 +455,13 @@ export async function handleTaskRoute({ method, route, req, res, store, url }) {
     return true
   }
   if (method === 'POST' && route === '/task/delete') {
-    const body = await host.readJsonBody(req)
-    const id = String(body.id ?? '')
-    await store.mutate(state => {
-      state.tasks = state.tasks.filter(t => t.id !== id)
-      /* A deleted card may still be pointed at by child cards / duplicate markers: if not cleaned up it becomes a dead link (the module health check would report "parent card does not exist"). */
-      for (const touched of clearDeletedReferences(state.tasks, id)) {
-        touched.task.updatedAt = Date.now()
-        touched.task.history = [...(touched.task.history ?? []), {
-          at: Date.now(), by: 'System', status: touched.task.status,
-          note: `Referenced card ${id} was deleted; cleared the ${touched.field === 'parent' ? 'parent card' : 'duplicate marker'}`,
-        }]
-      }
+    /* Cards are CANCELLED, never deleted (parity spec §10.13): a delete would destroy the evidence, run ids, history and decision rationale that
+       the gates and audits depend on. The route still answers (with the explanation) so an old client gets a clear message instead of a 404. */
+    host.sendJson(res, 405, {
+      ok: false,
+      error: 'hard_delete_disabled',
+      message: 'Cards are never deleted: evidence, history, run ids and the decision rationale are preserved. Cancel the card instead (event card.cancelled via POST /v8/events, or "Cancel card" in the card panel).',
     })
-    // The card is gone, so the session running for it must also be wrapped up, otherwise the slot stays occupied.
-    host.getDispatcher()?.abortTask?.(id, undefined, 'User')
-    host.sendJson(res, 200, { ok: true, state: host.publicState(store) })
     return true
   }
   if (method === 'POST' && route === '/cases/run') {

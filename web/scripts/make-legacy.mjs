@@ -112,6 +112,19 @@ const imports = [
   "import { createProjectsPage } from './studio/pages/projects.js'",
   "import { ReleasesPage } from './studio/pages/releases.js'",
   "import { AnalyticsPage } from './studio/pages/analytics.js'",
+  "import { HASH_PREFIX, defaultRoute, legacyTabFor, parsePath, routeForTab, toHash } from './studio/hm/routes.js'",
+  "import { loadPinned, loadShellMode, sanitizePinned, savePinned, saveShellMode } from './studio/hm/nav.js'",
+  "import { railBadges } from './studio/hm/fixtures.js'",
+  "import { HeyMogulShell } from './studio/hm/shell.js'",
+  "import { AppsDirectory, RouteProblem, SurfaceScaffold } from './studio/hm/scaffolds.js'",
+  "import { ProjectFrame, ProjectionBar } from './studio/hm/project-frame.js'",
+  "import { ProjectsPage } from './studio/hm/projects-page.js'",
+  "import { TeamPage } from './studio/hm/panel-team.js'",
+  "import { CommandPage } from './studio/hm/panel-inbox.js'",
+  "import { createRouteMemory, defaultPathFor, shouldClaimRoute, targetPanelForRoute } from './studio/hm/native-panels.js'",
+  "import { hostBridge } from './studio/hm/host-bridge.js'",
+  "import { hostMenuModel } from './studio/hm/host-model.js'",
+  "import { AutomationPage, HostCapabilitiesPane, runHostEntry, useHostBridgeVersion } from './studio/hm/host-panels.js'",
 ].join('\n') + '\n\n'
 writeFileSync(target, banner + imports + text)
 console.log(`make-legacy: wrote ${target} (${text.length} chars)`)

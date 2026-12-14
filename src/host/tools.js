@@ -1,5 +1,5 @@
 import { CODING_REVIEW_VERDICT, isSelfReview, reviewDecision } from './quality.js'
-import { ITEM_TYPE_IDS } from './card-graph.js'
+import { CANONICAL_ITEM_TYPE_IDS } from './card-graph.js'
 import { randomBytes } from 'node:crypto'
 import {
   CASE_RESULTS, CODING_REVIEW_STATUS, FALLBACK_AGENT_MODEL, RELEASE_STATUS_LABEL, REQ_STATUS_LABEL, ROLE_IDS, STATUSES, STATUS_IDS,
@@ -27,7 +27,7 @@ import { mergeGateFor, mergeGateLine } from './merge-gate.js'
 import { agentToolDenial } from './v8-guard.js'
 import { registerV8Tools } from './tools-v8.js'
 import { REQUIRED_TIERS, TIER_LABEL, applyTierDeclarations, gapMessage, planLine, sanitizeTier, testPlanSummary, tierOf } from './test-plan.js'
-const INJECTED = ["activeDispatcher","activeSkills","addAssertedCases","addDraftCases","applyConfig","auditSummary","buildAnalytics","buildMetrics","burndownReport","checkToolAccess","createTask","getDefaultModel","getLlm","markDuplicate","mergePullRequest","publicConfig","publishMergeGate","recordAudit","releaseGate","releaseNotes","skillsRoot","taskLine","toolLevel","toolOperator","upsertById","workloadReport","submitEvent","openCardPullRequest"]
+const INJECTED = ["activeDispatcher","activeSkills","addAssertedCases","addDraftCases","applyConfig","auditSummary","buildAnalytics","buildMetrics","burndownReport","checkToolAccess","createTask","createTasks","getDefaultModel","getLlm","markDuplicate","mergePullRequest","publicConfig","publishMergeGate","recordAudit","releaseGate","releaseNotes","skillsRoot","taskLine","toolLevel","toolOperator","upsertById","workloadReport","submitEvent","openCardPullRequest"]
 let host = {
   activeDispatcher: () => {},
   activeSkills: () => {},
@@ -40,6 +40,7 @@ let host = {
   burndownReport: () => {},
   checkToolAccess: () => {},
   createTask: () => {},
+  createTasks: undefined,
   /** 缺陷「重复」标记：定义在 index.js（要读全板卡），裸调用会 ReferenceError。 */
   markDuplicate: async () => {},
   /** 配置的对外形状（密钥换成 presence 标记）。**必须注入**：定义在 index.js，裸调用会 ReferenceError。 */
@@ -268,7 +269,7 @@ export function registerTools(ctx, store) {
         decision,
         by: String(args.by ?? 'agent'),
         note: String(args.note ?? ''),
-      }, host.createTask)
+      }, host.createTask, host.createTasks)
       const label = { pending: 'In review', approved: 'Approved', changes_requested: 'Changes requested' }[requirement?.review?.status] ?? requirement?.review?.status ?? ''
       const tail = split === null
         ? (splitSkipped === '' ? '' : `; no cards created automatically: ${splitSkipped.slice(0, 160)}`)
@@ -289,7 +290,7 @@ export function registerTools(ctx, store) {
       status: { type: 'string', description: 'Which column the new cards land in, default clarify (Clarify)' },
     },
     async execute(args) {
-      const { created, warnings, requirement } = await splitRequirement(store, args, host.createTask)
+      const { created, warnings, requirement } = await splitRequirement(store, args, host.createTask, host.createTasks)
       const lines = [
         `Requirement ${requirement.code || requirement.id} split into ${created.length} cards: ${created.map(task => `${task.id} (${task.pointId})`).join(', ')}`,
         'Each card has draft test cases laid out from its acceptance criteria (title only; add method+path or command for them to count towards coverage)',
@@ -682,7 +683,7 @@ export function registerTools(ctx, store) {
     parameters: {
       title: { type: 'string', required: true, description: 'Short imperative title.' },
       requirement: { type: 'string', description: 'What the task involves: background, acceptance criteria, links.' },
-      type: { type: 'string', description: `${ITEM_TYPE_IDS.join(' | ')} (default requirement; epic / feature / story / task / bug / spike / requirement are the current types, design / dev / test / ops are legacy). A card nests under a parent with the parent field: a feature under an epic, a story under a feature or epic, a task under any of those. Use bug for a defect: it starts in Pending Development and the owning agent is told to reproduce, find the root cause and fix it.` },
+      type: { type: 'string', description: `${CANONICAL_ITEM_TYPE_IDS.join(' | ')} (the canonical card kinds; the legacy DSH kinds requirement / dev / test / ops / design are still accepted and mapped onto them, and the default is requirement). Placement is checked on every create and update: a card with no parent sits directly under its project (epic, feature, story, idea, bug, spike, request); a task always needs a parent (feature, story, process, campaign or request); a process or campaign is a root and has no parent. Use bug for a defect: it starts in Pending Development and the owning agent is told to reproduce, find the root cause and fix it.` },
       severity: { type: 'string', description: 'For bug tasks: p0 | p1 | p2 | p3 (default p2, p0 auto-sets urgency to urgent).' },
       role: { type: 'string', description: 'Owning role id (default product / architect / dev / qa / ops; add custom positions to config.roles first)' },
       status: { type: 'string', description: `Initial status (default clarify): ${STATUS_IDS.join(' / ')}` },
@@ -693,7 +694,7 @@ export function registerTools(ctx, store) {
       project: { type: 'string', description: 'Project id (look it up with studio_project_list). With several projects in parallel, every card must be attached to a project.' },
       iteration: { type: 'string', description: 'Iteration id (belonging to the project above).' },
       service: { type: 'string', description: 'Service id: when a project has several services, specifies which service this change targets (decides which git path the worktree is cut from).' },
-      parent: { type: 'string', description: 'Parent card id or code: nest this card under an epic / feature / story (type rules apply), or attach a bug to the card it was found on. Self-parenting and cycles are refused.' },
+      parent: { type: 'string', description: 'Parent card id or code. Allowed placements: epic -> project or campaign; feature -> project, epic or campaign; story -> project, epic, feature, process, campaign or request; bug / spike -> project, epic, feature or campaign; task -> feature, story, process, campaign or request (a task ALWAYS needs a parent); idea -> project, process or campaign; process / campaign are roots and take no parent. A bug found on a story or task cannot be its child: leave parent empty and set links=[{kind:"discovered_from",target:<that card>}]. Self-parenting, cycles and nesting deeper than 8 levels are refused.' },
       dependsOn: { type: 'array', items: { type: 'string' }, description: 'BLOCKING dependencies: ids or codes of cards that must be Done before this card can be claimed. Self-edges, cycles and edges to this card\'s own ancestors are refused.' },
       links: { type: 'array', items: { type: 'object' }, description: 'NON-blocking links: [{ kind, target }] with kind one of relates_to / discovered_from / follow_on_of / duplicates / supersedes and target a card id or code.' },
       requirementId: { type: 'string', description: 'Which requirement to attach to (the REQ id). Once attached, a code is assigned automatically: requirement cards get "requirement code-NN" (REQ-2026-003-01), other types get DEV-001 / TEST-001 / BUG-001 etc.' },

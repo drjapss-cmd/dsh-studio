@@ -190,7 +190,7 @@ test('三个建号口都走 nextCodeForTask（建卡 / 换需求 / 老库补号�
   const executorSource = readFileSync(new URL('../src/host/executor.js', import.meta.url), 'utf8')
   const storeSource = readFileSync(new URL('../src/host/store.js', import.meta.url), 'utf8')
 
-  assert.match(indexSource, /code: nextCodeForTask\(store\.snapshot\(\)\.tasks, \{ requirementId, requirementCode, type \}\)/, '建卡入口')
+  assert.match(indexSource, /code: nextCodeForTask\(state\.tasks, \{ requirementId, requirementCode, type \}\)/, '建卡入口（buildTask：单张建卡与全有或全无的批量建卡共用）')
   assert.match(indexSource, /nextCodeForTask\(state\.tasks, \{ requirementId: task\.requirementId, requirementCode: requirementCodeNow, type: task\.type \}\)/, '并发撞号兜底')
   assert.doesNotMatch(indexSource, /\?\.code \?\? nextTaskCode\(store\.snapshot\(\)\.tasks, requirementId, 'REQ'\)/, '不再把需求编号直接当卡编号')
   /* 换需求 / 换类型时重新编号：编号按「卡现在的 requirementId + type」算，

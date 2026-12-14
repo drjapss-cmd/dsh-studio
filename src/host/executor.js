@@ -1404,28 +1404,19 @@ export async function updateTask(store, id, patch) {
      （弹出「确实要强推就写原因」），还会顺手清掉阻塞标记。 */
   const statusNow = normalized.status !== undefined ? store.snapshot().tasks.find(entry => entry.id === id) : undefined
   const sameStatus = statusNow !== undefined && normalized.status === statusNow.status
-  if (normalized.status === 'done' && override === '' && !sameStatus) {
-    const current = store.snapshot().tasks.find(entry => entry.id === id)
-    if (current !== undefined) {
-      const simulated = { ...current, ...normalized, blocked: current.blocked }
-      const gate = taskExitGate(store.snapshot(), simulated)
-      if (!gate.ready) {
-        emitEvent('gate/blocked', { taskId: id, gate: 'exit', blockers: gate.blockers.slice(0, 3) })
-        throw new Error(`Exit gate not passed: ${gate.blockers.join('; ')}. If you really need to close it out, provide an override with a reason when advancing.`)
-      }
-    }
-  }
   // v8 Human Gate: only the control plane opens Pending Acceptance; Done only from there after E2E.
   if (normalized.status !== undefined && !sameStatus) {
     const current = store.snapshot().tasks.find(entry => entry.id === id)
     if (current !== undefined) {
-      const refused = humanMoveBlockers(store.snapshot().config, current, normalized.status, override)
+      const refused = humanMoveBlockers(store.snapshot().config, current, normalized.status)
       if (refused !== '') {
         emitEvent('gate/blocked', { taskId: id, gate: 'human', blockers: [refused] })
         throw new Error(`Human Gate: ${refused}`)
       }
     }
   }
+  /* `override` survives ONLY for the Design Gate below (a process gate: design approval before build). It can never open Pending Acceptance, complete a card,
+     or bypass the exit gate, CI, TEST or the human release approval: those refuse above with no override path. */
   if (normalized.status !== undefined && override === '' && !sameStatus) {
     // 设计闸门：开了开关的项目，进开发列之前设计必须评审通过。
     const current = store.snapshot().tasks.find(entry => entry.id === id)
@@ -1549,11 +1540,7 @@ export async function updateTask(store, id, patch) {
         }
       }
       if (override !== '') task.override = { by, at: Date.now(), reason: String(override).slice(0, 300) }
-      if (task.status === 'done' && previous === 'accept' && task.v8 !== undefined && task.v8 !== null) {
-        task.v8.reviewed_by = by
-        task.v8.approval = { reviewed_by: by, note: 'Approved from the board', merge_commit_sha: '', at: Date.now() }
-        task.v8.run_state = 'Succeeded'
-      }
+      // A move to Done is refused above, so no board move can reach this point as a release approval: only human.release_approved records one.
     task.history.push({ at: task.updatedAt, by, status: normalized.status, ...(override !== '' ? { note: `override：${override}` } : {}) })
       // 缺陷从「已完成」被打回去 = 重开，重开次数是质量信号（谁的老毛病又犯了）。
       if (task.type === 'bug' && previous === 'done' && normalized.status !== 'done') {

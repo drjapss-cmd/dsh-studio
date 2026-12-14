@@ -12,6 +12,10 @@
 import { createHash } from 'node:crypto'
 import { normalizeLane, DEPENDENCY_TYPES, WORK_TYPES } from './v8-contract.js'
 import { checkDependencies, childTypeFor, parentAllowed } from './card-graph.js'
+import { resolveRelationPatch } from './card-relations.js'
+import { normalizePatch } from './domain.js'
+import { roleIdsOf } from './roles.js'
+import { nextCodeForTask } from './task-code.js'
 import { findDomain } from './domains.js'
 import { cardSha256, preflight, resolveJob, resolveProfile, modelForRun, riskOf, routeLane, sanitizeAcceptanceCriteria, sanitizeBoundaries } from './v8-card.js'
 import { readZipTextFiles } from './zip-read.js'
@@ -255,7 +259,7 @@ export function planImport(drafts, { config, tasks = [], options = {} }) {
       else {
         const existing = tasks.find(task => task.id === parentRefField || task.code === parentRefField)
         if (existing !== undefined) parent = { key: '', existing: existing.id }
-        else warnings.push(`Parent "${parentRefField}" was not found; the card is imported without a parent`)
+        else parent = { key: '', existing: '', unresolved: parentRefField } // refused later (placeItem): a card is never imported detached from a parent it named
       }
     }
 
@@ -315,6 +319,7 @@ export function planImport(drafts, { config, tasks = [], options = {} }) {
       severity,
       parent_key: parent.key,
       parent_existing: parent.existing,
+      parent_unresolved: parent.unresolved ?? '',
       card_goal: goal,
       deliverables: draft.deliverables.map(item => clean(item, 200)).filter(Boolean).slice(0, 20),
       acceptance_criteria: acceptance.map(item => item.text),
@@ -354,7 +359,7 @@ export function creationOrder(items) {
   const state = new Map()
   const visit = item => {
     if (state.get(item.key) === 'done') return
-    if (state.get(item.key) === 'visiting') { item.warnings.push('Parent cycle detected; imported without its parent'); item.parent_key = ''; return }
+    if (state.get(item.key) === 'visiting') { item.parent_cycle = true; return }
     state.set(item.key, 'visiting')
     const parent = byKey.get(item.parent_key)
     if (parent !== undefined) visit(parent)
@@ -363,6 +368,114 @@ export function creationOrder(items) {
   }
   items.forEach(visit)
   return out
+}
+
+/* ── placement, input and dependency rules SHARED by the dry run and the real import ──────────────────────────────────────────────────────────────────────
+   One definition each, so a preview can never say "fine" about something apply will refuse (or the other way round). */
+
+/** Where an item lands: its type (changed to the kind the canonical matrix allows under its parent, and says so) or a refusal. `parent` = the parent card (or null). */
+export function placeItem(item, parent) {
+  if (item.parent_cycle === true) return { refusal: `its parent chain loops back on itself (${item.parent_key})` }
+  if (item.parent_unresolved !== undefined && item.parent_unresolved !== '') return { refusal: `its parent "${item.parent_unresolved}" matches no card on the board or in this file` }
+  if (parent === null || parent === undefined) return { type: item.type, notes: [] }
+  if (parentAllowed(item.type, parent.type)) return { type: item.type, notes: [] }
+  const fit = childTypeFor(parent.type)
+  if (fit === '') return { refusal: `a ${parent.type} card cannot have children, so "${item.title}" (${item.type}) has no valid place under it` }
+  return { type: fit, notes: [`type changed from ${item.type} to ${fit} to fit under "${parent.title || parent.code || parent.id}"`] }
+}
+
+/** The object handed to createTask for one item (the same in the dry run and in apply). */
+export function importInput(item, { type, parentId, project = '', requirementId = '', by = 'Spec import' }) {
+  return {
+    title: item.title,
+    type,
+    status: item.column,
+    priority: item.priority,
+    severity: item.severity || undefined,
+    domain: item.domain,
+    project,
+    requirementId,
+    parent: parentId || undefined,
+    releaseId: item.release_id || undefined,
+    tags: ['imported'],
+    artifacts: item.deliverables.map(title => ({ kind: 'doc', title, status: 'draft' })),
+    by,
+    v8: {
+      work_type: item.work_type, parent_card_id: parentId || '', card_goal: item.card_goal, acceptance_criteria: item.acceptance_criteria,
+      boundaries: item.boundaries, context_index_ref: item.context_index_ref, context_tags: item.context_tags, execution_lane: item.execution_lane,
+      current_job_id: item.current_job_id, epic_id: item.epic_id, initiative_id: item.initiative_id, wave_id: item.wave_id,
+      dependency_type: item.dependency_type, est_duration_min: item.est_duration_min, risk: item.risk,
+    },
+  }
+}
+
+/**
+ * Resolve an item's `depends_on` references and validate the edges. NEVER silently drops one: an unresolved reference or a refused edge comes back in
+ * `problems`, and the caller creates the card BLOCKED (apply) / reports it (dry run). `tasks` is the board to resolve and validate against.
+ * @returns {{ ids: string[], problems: string[] }}
+ */
+export function dependencyOutcome(item, { keyToId, codeToId, tasks, selfId }) {
+  const resolved = item.depends_on.map(ref => ({ ref, id: keyToId.get(ref) ?? codeToId.get(ref) ?? tasks.find(entry => entry.id === ref || entry.code === ref)?.id }))
+  const problems = resolved.filter(entry => entry.id === undefined).map(entry => `dependency "${entry.ref}" does not match any card in this file or on the board`)
+  const found = resolved.filter(entry => entry.id !== undefined).map(entry => entry.id)
+  let ids = []
+  if (found.length > 0) {
+    // Same rules as every other write: no self-edge, no cycle, no edge to an ancestor.
+    try { ids = checkDependencies(tasks, { id: selfId }, found) } catch (error) { problems.push(`dependencies refused: ${error.message}`) }
+  }
+  return { ids, problems }
+}
+
+const BLOCK_REASON = problems => `Import could not keep this card's dependencies: ${problems.join('; ')}. Fix them, then unblock.`.slice(0, 500)
+
+/**
+ * DRY RUN: run every item through the SAME placement and relationship validators that apply uses (placeItem -> normalizePatch -> resolveRelationPatch,
+ * the function every card write ends in; then dependencyOutcome), against a virtual copy of the board that grows as cards "are created". Writes nothing.
+ * Marks each item: verdict 'ok' | 'refused' | 'blocked' | 'skipped', plus refusal / notes / dependency_problems. Returns the counts.
+ * Apply stays fail closed on its own (it runs the same validators for real); this only tells the person BEFORE they apply.
+ */
+export function validateImportPlan(items, { config, tasks = [], requirements = [], project = '', requirementId = '', force = false, by = 'Spec import' }) {
+  const virtual = { config, requirements, tasks: [...tasks] }
+  const requirementCode = String(requirements.find(entry => entry.id === requirementId)?.code ?? '').trim()
+  const created = new Map() // key -> virtual card
+  const roles = roleIdsOf(config)
+  const counts = { ok: 0, refused: 0, blocked: 0, skipped: 0 }
+  const ordered = creationOrder(items)
+  for (const item of ordered) {
+    item.notes = []
+    item.refusal = ''
+    item.dependency_problems = []
+    if (item.duplicate !== null && force !== true) { item.verdict = 'skipped'; counts.skipped += 1; continue }
+    if (item.parent_key !== '' && !created.has(item.parent_key)) {
+      item.verdict = 'refused'; item.refusal = `its parent card (${item.parent_key}) in this file was not created`; counts.refused += 1; continue
+    }
+    const parent = item.parent_key === '' ? (item.parent_existing === '' ? null : virtual.tasks.find(entry => entry.id === item.parent_existing) ?? null) : created.get(item.parent_key)
+    const placed = placeItem(item, parent)
+    if (placed.refusal !== undefined) { item.verdict = 'refused'; item.refusal = placed.refusal; counts.refused += 1; continue }
+    const parentId = parent?.id ?? item.parent_existing
+    try {
+      const patch = normalizePatch(importInput(item, { type: placed.type, parentId, project, requirementId, by }), roles)
+      resolveRelationPatch(virtual, null, patch)
+      // the code createTask would assign (same function, same inputs), so a depends_on that names it resolves in the preview exactly as it does in apply
+      const code = nextCodeForTask(virtual.tasks, { requirementId, requirementCode, type: patch.type ?? placed.type })
+      const card = { id: `virtual:${item.key}`, code, requirementId, title: item.title, type: patch.type ?? placed.type, parent: patch.parent ?? '', project, dependsOn: [], links: [], status: item.column, v8: {} }
+      virtual.tasks = [card, ...virtual.tasks]
+      created.set(item.key, card)
+      item.notes = placed.notes
+      item.verdict = 'ok'
+    } catch (error) {
+      item.verdict = 'refused'; item.refusal = String(error?.message ?? error).slice(0, 400); counts.refused += 1
+    }
+  }
+  // Second pass, exactly as apply does it: dependencies need every card to exist.
+  const keyToId = new Map([...created.entries()].map(([key, card]) => [key, card.id]))
+  const codeToId = new Map([...created.values()].filter(card => card.code !== '').map(card => [card.code, card.id]))
+  for (const item of ordered) {
+    if (item.verdict !== 'ok') continue
+    const { problems } = dependencyOutcome(item, { keyToId, codeToId, tasks: virtual.tasks, selfId: `virtual:${item.key}` })
+    if (problems.length > 0) { item.verdict = 'blocked'; item.dependency_problems = problems; counts.blocked += 1 } else counts.ok += 1
+  }
+  return counts
 }
 
 /**
@@ -374,34 +487,26 @@ export async function applyImport(store, items, deps) {
   const results = []
   for (const item of creationOrder(items)) {
     if (item.duplicate !== null && deps.force !== true) { results.push({ key: item.key, title: item.title, skipped: true, reason: item.duplicate.inFile ? 'duplicate in this file' : `already imported as ${item.duplicate.code || item.duplicate.of}` }); continue }
-    const parentTask = item.parent_key === '' ? null : created.get(item.parent_key) ?? null
-    const parentId = parentTask?.id ?? item.parent_existing
-    const input = {
-      title: item.title,
-      // A child keeps its own type when its parent may hold it, otherwise it takes the type that fits under that parent.
-      type: parentTask !== null && !parentAllowed(item.type, parentTask.type) ? childTypeFor(parentTask.type) : item.type,
-      status: item.column,
-      priority: item.priority,
-      severity: item.severity || undefined,
-      domain: item.domain,
-      project: deps.project ?? '',
-      requirementId: deps.requirementId ?? '',
-      parent: parentId || undefined,
-      releaseId: item.release_id || undefined,
-      screened: true, // the whole upload was screened once at the door (regulated projects only)
-      tags: ['imported'],
-      artifacts: item.deliverables.map(title => ({ kind: 'doc', title, status: 'draft' })),
-      by: deps.by ?? 'Spec import',
-      v8: {
-        work_type: item.work_type, parent_card_id: parentId || '', card_goal: item.card_goal, acceptance_criteria: item.acceptance_criteria,
-        boundaries: item.boundaries, context_index_ref: item.context_index_ref, context_tags: item.context_tags, execution_lane: item.execution_lane,
-        current_job_id: item.current_job_id, epic_id: item.epic_id, initiative_id: item.initiative_id, wave_id: item.wave_id,
-        dependency_type: item.dependency_type, est_duration_min: item.est_duration_min, risk: item.risk,
-      },
+    // A child whose parent card in this file was refused is refused too: it must never silently land somewhere else (e.g. at the top level).
+    if (item.parent_key !== '' && !created.has(item.parent_key)) {
+      results.push({ key: item.key, title: item.title, refused: true, reason: `its parent card (${item.parent_key}) in this file was not created` })
+      continue
     }
-    const task = await deps.createTask(store, input)
+    const parentTask = item.parent_key === '' ? (item.parent_existing === '' ? null : store.snapshot().tasks.find(entry => entry.id === item.parent_existing) ?? null) : created.get(item.parent_key) ?? null
+    const placed = placeItem(item, parentTask)
+    if (placed.refusal !== undefined) { results.push({ key: item.key, title: item.title, refused: true, reason: placed.refusal }); continue }
+    const input = importInput(item, { type: placed.type, parentId: parentTask?.id ?? item.parent_existing, project: deps.project ?? '', requirementId: deps.requirementId ?? '', by: deps.by ?? 'Spec import' })
+    let task
+    try {
+      // The whole upload was screened once at the door (regulated projects only): the in-process option says so; the input cannot.
+      task = await deps.createTask(store, input, { screened: true })
+    } catch (error) {
+      // The same relation / hierarchy / screening validators as every other write refused it: report it, never half-create it.
+      results.push({ key: item.key, title: item.title, refused: true, reason: String(error?.message ?? error).slice(0, 400) })
+      continue
+    }
     created.set(item.key, task)
-    results.push({ key: item.key, title: item.title, id: task.id, code: task.code, column: item.column })
+    results.push({ key: item.key, title: item.title, id: task.id, code: task.code, column: item.column, ...(placed.notes.length > 0 ? { notes: placed.notes } : {}) })
   }
   // Second pass: things that need every card to exist (dependencies), the SHA-256 lock, the import key, history.
   const codeToId = new Map([...created.values()].map(task => [task.code, task.id]))
@@ -414,10 +519,16 @@ export async function applyImport(store, items, deps) {
       if (task === undefined) continue
       task.importKey = item.import_key
       task.importSource = { file: item.source.file, line: item.source.line }
-      const deps2 = item.depends_on.map(ref => keyToId.get(ref) ?? codeToId.get(ref) ?? state.tasks.find(entry => entry.id === ref || entry.code === ref)?.id).filter(Boolean)
-      if (deps2.length > 0) {
-        // Same rules as every other write: no self-edge, no cycle, no edge to an ancestor. A bad edge is dropped with a warning, the card stays.
-        try { task.dependsOn = checkDependencies(state.tasks, { id: task.id }, deps2) } catch (error) { (item.warnings ??= []).push(`Dependencies ignored: ${error.message}`) }
+      const { ids, problems } = dependencyOutcome(item, { keyToId, codeToId, tasks: state.tasks, selfId: task.id })
+      if (ids.length > 0) task.dependsOn = ids
+      if (problems.length > 0) {
+        // FAIL CLOSED: a card must never look free of a blocker it was imported with. It is created BLOCKED and the result says exactly why, so the
+        // missing edge is fixed by a person (the references are never silently discarded).
+        const reason = BLOCK_REASON(problems)
+        task.blocked = { at: Date.now(), by: 'System', reason, until: 'human-decision' }
+        task.blockedReason = reason
+        const entry = results.find(candidate => candidate.key === item.key)
+        if (entry !== undefined) { entry.blocked = true; entry.dependency_problems = problems }
       }
       if (item.column === 'dev_ready') task.v8.card_sha256 = cardSha256(task)
       if (item.historical && item.proof !== null) {

@@ -12,6 +12,7 @@
  *
  * @module dsh-studio
  */
+import { findDomain } from './src/host/domains.js'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile, chmod } from 'node:fs/promises'
@@ -83,10 +84,13 @@ import { applySeedAtBoot } from './src/host/seed.js'
 import { INTEGRATION, markHealth, escalateHealth, healthReport, restoreHealth, projectReady, githubConfigured, githubSync, githubPullRequestDetail, publishMergeGate, mergePullRequest, notifyHumans, broadcastChange, configureIntegrations, runEffects, openCardPullRequest, changeRequestOf } from './src/host/integrations.js'
 import { configureV8Routes, handleV8Route } from './src/host/routes/v8.js'
 import { submitEvent } from './src/host/v8-gateway.js'
-import { ITEM_TYPES, LINK_KINDS, openBlockers } from './src/host/card-graph.js'
+import { ITEM_TYPES, LINK_KINDS, canonicalType, openBlockers, rootKindFor } from './src/host/card-graph.js'
+import { ROOT_KINDS, parentKindAllowed } from './src/host/card-contract.js'
+import { BOARD_PROJECTION, CANCELLED_LANE, projectionOf, workCounts } from './src/host/workflow-engine.js'
 import { resolveRelationPatch } from './src/host/card-relations.js'
 import { applyIntegrationsPatch } from './src/host/config-integrations.js'
 import { screenIntake } from './src/host/regulated.js'
+import { intakeScreenText, mustScreen } from './src/host/execution-policy.js'
 import { publicV8, sanitizeV8Card } from './src/host/v8-card.js'
 import { SecretStore, StudioStore } from './src/host/store.js'
 
@@ -696,6 +700,12 @@ function publicState(store) {
     /* Card types and typed-link kinds come from the server so the create modal and the drawer never hardcode them. */
     itemTypes: ITEM_TYPES,
     linkKinds: LINK_KINDS,
+    /* The HeyMogul Board projection (columns, the DSH states each one shows, what a drop into it means), the Cancelled lane, the root kinds and the work counts that
+       keep Cancelled out of the ordinary numbers. ONE definition (workflow-engine.js); the Board only renders it. */
+    boardProjection: BOARD_PROJECTION,
+    cancelledLane: CANCELLED_LANE,
+    rootKinds: ROOT_KINDS,
+    workCounts: workCounts(state.tasks),
     /* 两道闸门当前是否生效：默认关上时要能一眼看见「现在是裸奔状态」，
        而不是靠 agent 读源码才知道（issue #9 第 3 条）。 */
     gates: {
@@ -720,6 +730,13 @@ function publicState(store) {
       const exitGate = exitGateSummary(state, task, taskExitGate)
       return {
         ...rest,
+        /* The ROOT a card lives under (pm_project | process | campaign), DERIVED from its parent chain and never stored: a process card is its own
+           root and everything under it inherits it. The Board's Root Type filter reads this field. */
+        rootType: rootKindFor(state.tasks, task),
+        /* Which Board column this card shows in (cancelled cards: the Cancelled lane), derived from its state and flags. */
+        board: { column: projectionOf(task) },
+        /* The domain's stable key (the registry id), for cards that predate the key: matched by label once, here. */
+        domainKey: task.domainKey || (findDomain(state.config.domains, task.domain)?.id ?? ''),
         /* v8: derived Stage / Status, the resolved Job + Lane, DoD status and the retry budget left (see v8-card.js publicV8). */
         v8view: { ...publicV8(task, state.config.v8, state.config.projects, state.config.domains), blockers_open: openBlockers(state.tasks, task).map(entry => entry.id) },
         ...publicComments(task),
@@ -950,23 +967,22 @@ async function applyConfig(store, patch) {
   })
 }
 
-/** Create a task from a normalized input object. */
-async function createTask(store, input) {
+/**
+ * Assemble ONE new card from an input, validating it on the way (type, placement, dependencies, links, domain). SYNCHRONOUS and given the state to
+ * read (a store snapshot, a store.mutate draft, or a virtual copy), so the same function serves a single create and an all-or-none batch.
+ * Throws a RelationError / Error with a message a person can act on. Writes nothing.
+ */
+function buildTask(state, input, options = {}) {
   const title = text(input.title, 200)
   if (title === undefined) throw new Error('title is required')
   // 角色位白名单来自配置：自定义岗位（运营 / 财务…）在 config.roles 里登记后卡上也能用。
-  const patch = normalizePatch(input, roleIdsOf(store.snapshot().config))
+  const patch = normalizePatch(input, roleIdsOf(state.config))
   // Domain (from Settings -> Domains), parent hierarchy, blocking dependencies and links are validated in one place for create, update and import.
-  resolveRelationPatch(store.snapshot(), null, patch)
+  resolveRelationPatch(state, null, patch)
   // A child card belongs to its parent's requirement unless it says otherwise.
   if ((patch.requirementId ?? '') === '' && (patch.parent ?? '') !== '') {
-    const parentRecord = store.snapshot().tasks.find(entry => entry.id === patch.parent)
+    const parentRecord = state.tasks.find(entry => entry.id === patch.parent)
     if (String(parentRecord?.requirementId ?? '') !== '') patch.requirementId = parentRecord.requirementId
-  }
-  /* PHI boundary: ONE screen at the intake door, and only for projects flagged project_regulated (default false).
-     Cards derived from a requirement or a parent card were already covered by that intake, so they are not screened again. */
-  if ((patch.requirementId ?? '') === '' && (patch.parent ?? '') === '' && input.screened !== true) {
-    await screenIntake(store.snapshot().config, String(patch.project ?? ''), `${title}\n${patch.requirement ?? ''}`)
   }
   const now = Date.now()
   // 缺陷默认直接进「待开发」，需求默认从「待澄清」开始。
@@ -974,14 +990,14 @@ async function createTask(store, input) {
   const initialRole = patch.role ?? (STATUSES.find(item => item.id === initialStatus)?.role ?? 'product')
   const type = patch.type ?? 'requirement'
   // 建卡时按模板铺一张验收清单：这一行活到底要交什么，一开始就写清楚。
-  const template = store.snapshot().config.templates[type] ?? []
+  const template = state.config.templates[type] ?? []
   // 澄清卡另补一条「先检索历史」；这是建卡唯一入口（API / 工具 / 拆卡），GitLab 导入那条在 integrations.js。
   const seeded = withClarifyHistoryItem(patch.checklist ?? template.map((text, index) => ({ id: `c${index + 1}`, text, done: false, by: '', at: 0, note: '' })), initialStatus)
   const requirementId = patch.requirementId ?? ''
   // 需求只查一次：编号、领域继承、基线都要用它。
   const requirementRecord = requirementId === ''
     ? undefined
-    : store.snapshot().requirements.find(entry => entry.id === requirementId)
+    : state.requirements.find(entry => entry.id === requirementId)
   const requirementCode = String(requirementRecord?.code ?? '').trim()
   const inheritedDomain = (() => {
     const own = String(patch.domain ?? '').trim()
@@ -990,14 +1006,18 @@ async function createTask(store, input) {
   })()
   // 记住这张卡是照着哪一版需求基线做的，需求改版后能看出谁需要返工。
   const baseline = requirementId === '' ? null : (requirementRecord?.baseline ?? null)
+  /* The demo fixture keeps the canonical HeyMogul ids (epic-slice-1, task-14 ...). Only the in-process creator may ask for that (options.fixtureIds), never an HTTP
+     body or an agent tool, and an id that already exists is refused. */
+  const fixtureId = options.fixtureIds === true && /^[a-z0-9][a-z0-9-]{1,60}$/.test(String(input.fixtureId ?? '')) ? String(input.fixtureId) : ''
+  if (fixtureId !== '' && state.tasks.some(entry => entry.id === fixtureId)) throw new Error(`Card id ${fixtureId} already exists`)
   const task = {
-    id: newTaskId(),
+    id: fixtureId !== '' ? fixtureId : newTaskId(),
     title,
     type,
     /* 需求卡用「需求编号-NN」（REQ-2026-003-01）：同一需求拆出来的卡要能互相区分，
        又必须一眼看出属于哪条需求（卡号自带需求编号，卡上的紫色 chip 还带需求名称）。
        其它类型照旧用 DEV-001 / TEST-001 / BUG-001 各自递增。 */
-    code: nextCodeForTask(store.snapshot().tasks, { requirementId, requirementCode, type }),
+    code: nextCodeForTask(state.tasks, { requirementId, requirementCode, type }),
     requirementId,
     pointId: patch.pointId ?? '',
     ...(patch.dependsOn !== undefined ? { dependsOn: patch.dependsOn } : {}), ...(patch.order !== undefined ? { order: patch.order } : {}),
@@ -1019,10 +1039,13 @@ async function createTask(store, input) {
     requirement: patch.requirement ?? '',
     expert: patch.expert ?? '',
     domain: inheritedDomain,
+    domainKey: patch.domainKey ?? findDomain(state.config.domains, inheritedDomain)?.id ?? '',
     project: patch.project ?? '',
     iteration: patch.iteration ?? '',
     service: patch.service ?? '',
     parent: patch.parent ?? '',
+    /* The process run that spawned this card (a runtime record, never a parent). Set once; see card-graph.checkOriginRun. */
+    originProcessRunId: patch.originProcessRunId ?? '',
     links: patch.links ?? [],
     dueAt: patch.dueAt ?? 0,
     gitlabIssue: patch.gitlabIssue ?? '',
@@ -1054,7 +1077,7 @@ async function createTask(store, input) {
   }
   // 建缺陷卡时顺手查一遍「是不是已经有人报过同一件事」：只做提示，不替人合并。
   if (type === 'bug') {
-    const twin = findDuplicateBug(store.snapshot(), title, task.bugSource?.caseId ?? '')
+    const twin = findDuplicateBug(state, title, task.bugSource?.caseId ?? '')
     if (twin !== undefined) {
       task.duplicateOf = twin.id
       task.tags = [...new Set([...task.tags, 'Suspected duplicate'])]
@@ -1062,24 +1085,48 @@ async function createTask(store, input) {
   }
   // 服务必须属于所选项目：传了不对的服务就当没选（不要让卡挂着一个不存在的路径）。
   if (task.service !== '') {
-    const owner = (store.snapshot().config.projects ?? []).find(entry => entry.id === task.project)
+    const owner = (state.config.projects ?? []).find(entry => entry.id === task.project)
     if (owner === undefined || !(owner.services ?? []).some(entry => entry.id === task.service)) task.service = ''
   }
-  await store.mutate(state => {
-    /* 编号必须在临界区里再校验：并发开卡（一次跑多条用例会连着开一批）时，快照里算出的编号会撞号。
-       只补一次不够——补出来的值也可能已被同一批里的另一张占掉，所以循环到真正空位。
-       需求卡也要参与：按「需求编号-NN」重排，其它卡按类型前缀重排。 */
-    if (task.code !== '') {
-      const taken = new Set(state.tasks.filter(entry => entry.requirementId === task.requirementId).map(entry => String(entry.code ?? '')))
-      const requirementCodeNow = String(state.requirements.find(entry => entry.id === task.requirementId)?.code ?? '')
-      let guard = 0
-      while (taken.has(task.code) && guard < 1000) {
-        task.code = nextCodeForTask(state.tasks, { requirementId: task.requirementId, requirementCode: requirementCodeNow, type: task.type })
-        guard += 1
-      }
+  return task
+}
+
+/** Insert a built card into a state DRAFT, re-checking its code inside the critical section (concurrent creates can collide on the number). */
+function insertBuiltTask(state, task) {
+  /* 编号必须在临界区里再校验：并发开卡（一次跑多条用例会连着开一批）时，快照里算出的编号会撞号。
+     只补一次不够——补出来的值也可能已被同一批里的另一张占掉，所以循环到真正空位。
+     需求卡也要参与：按「需求编号-NN」重排，其它卡按类型前缀重排。 */
+  if (task.code !== '') {
+    const taken = new Set(state.tasks.filter(entry => entry.requirementId === task.requirementId).map(entry => String(entry.code ?? '')))
+    const requirementCodeNow = String(state.requirements.find(entry => entry.id === task.requirementId)?.code ?? '')
+    let guard = 0
+    while (taken.has(task.code) && guard < 1000) {
+      task.code = nextCodeForTask(state.tasks, { requirementId: task.requirementId, requirementCode: requirementCodeNow, type: task.type })
+      guard += 1
     }
-    state.tasks.unshift(task)
-  })
+  }
+  state.tasks.unshift(task)
+}
+
+/** The PHI boundary for ONE input (see the policy comment in createTask). Throws PhiError; resolves when the card may be created. */
+async function screenForCreate(store, input, project, options = {}) {
+  if (options.screened === true || !mustScreen(store.snapshot().config, String(project ?? ''))) return
+  await screenIntake(store.snapshot().config, String(project ?? ''), intakeScreenText(input))
+}
+
+/**
+ * Create a task from a normalized input object.
+ * `options.screened` is an IN-PROCESS flag for a caller that already screened the complete payload at its own door (the spec importer screens the whole
+ * upload once). It is deliberately not read from `input`: anything arriving over HTTP or from an agent tool is untrusted and is always screened.
+ */
+async function createTask(store, input, options = {}) {
+  const task = buildTask(store.snapshot(), input, options)
+  /* PHI boundary: ONE screen at the intake door, and only for projects flagged project_regulated (default false). The screen covers the COMPLETE
+     untrusted payload (title, body, tags, brief goal / criteria / boundaries / context, checklist, handoff, artifacts, cases), and it runs for EVERY
+     card of a regulated project: a card with a parent or a requirement is not trusted because of that (either can be named by anyone), and a card
+     generated by an agent or an import is untrusted exactly like a person's intake. If the screen cannot run, the card is not created (fail closed). */
+  await screenForCreate(store, input, task.project, options)
+  await store.mutate(state => { insertBuiltTask(state, task) })
   if (task.duplicateOf !== '') {
     const twin = store.snapshot().tasks.find(entry => entry.id === task.duplicateOf)
     if (twin !== undefined) {
@@ -1087,6 +1134,47 @@ async function createTask(store, input) {
     }
   }
   return task
+}
+
+/**
+ * Create a group of GENERATED sibling cards ALL OR NONE (a Delivery Manager split, a requirement split).
+ *   Phase 1  validates every proposed card (placement, relations, domain) against a virtual copy of the board that grows as cards are "created", and runs the
+ *            PHI screen on each one. Nothing is written. EVERY refusal is collected, not just the first.
+ *   Phase 2  only if nothing was refused: one store.mutate builds and inserts all of them. A throw there rolls the whole batch back (StudioStore.mutate restores
+ *            its backup), so no sibling can be left behind.
+ * @returns {{ ok: boolean, created: object[], refused: {index:number,title:string,code:string,message:string}[], proposed: number }}
+ *   When ok is false NOTHING was created and `refused` says why (an explicit partial-content refusal: the proposal is refused as a whole).
+ */
+async function createTasks(store, inputs, options = {}) {
+  const proposals = Array.isArray(inputs) ? inputs : []
+  const refused = []
+  const snapshot = store.snapshot()
+  const virtual = { config: snapshot.config, requirements: snapshot.requirements, tasks: [...snapshot.tasks] }
+  for (const [index, input] of proposals.entries()) {
+    const title = String(input?.title ?? '').slice(0, 120)
+    try {
+      const card = buildTask(virtual, input, options)
+      virtual.tasks = [card, ...virtual.tasks]
+      await screenForCreate(store, input, card.project, options)
+    } catch (error) {
+      refused.push({ index, title, code: String(error?.code ?? error?.name ?? 'refused'), message: String(error?.message ?? error).slice(0, 400) })
+    }
+  }
+  if (refused.length > 0) return { ok: false, created: [], refused, proposed: proposals.length }
+  const created = []
+  try {
+    await store.mutate(state => {
+      created.length = 0
+      for (const input of proposals) {
+        const card = buildTask(state, input, options)
+        insertBuiltTask(state, card)
+        created.push(card)
+      }
+    })
+  } catch (error) {
+    return { ok: false, created: [], refused: [{ index: -1, title: '(whole proposal)', code: 'batch_failed', message: String(error?.message ?? error).slice(0, 400) }], proposed: proposals.length }
+  }
+  return { ok: true, created, refused: [], proposed: proposals.length }
 }
 
 /** 标题归一后比较：把 emoji、标点、空格都去掉，再看有没有同名在办缺陷。 */
@@ -1164,7 +1252,11 @@ async function autoBugFromCase(store, task, item, by) {
     requirementId: task.requirementId,
     project: task.project,
     iteration: task.iteration,
-    parent: task.id,
+    /* A bug is DISCOVERED FROM the card whose case failed: that is a typed link, not a parent. The canonical matrix only lets a bug sit under a project,
+       epic, feature or campaign (never under a story or task), so it is parented to the failing card only when that placement is legal; otherwise it
+       stands under its project. `bugSource` stays the exact correlation the fix-and-retest loop uses. */
+    parent: parentKindAllowed('bug', canonicalType(task.type).type) ? task.id : undefined,
+    links: [{ kind: 'discovered_from', target: task.id }],
     domain: task.domain,
     bugSource: {
       taskId: task.id,
@@ -2271,7 +2363,7 @@ export function apply(ctx) {
   ctx.effect(() => disposeSection, 'dsh-studio: protocol section')
 
   configureToolHost({
-    addAssertedCases, addDraftCases, applyConfig, auditSummary, autoVerifyCoding, buildAnalytics, buildMetrics, burndownReport, checkToolAccess, createTask, markDuplicate, recordAudit,
+    addAssertedCases, addDraftCases, applyConfig, auditSummary, autoVerifyCoding, buildAnalytics, buildMetrics, burndownReport, checkToolAccess, createTask, createTasks, markDuplicate, recordAudit,
     mergePullRequest,
     submitEvent,
     openCardPullRequest,
@@ -2332,8 +2424,8 @@ export function apply(ctx) {
 
   ctx.inject(['agents', 'sessionController', 'workspaceRegistry', 'permissionPresets', 'agentDefaultModel', 'sessionProjections'], dispatcherCtx => {
     configureDispatcher({ getActiveSkills: () => activeSkills, sessionProjections: dispatcherCtx.sessionProjections, commentTask, notifyHumans, submitEvent, memoryProvider: undefined, INTEGRATION, bugSla, taskExitGate, removeWorktree, ensureWorktree, ensureRequirementWorktree, listWorkspaces: () => ctx.get?.('workspaceRegistry')?.list?.() ?? [], serviceOf, workProjectOf, serviceConflicts })
-    configureIntegrations({ newTaskId, serviceOf, getStore: () => activeStore, createTask, submitEvent })
-    configureV8Routes({ applyConfig, createTask, publicState, readJsonBody, recordAudit, sendJson, upsertById, getSyncTimer: () => syncTimer })
+    configureIntegrations({ newTaskId, serviceOf, getStore: () => activeStore, createTask, createTasks, submitEvent })
+    configureV8Routes({ applyConfig, createTask, createTasks, getDispatcher: () => activeDispatcher, publicState, readJsonBody, recordAudit, sendJson, upsertById, getSyncTimer: () => syncTimer })
   // 集成健康是旁路数据，启动时读回来，重启后不再显示成「还没用过」。
   restoreHealth()
     configureExportRoutes({ sendCsv, requirementProgress, sessions: SESSIONS, sessionKeyFor })
@@ -2352,7 +2444,7 @@ export function apply(ctx) {
     configureRequirementRoutes({
       deleteRequirementFolder: (store, requirementId) => deleteRequirementFolder(store, requirementId, larkJson), commentTask,
       getDefaultModel: () => ctx.get?.('agentDefaultModel')?.currentSelection?.() ?? undefined,
-      getDispatcher: () => activeDispatcher, getLlm: () => ctx.get?.('llm'), sendJson, readJsonBody, createTask, publicState })
+      getDispatcher: () => activeDispatcher, getLlm: () => ctx.get?.('llm'), sendJson, readJsonBody, createTask, createTasks, publicState })
     configureTaskRoutes({
       sendJson,
       readJsonBody,

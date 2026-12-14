@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { defaultConfig } from '../src/host/domain.js'
+import { sha } from './helpers/p02.mjs'
 import { configureToolHost, registerTools } from '../src/host/tools.js'
 import { SecretStore, StudioStore } from '../src/host/store.js'
 import { sanitizeV8Card } from '../src/host/v8-card.js'
@@ -15,6 +16,7 @@ import { submitEvent } from '../src/host/v8-gateway.js'
 import { parseIndexRef, sliceSection } from '../src/host/spec-slice.js'
 import { toolLevel } from '../src/host/tool-access.js'
 
+const SHA = sha('head-1')
 const config = defaultConfig()
 const run = jobId => ({ jobId, profileId: 'AGT-CODEX-BUILDER', runId: 'run-1', taskId: 't-1', sessionId: 'studio-t-1-dev' })
 
@@ -69,15 +71,15 @@ test('studio_emit_event: the agent identity, job and run come from the server-si
   const { tool, task } = await toolHarness(t, run('JOB-CODE-API'))
   const emit = tool('studio_emit_event')
   // The payload tries to impersonate another agent / claim another run; the server-side entry wins or the call is refused.
-  await assert.rejects(emit.execute({ event: 'build.submitted', payload: { card_id: 't-1', run_id: 'run-FORGED', head_commit_sha: '7c1e9b4d', evidence_ref: 'PR #1', dod_exit_code: 0 } }, {}), /not this session's run/)
-  await assert.rejects(emit.execute({ event: 'build.submitted', payload: { card_id: 't-2', head_commit_sha: '7c1e9b4d', evidence_ref: 'PR #1', dod_exit_code: 0 } }, {}), /cannot report on t-2/)
+  await assert.rejects(emit.execute({ event: 'build.submitted', payload: { card_id: 't-1', run_id: 'run-FORGED', head_commit_sha: SHA, evidence_ref: 'PR #1', dod_exit_code: 0 } }, {}), /not this session's run/)
+  await assert.rejects(emit.execute({ event: 'build.submitted', payload: { card_id: 't-2', head_commit_sha: SHA, evidence_ref: 'PR #1', dod_exit_code: 0 } }, {}), /cannot report on t-2/)
   await assert.rejects(emit.execute({ event: 'human.release_approved', payload: { card_id: 't-1', reviewed_by: 'bot' } }, {}), /may only be emitted by: human/)
-  await assert.rejects(emit.execute({ event: 'build.submitted', payload: { card_id: 't-1', head_commit_sha: '7c1e9b4d', evidence_ref: 'x'.repeat(17_000), dod_exit_code: 0 } }, {}), /16 KB|payload is/)
+  await assert.rejects(emit.execute({ event: 'build.submitted', payload: { card_id: 't-1', head_commit_sha: SHA, evidence_ref: 'x'.repeat(17_000), dod_exit_code: 0 } }, {}), /16 KB|payload is/)
   assert.equal(task().status, 'dev', 'rejected events leave the board untouched')
-  const ok = await emit.execute({ event: 'build.submitted', payload: { card_id: 'DEV-001', agent_id: 'AGT-GROK-REVIEW', head_commit_sha: '7c1e9b4d', evidence_ref: 'PR #1', dod_exit_code: 0 } }, {})
+  const ok = await emit.execute({ event: 'build.submitted', payload: { card_id: 'DEV-001', agent_id: 'AGT-GROK-REVIEW', head_commit_sha: SHA, evidence_ref: 'PR #1', dod_exit_code: 0 } }, {})
   assert.match(ok, /Accepted build\.submitted/)
   assert.equal(task().status, 'review')
-  assert.equal(task().v8.head_commit_sha, '7c1e9b4d')
+  assert.equal(task().v8.head_commit_sha, SHA)
 })
 
 test('studio_card_read / studio_preflight / studio_spec_slice work and stay inside the project', async t => {

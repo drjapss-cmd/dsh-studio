@@ -6,12 +6,14 @@ import { defaultConfig } from '../src/host/domain.js'
 import { sanitizeV8Card } from '../src/host/v8-card.js'
 import { EVENTS, GatewayError, applyEvent, applyHeadUpdate, humanMoveBlockers, validateEnvelope } from '../src/host/v8-events.js'
 import { EVENT_MAX_BYTES } from '../src/host/v8-contract.js'
+import { sha, withProvenReviewers } from './helpers/p02.mjs'
 
-const SHA = '7c1e9b4d2a'
-const SHA2 = '9d44a1ffee'
+const SHA = sha('head-1')
+const SHA2 = sha('head-2')
+const MERGE_SHA = sha('merge-1')
 
 function board(taskOverrides = {}, extra = {}) {
-  const config = defaultConfig()
+  const config = withProvenReviewers(defaultConfig())
   const task = {
     id: 't-1', code: 'DEV-001', title: 'Add date filter', status: 'dev_ready', role: 'dev', blocked: null, dispatch: null, comments: [], history: [], dependsOn: [], cases: [],
     githubPr: { number: 418, url: 'https://github.com/acme/app/pull/418', head_commit_sha: SHA },
@@ -186,7 +188,7 @@ test('Human Gate: only after CI + Test-Env E2E green on the verified commit and 
   // Done is strictly human.
   assert.equal(code(() => emit(state, 'human.release_approved', { card_id: 't-1', reviewed_by: 'Alex' }, 'agent')), 'source_not_allowed')
   assert.equal(code(() => emit(state, 'human.release_approved', { card_id: 't-1', reviewed_by: 'Mallory' }, 'human', { ctx: { humanName: 'Alex' } })), 'reviewer_mismatch')
-  emit(state, 'human.release_approved', { card_id: 't-1', reviewed_by: 'Alex', approval_note: 'Verified on TEST', merge_commit_sha: '9d44a1' }, 'human', { ctx: { humanName: 'Alex' } })
+  emit(state, 'human.release_approved', { card_id: 't-1', reviewed_by: 'Alex', approval_note: 'Verified on TEST', merge_commit_sha: MERGE_SHA }, 'human', { ctx: { humanName: 'Alex' } })
   assert.equal(card(state).status, 'done')
   assert.equal(card(state).v8.approval.reviewed_by, 'Alex')
 })
@@ -246,14 +248,36 @@ test('cancelled cards never move again and are never deleted', () => {
   assert.equal(code(() => claim(state)), 'cancelled')
 })
 
-test('legacy move path: humans cannot drag a card into Pending Acceptance, or to Done unless E2E passed first; an override is recorded', () => {
+test('legacy move path: humans can never drag a card into Pending Acceptance or to Done, with or without an override; ordinary moves still work and nothing is recorded', () => {
   const config = defaultConfig()
-  const dev = { status: 'dev', v8: sanitizeV8Card({}) }
-  assert.match(humanMoveBlockers(config, dev, 'accept'), /Human Gate/)
-  assert.match(humanMoveBlockers(config, { status: 'accept', v8: sanitizeV8Card({}) }, 'done'), /CI \+ Test-Env E2E/)
-  assert.equal(humanMoveBlockers(config, { status: 'accept', v8: sanitizeV8Card({ ci: { status: 'green', e2e_passed: true } }) }, 'done'), '')
-  assert.equal(humanMoveBlockers(config, dev, 'accept', 'hotfix approved by CTO'), '', 'an explicit override reason is allowed')
-  assert.equal(humanMoveBlockers({ v8: { enforceEvents: false } }, dev, 'done'), '')
+  const green = () => sanitizeV8Card({ ci: { status: 'green', e2e_passed: true } })
+  const dev = { status: 'dev', v8: sanitizeV8Card({}), history: [] }
+  // Pending Acceptance is the Human Gate: the control plane opens it, a person cannot force it - no override argument unlocks it.
+  assert.match(humanMoveBlockers(config, dev, 'accept'), /^Pending Acceptance is the Human Gate and only opens after GitHub CI/)
+  assert.match(humanMoveBlockers(config, dev, 'accept', 'hotfix approved by CTO'), /^Pending Acceptance is the Human Gate and only opens after GitHub CI/, 'an override reason is ignored')
+  assert.match(humanMoveBlockers(config, { status: 'test', v8: green(), history: [] }, 'accept', 'override'), /Human Gate/, 'even with CI + E2E green the person cannot drag it in')
+  // Done is reached only by human.release_approved from Pending Acceptance - never by moving the card, even when E2E passed.
+  assert.match(humanMoveBlockers(config, { status: 'accept', v8: sanitizeV8Card({}), history: [] }, 'done'), /^A card is completed only by an explicit human release approval/)
+  assert.match(humanMoveBlockers(config, { status: 'accept', v8: green(), history: [] }, 'done'), /^A card is completed only by an explicit human release approval/, 'green CI + E2E no longer allows the drag')
+  assert.match(humanMoveBlockers(config, { status: 'accept', v8: green(), history: [] }, 'done', 'hotfix approved by CTO'), /^A card is completed only by an explicit human release approval/, 'an override reason is ignored')
+  assert.match(humanMoveBlockers({ v8: { enforceEvents: false } }, dev, 'done'), /^A card is completed only by an explicit human release approval/, 'there is no enforceEvents switch to turn the rule off')
+  assert.match(humanMoveBlockers({ v8: { enforceEvents: false } }, dev, 'accept'), /Human Gate/, 'there is no enforceEvents switch to turn the rule off')
+  // Ordinary moves between non-gate columns are unaffected, as is a no-op move onto the column the card is already in.
+  const built = { status: 'dev', v8: sanitizeV8Card({ head_commit_sha: 'a'.repeat(40), dod_gate: { status: 'Passed' } }), history: [] }
+  assert.equal(humanMoveBlockers(config, built, 'review'), '', 'a BUILT card (exact head commit + passed definition of done) can be moved to review')
+  assert.match(humanMoveBlockers(config, dev, 'review'), /^In review needs the built evidence/, 'an unbuilt card cannot be forced into review by hand')
+  assert.equal(humanMoveBlockers(config, dev, 'design'), '')
+  assert.match(humanMoveBlockers(config, { status: 'accept', v8: green(), history: [] }, 'dev'), /human\.rejected/, 'going back from the Human Gate is the gate\'s own rejection (human.rejected), not a move')
+  assert.equal(humanMoveBlockers(config, { status: 'accept', v8: green(), history: [] }, 'accept'), '')
+  // A cancelled card refuses every move.
+  assert.match(humanMoveBlockers(config, { status: 'dev', v8: sanitizeV8Card({ cancelled: { at: 1, by: 'tester', reason: 'dropped' } }), history: [] }, 'review'), /cancelled/)
+  // The check is a pure refusal: a refused move leaves the card untouched, so no override is recorded.
+  const before = JSON.stringify(dev)
+  humanMoveBlockers(config, dev, 'done', 'hotfix approved by CTO')
+  humanMoveBlockers(config, dev, 'accept', 'hotfix approved by CTO')
+  assert.equal(JSON.stringify(dev), before, 'nothing (no override, no history) is written for a refused move')
+  assert.deepEqual(dev.history, [])
+  assert.equal(dev.override, undefined)
 })
 
 test('Design Gate: off by default; pre-flight passes without approval, but a high-risk card is gated either way', () => {

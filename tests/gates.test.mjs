@@ -225,8 +225,9 @@ test('when the design requests changes and the card is pushed toward development
   assert.equal(designRedirect(config, { status: 'design', design: null }, 'dev'), null, 'no design record is not blocked')
 })
 
-test('auto-acceptance: Pending Acceptance + green exit gate closes out and writes a system acceptance record', async () => {
-  const { AUTO_ACCEPTOR, autoAcceptNote, runAutoComplete, shouldAutoComplete } = await import('../src/host/auto-accept.js')
+test('auto-acceptance is DISABLED: the pure rules still read as before, but nothing is ever closed out by the system', async () => {
+  const { autoAcceptNote, runAutoComplete, shouldAutoComplete } = await import('../src/host/auto-accept.js')
+  const { AUTO_ACCEPT_ENABLED, autoAcceptAllowed } = await import('../src/host/execution-policy.js')
   const card = {
     id: 't1', code: 'DEV-001', status: 'accept', blocked: null,
     checklist: [{ done: true }],
@@ -234,30 +235,25 @@ test('auto-acceptance: Pending Acceptance + green exit gate closes out and write
     artifacts: [{ content: 'Body' }],
     coding: { review: { status: 'approved' } },
   }
+  // the pure predicate and the evidence note are unchanged (they are only ever read for display now)
   assert.equal(shouldAutoComplete(card, { ready: true }), true)
-  assert.equal(shouldAutoComplete({ ...card, status: 'dev' }, { ready: true }), false, 'only cards in Pending Acceptance are closed')
-  assert.equal(shouldAutoComplete(card, { ready: false }), false, 'not closed when the exit gate has not passed')
-  assert.equal(shouldAutoComplete({ ...card, blocked: { reason: 'x' } }, { ready: true }), false, 'blocked cards are not closed')
-  assert.equal(shouldAutoComplete(card, { ready: true }, { live: true }), false, 'leave it alone while the session is still running')
-  assert.equal(shouldAutoComplete(card, { ready: true }, { busy: true }), false, 'leave it alone while it holds a slot')
+  assert.equal(shouldAutoComplete({ ...card, status: 'dev' }, { ready: true }), false, 'only cards in Pending Acceptance qualify')
+  assert.equal(shouldAutoComplete(card, { ready: false }), false, 'not when the exit gate has not passed')
   assert.match(autoAcceptNote(card), /Checklist 1\/1/)
-  assert.match(autoAcceptNote(card), /Test cases 1\/1 passed/)
-  assert.match(autoAcceptNote(card), /Deliverables 1\/1 readable/)
-
+  // ...but the policy is a constant, and the runner refuses to act whatever the gate says
+  assert.equal(AUTO_ACCEPT_ENABLED, false)
+  assert.equal(autoAcceptAllowed(), false)
   const tasks = [{ ...card, history: [] }]
-  const store = { mutate: fn => { fn({ tasks }); return { tasks } } }
+  let writes = 0
+  const store = { mutate: fn => { writes += 1; fn({ tasks }); return { tasks } } }
   const engine = { store, busy: () => false, hasLiveSession: () => false, note: () => {} }
   const exitGate = () => ({ ready: true, blockers: [] })
-  assert.equal(await runAutoComplete(engine, { tasks }, exitGate), 1)
-  assert.equal(tasks[0].status, 'done')
-  assert.equal(tasks[0].signoff.actorKind, 'system')
-  assert.equal(tasks[0].signoff.by, AUTO_ACCEPTOR)
-  assert.match(tasks[0].signoff.note, /Checklist 1\/1/)
-  assert.ok(tasks[0].history.some(entry => String(entry.note ?? '').startsWith('Auto-acceptance')))
-  assert.equal(await runAutoComplete(engine, { tasks }, exitGate), 0, 'done cards are not processed again')
-
-  // A card a human stopped (dispatch.state=stopped): with all gates green it should still be closed out, instead of waiting for a session that will not come back
-  const stoppedTasks = [{ ...card, id: 't2', history: [], dispatch: { status: 'accept', state: 'stopped', at: 1 } }]
-  const stoppedStore = { mutate: fn => { fn({ tasks: stoppedTasks }); return { tasks: stoppedTasks } } }
-  assert.equal(await runAutoComplete({ ...engine, store: stoppedStore }, { tasks: stoppedTasks }, exitGate), 1, 'stopped cards are closed as usual')
+  assert.equal(await runAutoComplete(engine, { tasks }, exitGate), 0, 'nothing is closed out by rule')
+  assert.equal(tasks[0].status, 'accept', 'the card stays in Pending Acceptance for a human')
+  assert.equal(tasks[0].signoff, undefined, 'no system sign-off record is written')
+  assert.equal(writes, 0, 'the store is never touched')
+  // a card whose dispatch a human stopped is not closed out either
+  const stopped = [{ ...card, id: 't2', history: [], dispatch: { status: 'accept', state: 'stopped', at: 1 } }]
+  assert.equal(await runAutoComplete({ ...engine, store: { mutate: () => { writes += 1 } } }, { tasks: stopped }, exitGate), 0)
+  assert.equal(writes, 0)
 })

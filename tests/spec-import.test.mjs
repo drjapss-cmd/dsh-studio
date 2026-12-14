@@ -158,7 +158,9 @@ test('plan: unknown job / parent / domain are warned about, never trusted', () =
   assert.equal(item.domain, '', 'an unregistered domain is not invented: the card is imported without one')
   assert.ok(item.warnings.some(text => /Unknown or archived domain "Legal".*Settings -> Domains/.test(text)))
   assert.equal(item.current_job_id, 'JOB-CODE-API', 'falls back to the registry choice')
-  assert.ok(item.warnings.length >= 3)
+  assert.ok(item.warnings.length >= 2, 'job + domain are warned about')
+  assert.equal(item.parent_unresolved, 'Missing card', 'an unresolved parent is NOT silently dropped: it is carried to placement, which REFUSES the card (see tests/p02-import-dry-run)')
+  assert.ok(!item.warnings.some(text => /imported without a parent/.test(text)), 'the card is never imported detached from a parent it named')
   // A registered domain (Settings -> Domains) is used under its canonical name; an archived one is refused.
   const registered = planImport(parseSpecUpload({ name: 'w.md', text: text.replace('Legal', 'payments') }).drafts, { config: config(), tasks: [] })[0]
   assert.equal(registered.domain, 'Payments')

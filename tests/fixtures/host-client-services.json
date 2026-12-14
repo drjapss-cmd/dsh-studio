@@ -1,0 +1,7 @@
+{
+  "_note": "Snapshot of the LIVE host client Service catalog (cordis_inspect_query client/Service/listService, 2026-12-13, dsh 0.2.2-rc.5), reduced to the services the HeyMogul bridge uses. pluginNavigation is not in this catalog: the plugin manager provides it through ctx.reflect.provide (verified in its source by tools/audit-host-capabilities.mjs).",
+  "layout": ["selectPanel(panelId: MainPanelId | null): void", "beginNavigation(): AbortSignal", "toggleSidebar(): void", "openRightbar(track: boolean, fullscreen: boolean): void", "closeRightbar(): void"],
+  "uiWorkspace": ["openSession(target: SessionTarget): void", "startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void"],
+  "workspaces": ["create(input: { path: string }): Promise<WorkspaceView>", "rename(workspaceId: WorkspaceId, title: string): Promise<WorkspaceView>"],
+  "sessions": ["search( query: string, signal: AbortSignal, ): Promise<RemoteResult<{ items: SessionSearchResultItem[]; hasMore: boolean }>>"]
+}

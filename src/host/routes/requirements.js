@@ -31,9 +31,10 @@ import {
 } from '../executor.js'
 import { randomBytes } from 'node:crypto'
 import { assistMessages, buildRequirementContext, compactAssistHistory, feishuLinks, isSheetLink, requirementAssistPrompt, streamAssistReply } from '../requirement-assist.js'
-const INJECTED = ["commentTask","createTask","deleteRequirementFolder","getDefaultModel","getDispatcher","getLlm","publicState","readJsonBody","sendJson"]
+const INJECTED = ["commentTask","createTask","createTasks","deleteRequirementFolder","getDefaultModel","getDispatcher","getLlm","publicState","readJsonBody","sendJson"]
 let host = {
   createTask: () => {},
+  createTasks: undefined,
   deleteRequirementFolder: async () => ({}),
   getDefaultModel: () => undefined,
   getLlm: () => undefined,
@@ -293,7 +294,7 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
       decision,
       by: String(body.by ?? '').trim() || 'User',
       note: String(body.note ?? ''),
-    }, host.createTask)
+    }, host.createTask, host.createTasks)
     const snapshot = store.snapshot()
     host.sendJson(res, 200, { ok: true, requirement, review: requirement.review ?? null, split, splitSkipped, progress: requirementProgress(snapshot, requirement), state: host.publicState(store) })
     return true
@@ -302,7 +303,7 @@ export async function handleRequirementRoute({ method, route, req, res, store, u
     const body = await host.readJsonBody(req)
     rejectUnknownFields('/requirement/split', body)
     // 逻辑与 studio_requirement_split 共用（src/host/split.js），免得工具与路由行为漂移
-    const { created, warnings } = await splitRequirement(store, body, host.createTask)
+    const { created, warnings } = await splitRequirement(store, body, host.createTask, host.createTasks)
     host.sendJson(res, 200, { ok: true, created, warnings, state: host.publicState(store) })
     return true
   }

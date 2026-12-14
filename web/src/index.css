@@ -420,6 +420,14 @@ html body [data-dsh-studio][data-dsh-studio-portal] {
   z-index: 900 !important
 }
 
+/* HeyMogul host-rendered wrappers (rail flyout, the scope pickers in the host Conversation header): they carry [data-dsh-studio] only so Studio's scoped Tailwind applies,
+   and must NOT become a box. Without this the rules above turned the Conversation-header seat into a 100vh white flex box that covered the whole host Chat screen (found in the real host,
+   2026-12-13). Same specificity as the rule above, so it comes AFTER it. */
+html body [data-dsh-studio][data-hm-host-scope]:not([data-dsh-studio-portal]) {
+  display: contents !important; height: auto !important; max-height: none !important; min-height: 0 !important;
+  overflow: visible !important; background: transparent !important
+}
+
 /* 禁用态输入框：改成浅灰底 + 去掉浏览器默认淡化，看起来像只读字段而不是丢失了边框 */
 [data-dsh-studio] input:disabled, [data-dsh-studio-portal] input:disabled {
   background: var(--muted) !important; opacity: 1 !important; cursor: not-allowed
@@ -455,38 +463,38 @@ html body [data-dsh-studio][data-dsh-studio-portal] {
 [data-dsh-studio] [role="switch"][data-state="checked"] > span { margin-left: auto !important }
 
 /* 页签：未选中项保持透明，文字用 60% 前景色（组件类已给出尺寸/圆角，这里只兜底色） */
-[data-dsh-studio] [role="tablist"] > [role="tab"]:not([data-state="active"]) {
+[data-dsh-studio] [role="tablist"]:not([data-hm-tabs]) > [role="tab"]:not([data-state="active"]) {
   background: transparent !important;
   color: color-mix(in srgb, var(--foreground) 60%, transparent) !important;
   box-shadow: none !important;
 }
-[data-dsh-studio] [role="tablist"] > [role="tab"]:not([data-state="active"]):hover {
+[data-dsh-studio] [role="tablist"]:not([data-hm-tabs]) > [role="tab"]:not([data-state="active"]):hover {
   color: var(--foreground) !important;
 }
 
 /* 页签轨道在浅色下几乎与页面同色（#f4f4f5 vs #fafafa），补一层可见的边界与选中浮起 */
-[data-dsh-studio] [role="tablist"],
-[data-dsh-studio-portal] [role="tablist"] {
+[data-dsh-studio] [role="tablist"]:not([data-hm-tabs]),
+[data-dsh-studio-portal] [role="tablist"]:not([data-hm-tabs]) {
   background: color-mix(in srgb, var(--foreground) 6%, var(--background));
   border: 1px solid color-mix(in srgb, var(--foreground) 10%, var(--background));
   border-radius: 10px;
   padding: 2px;
   gap: 4px;
 }
-[data-dsh-studio] [role="tablist"] > [role="tab"][data-state="active"],
-[data-dsh-studio-portal] [role="tablist"] > [role="tab"][data-state="active"] {
+[data-dsh-studio] [role="tablist"]:not([data-hm-tabs]) > [role="tab"][data-state="active"],
+[data-dsh-studio-portal] [role="tablist"]:not([data-hm-tabs]) > [role="tab"][data-state="active"] {
   background: var(--card) !important;
   color: var(--foreground) !important;
   border: 1px solid color-mix(in srgb, var(--foreground) 12%, var(--card)) !important;
   box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 12%, transparent) !important;
 }
-[data-dsh-studio][data-theme="dark"] [role="tablist"],
-[data-dsh-studio-portal][data-theme="dark"] [role="tablist"] {
+[data-dsh-studio][data-theme="dark"] [role="tablist"]:not([data-hm-tabs]),
+[data-dsh-studio-portal][data-theme="dark"] [role="tablist"]:not([data-hm-tabs]) {
   background: #16181d;
   border-color: #2a2e36;
 }
-[data-dsh-studio][data-theme="dark"] [role="tablist"] > [role="tab"][data-state="active"],
-[data-dsh-studio-portal][data-theme="dark"] [role="tablist"] > [role="tab"][data-state="active"] {
+[data-dsh-studio][data-theme="dark"] [role="tablist"]:not([data-hm-tabs]) > [role="tab"][data-state="active"],
+[data-dsh-studio-portal][data-theme="dark"] [role="tablist"]:not([data-hm-tabs]) > [role="tab"][data-state="active"] {
   background: #2b3038 !important;
   color: #fff !important;
   border-color: #3d434e !important;
@@ -601,24 +609,24 @@ html body [data-dsh-studio][data-dsh-studio-portal] {
 
 
 
-[data-dsh-studio] [role="tablist"] {
+[data-dsh-studio] [role="tablist"]:not([data-hm-tabs]) {
   gap: 2px;
   border-bottom: 1px solid var(--color-border-button-default, var(--border));
 }
 
-[data-dsh-studio] [role="tab"] {
+[data-dsh-studio] [role="tab"]:not([data-hm-tabs] > [role="tab"]) {
   border-radius: var(--radius-2lg, 10px) var(--radius-2lg, 10px) 0 0;
   color: var(--color-text-secondary, var(--muted-foreground));
   font-weight: 500;
   transition: color 120ms ease, background-color 120ms ease;
 }
 
-[data-dsh-studio] [role="tab"]:hover {
+[data-dsh-studio] [role="tab"]:not([data-hm-tabs] > [role="tab"]):hover {
   color: var(--color-text-primary, var(--foreground));
   background: var(--color-background-secondary-hover, var(--muted));
 }
 
-[data-dsh-studio] [role="tab"][data-state="active"] {
+[data-dsh-studio] [role="tab"]:not([data-hm-tabs] > [role="tab"])[data-state="active"] {
   color: var(--color-text-primary, var(--foreground));
   background: var(--color-background-primary-hover, var(--muted));
 }
@@ -1118,3 +1126,16 @@ html body [data-dsh-studio] .studio-tabs-thumb {
 [data-dsh-studio] [data-analytics-tab][aria-pressed="true"] {
   border: 1px solid var(--color-accent-500);
 }
+
+/* HeyMogul on a phone (a real viewport under 640px, or the shell's own Phone preview): every field and every Studio button size is a 44px touch target.
+   Desktop keeps the Studio's compact 36px. The selects are BoardUI triggers ([data-field="select"] button), so a plain `select` rule would miss them. */
+@media (max-width: 639px) {
+  [data-dsh-studio] [data-field="select"] button,
+  [data-dsh-studio] button[data-variant][data-size],
+  [data-dsh-studio] input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  [data-dsh-studio] select { min-height: 44px; }
+}
+[data-dsh-studio] [data-hm-layout="mobile"] [data-field="select"] button,
+[data-dsh-studio] [data-hm-layout="mobile"] button[data-variant][data-size],
+[data-dsh-studio] [data-hm-layout="mobile"] input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+[data-dsh-studio] [data-hm-layout="mobile"] select { min-height: 44px; }

@@ -6,6 +6,7 @@
 //
 // This module does not import index.js; host capabilities are injected via configureIntegrations().
 import { childTypeFor } from './card-graph.js'
+import { partialRefusalMessage } from './execution-policy.js'
 
 import { STATUSES } from './domain.js'
 import { MERGE_GATE_NAME, mergeGateFor, mergeGateLine, mergeGateNeedsRefresh, sanitizeMergeGate } from './merge-gate.js'
@@ -19,7 +20,7 @@ import { applyHeadUpdate } from './v8-events.js'
 import { v8PositionOf } from './v8-contract.js'
 import { changeRequestOf } from './change-request.js'
 
-let host = { newTaskId: () => '', serviceOf: () => undefined, getStore: () => null, createTask: null, submitEvent: null }
+let host = { newTaskId: () => '', serviceOf: () => undefined, getStore: () => null, createTask: null, createTasks: null, submitEvent: null }
 
 /** Injected by index.js at mount time (no reverse import, to avoid cycles). */
 export function configureIntegrations(services) {
@@ -488,6 +489,7 @@ export async function runTestDeploy(store, task, sha) {
  */
 export async function runEffects(store, effects, { byName = 'System' } = {}) {
   const config = store.snapshot().config
+  const results = [] // outcomes a caller may report (today: the generated split's created / refused result)
   for (const effect of effects ?? []) {
     try {
       const task = effect.card === undefined ? undefined : store.snapshot().tasks.find(entry => entry.id === effect.card || entry.code === effect.card)
@@ -506,19 +508,40 @@ export async function runEffects(store, effects, { byName = 'System' } = {}) {
       } else if (effect.type === 'create_children' && typeof host.createTask === 'function') {
         const parent = store.snapshot().tasks.find(entry => entry.id === effect.parent)
         if (parent !== undefined) {
-          for (const child of effect.children) {
-            await host.createTask(store, {
-              title: child.title,
-              type: childTypeFor(parent.type), // a feature splits into stories, a story into tasks, legacy types stay as they are
-              requirementId: parent.requirementId,
-              project: parent.project,
-              iteration: parent.iteration,
-              service: parent.service,
-              domain: parent.domain,
-              parent: parent.id,
-              v8: child.v8,
-              by: byName,
+          /* A generated split is proposed AS A WHOLE and created ALL OR NONE (owner decision 2026-12-13). The children are UNTRUSTED content, exactly like a
+             person's intake: each one goes through the same validators (placement, relations, and - for a regulated project - the full-payload PHI screen).
+             If ANY child is refused, NONE of the sibling cards is created, the refusal is explicit (a partial-content refusal naming every refused child),
+             and the parent is left Blocked with the rationale preserved (a human decides). */
+          const childType = childTypeFor(parent.type)
+          const proposals = effect.children.map(child => ({
+            title: child.title, type: childType, requirementId: parent.requirementId, project: parent.project, iteration: parent.iteration, service: parent.service,
+            domain: parent.domain, parent: parent.id, v8: child.v8, by: byName,
+          }))
+          let outcome
+          if (childType === '') {
+            outcome = { ok: false, created: [], proposed: proposals.length, refused: proposals.map((proposal, index) => ({ index, title: String(proposal.title ?? '').slice(0, 120), code: 'no_children_allowed', message: `a ${parent.type} card cannot have children` })) }
+          } else if (typeof host.createTasks === 'function') {
+            outcome = await host.createTasks(store, proposals)
+          } else {
+            // A host without the atomic creator cannot honour all-or-none, so it must not create anything: fail closed rather than fall back to one by one.
+            outcome = { ok: false, created: [], proposed: proposals.length, refused: [{ index: -1, title: '(whole proposal)', code: 'no_atomic_creator', message: 'this host cannot create a generated split all-or-none' }] }
+          }
+          if (outcome.ok === true) {
+            results.push({ type: 'create_children', status: 'created', parent: parent.id, created: outcome.created.length, proposed: outcome.proposed })
+          } else {
+            const at = Date.now()
+            const reason = partialRefusalMessage(outcome.refused, outcome.proposed).slice(0, 500)
+            await store.mutate(state => {
+              const target = state.tasks.find(entry => entry.id === parent.id)
+              if (target === undefined) return
+              target.blocked = { at, by: 'System', reason, until: 'human-decision' }
+              target.blockedReason = reason
+              // The rationale is PRESERVED on the card itself (not only in a transient log): what was proposed, what was refused and why, and that nothing was created.
+              target.v8 = { ...(target.v8 ?? {}), split_refusal: { at, kind: 'partial_content_refusal', proposed: outcome.proposed, created: 0, refused: outcome.refused.slice(0, 10).map(item => ({ title: String(item.title ?? '').slice(0, 120), code: String(item.code ?? ''), message: String(item.message ?? '').slice(0, 300) })) } }
+              target.history = [...(target.history ?? []), { at, by: 'System', status: target.status, note: `create_children refused as a whole: ${reason}`.slice(0, 400) }]
+              target.comments = [...(target.comments ?? []), { id: `c-${at.toString(36)}-split`, author: 'System', body: `The proposed split was refused as a whole and NO sub-card was created.\n${outcome.refused.map(item => `- ${item.title || `card ${item.index + 1}`}: ${item.message}`).join('\n')}`.slice(0, 4000), at }]
             })
+            results.push({ type: 'create_children', status: 'refused', code: 'partial_content_refusal', parent: parent.id, created: 0, proposed: outcome.proposed, refused: outcome.refused })
           }
         }
       }
@@ -527,6 +550,7 @@ export async function runEffects(store, effects, { byName = 'System' } = {}) {
     }
   }
   if ((effects ?? []).length > 0) emitEvent('v8/effects', { count: effects.length })
+  return results
 }
 
 export { changeRequestOf, normalizePr, sendAlert }

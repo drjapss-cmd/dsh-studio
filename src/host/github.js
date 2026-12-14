@@ -12,6 +12,7 @@
 //
 // Pure of the store: fetch is injectable so every behaviour is unit-testable offline.
 
+import { isSha40 } from './card-contract.js'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
 export class GithubError extends Error {
@@ -276,7 +277,7 @@ export async function postCommitStatus(config, project, sha, { state, context, d
 export async function triggerTestDeploy(config, project, task, sha, deps = {}) {
   const cfg = project.testDeploy ?? sanitizeTestDeploy(null)
   if (cfg.mode === 'off') throw new GithubError('deploy_off', 'TEST deployment is not configured for this repository', 409)
-  if (!/^[0-9a-f]{6,64}$/i.test(String(sha))) throw new GithubError('bad_sha', 'A verified commit SHA is required to deploy')
+  if (!isSha40(sha)) throw new GithubError('bad_sha', 'A verified, full 40-character lowercase commit SHA is required to deploy')
   if (cfg.mode === 'workflow_dispatch') {
     await githubRequest(config, project, `/actions/workflows/${encodeURIComponent(cfg.workflow)}/dispatches`, {
       method: 'POST',

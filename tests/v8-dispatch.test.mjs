@@ -11,6 +11,7 @@ import { configureIntegrations } from '../src/host/integrations.js'
 import { SecretStore, StudioStore } from '../src/host/store.js'
 import { sanitizeV8Card } from '../src/host/v8-card.js'
 import { submitEvent } from '../src/host/v8-gateway.js'
+import { sha, withProvenReviewers } from './helpers/p02.mjs'
 
 function makeTask(overrides = {}) {
   return {
@@ -34,6 +35,7 @@ async function harness(t, { tasks, repoPath = '', memory = {}, provider = undefi
     state.config.agents.maxConcurrent = 2
     state.config.agents.workspaceDir = dir
     state.config.agents.isolation = 'none'
+    withProvenReviewers(state.config)
     state.config.v8.memory = { ...state.config.v8.memory, ...memory }
     if (routing !== undefined) state.config.v8.routing = routing
     if (repoPath !== '') state.config.projects = [{ id: 'p1', name: 'P1', repoPath, services: [], repos: [] }]
@@ -130,7 +132,7 @@ test('memory: ONLY a required safety rule that fails to load stops the run (card
 
 test('review runs are isolated: cross-family reviewer, fresh session each run, zero builder history, memory.enabled=false', async t => {
   const builderNote = { id: 'c1', author: 'Developer', body: 'SECRET BUILDER REASONING', at: 1 }
-  const task0 = { status: 'review', role: 'architect', comments: [builderNote], handoff: { decision: 'BUILDER HANDOFF TEXT', assumptions: '', openQuestions: '', risks: '', impactScope: '' }, v8: sanitizeV8Card({ card_goal: 'g', acceptance_criteria: ['a'], boundaries: { never: 'x' }, builder_agent: 'AGT-CODEX-BUILDER', head_commit_sha: '7c1e9b4d', retry_count: 0 }), dispatch: { status: 'review', state: 'done', sessionId: 'studio-t-1-architect', at: 1 } }
+  const task0 = { status: 'review', role: 'architect', comments: [builderNote], handoff: { decision: 'BUILDER HANDOFF TEXT', assumptions: '', openQuestions: '', risks: '', impactScope: '' }, v8: sanitizeV8Card({ card_goal: 'g', acceptance_criteria: ['a'], boundaries: { never: 'x' }, builder_agent: 'AGT-CODEX-BUILDER', head_commit_sha: sha('head-1'), retry_count: 0 }), dispatch: { status: 'review', state: 'done', sessionId: 'studio-t-1-architect', at: 1 } }
   const { dispatcher, delivered, created, task } = await harness(t, { tasks: [task0] })
   await dispatcher.tick()
   assert.equal(delivered.length, 1)

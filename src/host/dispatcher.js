@@ -21,6 +21,7 @@ import { compactTight, compactionAvailability, dispatcherDeps, healContexts } fr
 import { planDispatch } from './dispatch-order.js'
 import { emitEvent } from './events.js'
 import { runAutoComplete } from './auto-accept.js'
+import { autoAcceptAllowed } from './execution-policy.js'
 import { loadTeamMemory, teamMemoryBlock } from './team-memory.js'
 import { STUDIO_WORKSPACE_TITLE, dispatchDirFor, projectContext, workspaceAttachPlan } from './dispatch-cwd.js'
 import { mkdir, readdir, rename, stat } from 'node:fs/promises'
@@ -562,7 +563,7 @@ export class Dispatcher {
     await this.escalateOverdue()
     let state = this.store.snapshot()
     // Auto-acceptance is OFF in v8: Done is reached only through the human release approval after TEST (config.v8.autoAccept).
-    if (state.config.v8?.autoAccept === true && (await runAutoComplete(this, state, host.taskExitGate)) > 0) state = this.store.snapshot()
+    if (autoAcceptAllowed() && (await runAutoComplete(this, state, host.taskExitGate)) > 0) state = this.store.snapshot()
     const cfg = state.config.agents
     if (!cfg.enabled) return
     // 卡被删掉后，替它跑着的槽位要自己收回来，否则并发名额会被幽灵会话占死。

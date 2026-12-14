@@ -39,6 +39,19 @@ import { RequirementsPage } from './studio/pages/requirements.js'
 import { createProjectsPage } from './studio/pages/projects.js'
 import { ReleasesPage } from './studio/pages/releases.js'
 import { AnalyticsPage } from './studio/pages/analytics.js'
+import { HASH_PREFIX, defaultRoute, legacyTabFor, parsePath, routeForTab, toHash } from './studio/hm/routes.js'
+import { loadPinned, loadShellMode, sanitizePinned, savePinned, saveShellMode } from './studio/hm/nav.js'
+import { railBadges } from './studio/hm/fixtures.js'
+import { HeyMogulShell } from './studio/hm/shell.js'
+import { AppsDirectory, RouteProblem, SurfaceScaffold } from './studio/hm/scaffolds.js'
+import { ProjectFrame, ProjectionBar } from './studio/hm/project-frame.js'
+import { ProjectsPage } from './studio/hm/projects-page.js'
+import { TeamPage } from './studio/hm/panel-team.js'
+import { CommandPage } from './studio/hm/panel-inbox.js'
+import { createRouteMemory, defaultPathFor, shouldClaimRoute, targetPanelForRoute } from './studio/hm/native-panels.js'
+import { hostBridge } from './studio/hm/host-bridge.js'
+import { hostMenuModel } from './studio/hm/host-model.js'
+import { AutomationPage, HostCapabilitiesPane, runHostEntry, useHostBridgeVersion } from './studio/hm/host-panels.js'
 
 /**
  * dsh-studio — browser half.
@@ -1028,7 +1041,7 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
      */
 
 
-    function Settings({ state, onChanged, initialSection, onSection, suggestCosts }) {
+    function Settings({ state, onChanged, initialSection, onSection, suggestCosts, hostScope, hostGroup, hostNavigate }) {
       const config = state.config
       const [form, setForm] = React.useState({
         boardTitle: config.board.title,
@@ -1198,6 +1211,8 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
         { id: 'ldap', label: 'Unified Sign-in (LDAP)', count: config.ldap?.enabled === true ? (config.ldap?.requireLogin === true ? 'Required' : 'On') : 0 },
         { id: 'access', label: 'Permissions & Audit', count: (config.access?.members ?? []).length },
         { id: 'storage', label: 'Data & Backup', count: state.storage?.snapshots ?? 0 },
+        { group: 'DSH host' },
+        { id: 'host', label: 'DSH host capabilities' },
       ]
 
       const paneFor = id => {
@@ -1212,6 +1227,7 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
         if (id === 'access') return h(AccessPanel, { state, config, onChanged })
         if (id === 'ldap') return h(LdapPanel, { config, onChanged })
         if (id === 'storage') return h(StoragePanel, { state, onChanged })
+        if (id === 'host') return h(HostCapabilitiesPane, { scope: hostScope, group: hostGroup, navigate: hostNavigate })
         if (id === 'github') return h(GithubPanel, { config, onChanged })
         if (id === 'alerts') return h(AlertsPanel, { config, onChanged })
         if (id === 'regulated') return h(RegulatedPanel, { config, onChanged })
@@ -1611,12 +1627,73 @@ function installKeyboardActivation() {
     const TAB_ON = TAB_BASE + ' bg-background-primary-default font-semibold text-text-primary shadow-sm'
     const TAB_OFF = TAB_BASE + ' text-text-secondary hover:text-text-primary'
 
+    const hmRailNoSubscribe = () => () => {}
+    const hmRailInactive = () => false
+    const hmNativeMemory = createRouteMemory()
     function StudioPage(props) {
       // The bundled build swaps in the shadcn login card; the standalone artifact
       // (no build step) keeps the hand-written one below.
       const LoginGateView = props?.loginGate ?? LoginGate
       const { state, error, reload } = useStudio()
-      const [tab, setTab] = React.useState('dashboard')
+      /* ── HeyMogul shell (P01) ─────────────────────────────────────────────────────────────────────────────
+         The host owns the page URL, so the canonical HeyMogul route lives in a namespaced hash (#hm:/w/…/l/…/inbox).
+         `tab` / `setTab` keep their names and meaning: in the HeyMogul layout `tab` is DERIVED from the route (the existing DSH page the route
+         renders, or '' for a HeyMogul surface) and `setTab(x)` NAVIGATES to the route that opens that page, so every existing
+         call site (palette, dashboard links, board links) keeps working without being rewritten. */
+      const hmStorage = (() => { try { return window.localStorage } catch { return null } })()
+      const [shellMode, setShellModeState] = React.useState(() => loadShellMode(hmStorage))
+      const hmActive = shellMode === 'heymogul'
+      const setShellMode = next => { setShellModeState(next); saveShellMode(hmStorage, next) }
+      const [hmHash, setHmHash] = React.useState(() => { try { return window.location.hash } catch { return '' } })
+      React.useEffect(() => {
+        const sync = () => setHmHash(window.location.hash)
+        window.addEventListener('hashchange', sync)
+        return () => window.removeEventListener('hashchange', sync)
+      }, [])
+      const hmOurs = String(hmHash).startsWith(HASH_PREFIX)
+      const hmParsed = React.useMemo(() => (hmOurs ? parsePath(hmHash) : { ...defaultRoute(), fallback: 'no_hash' }), [hmHash, hmOurs])
+      const hmRoute = hmParsed.ok ? hmParsed : defaultRoute()
+      /* Host-native composition: this page is ONE host panel (props.nativePanel = its id). The host's sidebar row selected it; keep the #hm: route in step with that
+         (claim the destination's front door once if the route is left over from another panel; afterwards, a link to another destination switches the host panel). */
+      const nativePanel = String(props?.nativePanel ?? '')
+      /* Rail composition (?hmNav=rail): props.rail = { active(), subscribe() } says whether the HeyMogul rail (not the host rows) is the navigation; it turns false when the host refused
+         the sidebar swap and main.jsx fell back to host rows. props.railLeftPanel is the pinned Apps panel, drawn inside THIS page's own region. */
+      const railOn = React.useSyncExternalStore(props?.rail?.subscribe ?? hmRailNoSubscribe, props?.rail?.active ?? hmRailInactive, props?.rail?.active ?? hmRailInactive) === true
+      const hmNativeClaimed = React.useRef(false)
+      /* How a page link to another destination switches destination: a host PANEL in native composition (the default below), the host's own `openView` in Session composition
+         (props.switchPanel, set by session-views.js: there the destinations are tabs of one Session, not panels). */
+      const nativeSwitch = typeof props?.switchPanel === 'function' ? props.switchPanel : target => { hostBridge().get('layout')?.selectPanel(target) }
+      const hmRouteMemory = hmNativeMemory // one per browser tab (module scope below the factory): survives the panel remount a host row switch causes
+      const hmScope = { workspaceId: hmRoute.workspaceId, locationId: hmRoute.locationId }
+      const hmNavigate = path => {
+        const next = toHash(path)
+        try { if (window.location.hash === next) setHmHash(next); else window.location.hash = next } catch { setHmHash(next) }
+      }
+      React.useEffect(() => {
+        if (nativePanel === '' || !hmActive) return
+        if (!hmNativeClaimed.current) {
+          hmNativeClaimed.current = true
+          // a deep link into this panel wins; otherwise return to where this destination was LAST left (same scope), else its front door
+          const front = hmRouteMemory.restore(nativePanel, hmScope)
+          if (front !== '' && shouldClaimRoute(nativePanel, hmRoute)) hmNavigate(front)
+          return
+        }
+        hmRouteMemory.remember(nativePanel, hmRoute)
+        const target = targetPanelForRoute(nativePanel, hmRoute)
+        if (target !== '') { try { nativeSwitch(target) } catch { /* the host refused (panel not registered): stay where we are */ } }
+      }, [nativePanel, hmActive, hmRoute.surfaceId, hmRoute.workspaceId, hmRoute.locationId])
+      const [hmPinned, setHmPinnedState] = React.useState(() => loadPinned(hmStorage))
+      const setHmPinned = next => { const clean = sanitizePinned(next); setHmPinnedState(clean); savePinned(hmStorage, clean) }
+      useHostBridgeVersion()
+      /* authUser() is read from storage on every render, so a sign-out that changes nothing in React state would leave the old identity on screen
+         (the state signature is unchanged, so reload() does not re-render either). Bump this counter after any sign-out to repaint. */
+      const [, bumpAuth] = React.useReducer(count => count + 1, 0)
+      const [tabRaw, setTabRaw] = React.useState('dashboard')
+      const tab = hmActive ? legacyTabFor(hmRoute) : tabRaw
+      const setTab = next => {
+        if (hmActive) hmNavigate(routeForTab(next, hmRoute))
+        else setTabRaw(next)
+      }
       const [settingsSection, setSettingsSection] = React.useState('experts')
       /** 效能页点「补价目」带过来的模型名：跳到设置的成本面板并预填成空价目行。 */
       const [costSuggest, setCostSuggest] = React.useState([])
@@ -1757,11 +1834,126 @@ function installKeyboardActivation() {
         }
       }
 
+      /* The error banner is shared by both layouts. */
+      const errorBanner = error !== null
+        ? h('div', { className: 'flex-none border-b border-separator-border bg-background-primary-default px-5 py-2 text-caption-1-regular text-text-error-primary', 'data-load-error': '' }, error)
+        : null
+      /* One page switch for BOTH layouts: the classic tab bar and the HeyMogul outlet render the very same existing pages. */
+      const renderLegacyPage = (tab, opts = {}) => (
+        tab === 'board'
+                  ? h('div', { className: 'flex min-h-0 flex-1 flex-col', 'data-board-page': '' },
+                      h(Board, { state, initialProject: opts.project ?? boardProject, initialIssue: boardIssue, rootType: opts.rootType ?? '', projection: hmActive, onWip: async (status, current) => { const raw = await promptDialog(`WIP limit for this column (0 = unlimited, max 50)`, { title: 'WIP limit', defaultValue: String(current) }); if (raw === null) return; const value = Math.min(50, Math.max(0, Math.trunc(Number(String(raw).trim()) || 0))); try { await api('/columns/wip', { status, wip: value }); toast(value === 0 ? 'WIP limit removed' : `WIP limit set to ${value}`); await reload() } catch (cause) { toast(cause instanceof Error ? cause.message : String(cause), 'error') } }, onCreate: () => setCreating(true), onChanged: reload, onMove: moveTask, onOpen: setOpenId }),
+                    )
+                  : tab === 'dashboard'
+                    ? h(DashboardPage, { state, onOpenRequirement: () => setTab('requirements'), onOpenRelease: () => setTab('releases'), onOpenTask: setOpenId, onOpenBoard: filter => { setBoardIssue(String(filter?.issue ?? '')); setBoardProject(''); setTab('board') }, onOpenTarget: target => { if (target?.tab === 'settings') { setSettingsSection(String(target.section ?? 'health')); setTab('settings'); return } switchTab(String(target?.tab ?? 'board')) }, onOpenCases: () => setTab('cases') })
+                  : tab === 'requirements'
+                    ? h(RequirementsPage, { state, onOpenTask: setOpenId, onChanged: reload, createSignal: newReq, importSignal: importSpec, focusReq })
+                    : tab === 'cases'
+                      ? h(CasesPage, { state, onOpenTask: setOpenId, onOpenBoard: () => switchTab('board') })
+                    : tab === 'releases'
+                      ? h(ReleasesPage, { state, focusRelease, onOpenTask: setOpenId })
+                    : tab === 'projects'
+                      ? h(ProjectsOverview, { state, focusProject, onOpenTask: setOpenId, onOpenBoard: (project, issue) => { setBoardProject(String(project ?? '')); setBoardIssue(String(issue ?? '')); setTab('board') }, onOpenSettings: () => { setSettingsSection('projects'); setTab('settings') } })
+                      : tab === 'analytics'
+                        ? h(AnalyticsPage, { state, onOpenTask: setOpenId, onFixPrices: models => { setCostSuggest(Array.isArray(models) ? models : []); setSettingsSection('costs'); setTab('settings') } })
+                      : tab === 'market'
+                        ? h('div', { className: BODY, 'data-market-page': '' }, h(Market, { state, onChanged: reload }))
+                        : h('div', { className: BODY, 'data-settings-page': '' }, h(Settings, { key: hmActive ? `${hmRoute.query.section ?? ''}|${hmRoute.query.group ?? ''}` : 'classic', state, onChanged: reload, initialSection: hmActive && hmRoute.surfaceId === 'workspace-settings' && hmRoute.query.section ? hmRoute.query.section : settingsSection, onSection: setSettingsSection, suggestCosts: costSuggest, hostScope: hmScope, hostGroup: hmRoute.query.group ?? '', hostNavigate: hmNavigate }))
+      )
+      /* ── controls that used to live ONLY in the old top bar, now in the HeyMogul chrome ───────────────────────
+         Same handlers, same permission boundaries: sign in opens the existing login overlay (no new login), sign out calls the same
+         endpoint, the exports are the same links, refresh is the same reload, the theme is the same stored preference. */
+      const signOut = async () => {
+        try { await api('/auth/logout', {}) } catch { /* session may have expired */ }
+        setSessionToken('')
+        setAuthUser(null)
+        setShowLogin(false)
+        bumpAuth()
+        void reload()
+      }
+      const defaultPassword = state.config.localAuth?.mustChange === true
+      const hmIdentity = authUser() === null
+        ? {
+            tone: 'admin',
+            label: `Super admin ${state.config.localAuth?.username ?? 'admin'}${defaultPassword ? ' · default password' : ''}`,
+            title: `When LDAP is not configured the platform runs as the super admin by default and no sign-in is needed; write actions and audit logs are recorded under it${defaultPassword ? '. The default password admin is still in use, please change it in "Settings → Unified sign-in"' : ''}`,
+          }
+        : {
+            tone: 'user',
+            label: `${authUser()?.name ?? authUser()?.id}${authUser()?.source === 'local' && defaultPassword ? ' · default password' : ''}`,
+            title: `Signed in: ${authUser()?.id ?? ''}${authUser()?.source === 'local' && defaultPassword ? ' (still the default password; change it in "Settings → Unified sign-in")' : ''}`,
+          }
+      const hmAuthActions = authUser() === null
+        ? [{ id: 'sign-in', label: 'Sign in', hint: 'Sign in with a directory account or the local super admin account', onSelect: () => setShowLogin(true) }]
+        : [{ id: 'sign-out', label: 'Sign out', hint: 'Sign out of the current account (returns to the super admin identity)', onSelect: () => { void signOut() } }]
+      const hmWorkspaceActions = [
+        { id: 'refresh', label: 'Refresh data', hint: 'Reload the board and requirements', onSelect: () => { void reload() } },
+        { id: 'export-tasks', label: 'Export cards CSV', hint: 'The cards on the board; opens directly in Excel', href: '/studio-api/export/tasks.csv' },
+        { id: 'export-requirements', label: 'Export requirements CSV', hint: 'Requirements and exit-gate status', href: '/studio-api/export/requirements.csv' },
+      ]
+      const hmHostActions = hostMenuModel(hostBridge(), hmScope).map(row => ({ ...row, onSelect: () => { void runHostEntry(row.id) } }))
+      const hmAppearance = { value: theme, options: THEMES.map(([id, label]) => ({ id, label })), onChange: next => setTheme(setThemeName(next)) }
+      const hmHeaderExtras = h(React.Fragment, null,
+        h(RunTray, { state, onOpenTask: id => setOpenId(id) }),
+        /* Session composition only (props.workbench): the host right drawer beside the page, opened on the Inspector. */
+        typeof props?.workbench?.open === 'function'
+          ? h(Button, {
+              variant: 'ghost',
+              size: 'sm',
+              'data-hm-open-workbench': '',
+              title: 'Open the host right drawer on the Inspector (the card that is open in this page)',
+              onClick: () => { const opened = props.workbench.open(); if (opened?.ok === false) toast(opened.message ?? 'The host right drawer is not available here.', 'error') },
+            }, 'Open workbench')
+          : null,
+        (state.integrations?.broken ?? 0) > 0
+          ? h(Button, {
+              variant: 'ghost',
+              size: 'sm',
+              className: '!border !border-status-rose-text/40 !bg-status-rose-background !text-status-rose-text hover:!bg-status-rose-background/80 focus-visible:!ring-status-rose-text',
+              'data-integration-alert': String(state.integrations.broken),
+              'data-hm-health-alert': String(state.integrations.broken),
+              title: (state.integrations.channels ?? []).filter(item => item.state === 'error').map(item => `${item.label}: ${item.lastError}`).join('\n'),
+              onClick: () => { setSettingsSection('health'); setTab('settings') },
+            }, `Integration errors ${state.integrations.broken}`)
+          : null)
+      const hmCreateActions = [
+        { id: 'new-requirement', label: 'New requirement', hint: 'Requirement → feature points → cards', onSelect: () => { setTab('requirements'); setNewReq(n => n + 1) } },
+        { id: 'new-task', label: 'New task', hint: 'Create a card directly on the board', onSelect: () => setCreating(true) },
+        { id: 'import-spec', label: 'Import Spec (.md / .zip)', hint: 'Create cards from a structured Markdown spec', onSelect: () => { setTab('requirements'); setImportSpec(n => n + 1) } },
+      ]
+      /* The HeyMogul outlet: existing DSH pages where a route maps onto one, otherwise a labelled scaffold for the prompt that implements it. */
+      const renderHmContent = () => {
+        if (hmOurs && !hmParsed.ok) return h(RouteProblem, { result: hmParsed, navigate: hmNavigate })
+        const surfaceId = hmRoute.surfaceId
+        const rootType = surfaceId === 'processes' ? 'process' : (surfaceId === 'projects' || surfaceId === 'project') ? 'pm_project' : ''
+        const project = (state.config.projects ?? []).some(entry => entry.id === hmRoute.params.projectId) ? hmRoute.params.projectId : ''
+        if (surfaceId === 'project') {
+          return h(ProjectFrame, { route: hmRoute, navigate: hmNavigate, projects: state.config.projects ?? [], state, onOpenWorkItem: id => setOpenId(id), showPreview: true, onRetry: () => { void reload() } }, tab === 'board' ? renderLegacyPage('board', { rootType, project }) : null)
+        }
+        if (surfaceId === 'projects' && tab === 'projects') {
+          return h(ProjectsPage, { route: hmRoute, navigate: hmNavigate, state, onRetry: () => { void reload() } })
+        }
+        if (tab === 'board') {
+          return h(React.Fragment, null, h(ProjectionBar, { route: hmRoute, navigate: hmNavigate }), renderLegacyPage('board', { rootType, project }))
+        }
+        if (tab !== '') return renderLegacyPage(tab, { rootType })
+        if (surfaceId === 'automation') return h(AutomationPage, { route: hmRoute, navigate: hmNavigate })
+        if (surfaceId === 'apps' || surfaceId === 'app') return h(AppsDirectory, { route: hmRoute, navigate: hmNavigate })
+        if (surfaceId === 'team' || surfaceId === 'team-routing') return h(TeamPage, { route: hmRoute, navigate: hmNavigate })
+        if (surfaceId === 'inbox') return h(CommandPage, { route: hmRoute, navigate: hmNavigate })
+        return h(SurfaceScaffold, { route: hmRoute, navigate: hmNavigate })
+      }
+
       return h('div', { 'data-dsh-studio': '', 'data-theme': resolvedTheme },
         h('style', null, CSS),
         h(DialogHost, null),
         h(ToastHost, null),
-        h('div', { className: TOPBAR, 'data-topbar': '' },
+        hmActive ? null : h('div', {
+          className: 'flex-none border-b border-amber-200 bg-amber-50 px-4 py-1 text-xs font-semibold text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200',
+          role: 'note',
+          'data-hm-dev-fallback': '',
+        }, 'DEVELOPMENT FALLBACK: classic DSH layout, enabled only by the hm.demo.shell = "classic" browser key. This is not the HeyMogul experience; remove the key to leave it.'),
+        hmActive ? null : h('div', { className: TOPBAR, 'data-topbar': '' },
           h('div', { className: TOPBAR_ROW },
             h('div', { className: BRAND, 'data-brand': '' },
               h('span', { className: BRAND_MARK, 'aria-hidden': 'true' }, '◈'),
@@ -1785,13 +1977,7 @@ function installKeyboardActivation() {
                     variant: 'ghost',
                     size: 'sm',
                     'data-action': 'logout',
-                    onClick: async () => {
-                      try { await api('/auth/logout', {}) } catch { /* session may have expired */ }
-                      setSessionToken('')
-                      setAuthUser(null)
-                      setShowLogin(false)
-                      void reload()
-                    },
+                    onClick: signOut,
                   }, 'Sign out')),
               (() => {
                 const Seg = kit('SegGroup')
@@ -1816,6 +2002,7 @@ function installKeyboardActivation() {
                 h('summary', { className: 'flex h-8 cursor-pointer list-none items-center rounded-lg px-2 text-body-2-medium text-text-secondary hover:bg-background-secondary-default [&::-webkit-details-marker]:hidden', title: 'More actions' }, '⋯'),
                 h('div', { className: MENU_SHELL, role: 'menu' },
                   h('button', { type: 'button', role: 'menuitem', className: MENU_ROW, 'data-action': 'refresh', onClick: () => void reload() }, 'Refresh data'),
+                  h('button', { type: 'button', role: 'menuitem', className: MENU_ROW, 'data-hm-heymogul-toggle': '', title: 'Leave the development fallback and return to the HeyMogul layout', onClick: () => setShellMode('heymogul') }, 'Leave development fallback'),
                   h('a', {
                     className: MENU_ROW,
                     role: 'menuitem',
@@ -1926,28 +2113,31 @@ function installKeyboardActivation() {
                       : 'Internal plugin marketplace'),
           ),
         ),
-        error !== null
-          ? h('div', { className: 'flex-none border-b border-separator-border bg-background-primary-default px-5 py-2 text-caption-1-regular text-text-error-primary', 'data-load-error': '' }, error)
-          : null,
-        tab === 'board'
-          ? h('div', { className: 'flex min-h-0 flex-1 flex-col', 'data-board-page': '' },
-              h(Board, { state, initialProject: boardProject, initialIssue: boardIssue, onWip: async (status, current) => { const raw = await promptDialog(`WIP limit for this column (0 = unlimited, max 50)`, { title: 'WIP limit', defaultValue: String(current) }); if (raw === null) return; const value = Math.min(50, Math.max(0, Math.trunc(Number(String(raw).trim()) || 0))); try { await api('/columns/wip', { status, wip: value }); toast(value === 0 ? 'WIP limit removed' : `WIP limit set to ${value}`); await reload() } catch (cause) { toast(cause instanceof Error ? cause.message : String(cause), 'error') } }, onCreate: () => setCreating(true), onChanged: reload, onMove: moveTask, onOpen: setOpenId }),
-            )
-          : tab === 'dashboard'
-            ? h(DashboardPage, { state, onOpenRequirement: () => setTab('requirements'), onOpenRelease: () => setTab('releases'), onOpenTask: setOpenId, onOpenBoard: filter => { setBoardIssue(String(filter?.issue ?? '')); setBoardProject(''); setTab('board') }, onOpenTarget: target => { if (target?.tab === 'settings') { setSettingsSection(String(target.section ?? 'health')); setTab('settings'); return } switchTab(String(target?.tab ?? 'board')) }, onOpenCases: () => setTab('cases') })
-          : tab === 'requirements'
-            ? h(RequirementsPage, { state, onOpenTask: setOpenId, onChanged: reload, createSignal: newReq, importSignal: importSpec, focusReq })
-            : tab === 'cases'
-              ? h(CasesPage, { state, onOpenTask: setOpenId, onOpenBoard: () => switchTab('board') })
-            : tab === 'releases'
-              ? h(ReleasesPage, { state, focusRelease, onOpenTask: setOpenId })
-            : tab === 'projects'
-              ? h(ProjectsOverview, { state, focusProject, onOpenTask: setOpenId, onOpenBoard: (project, issue) => { setBoardProject(String(project ?? '')); setBoardIssue(String(issue ?? '')); setTab('board') }, onOpenSettings: () => { setSettingsSection('projects'); setTab('settings') } })
-              : tab === 'analytics'
-                ? h(AnalyticsPage, { state, onOpenTask: setOpenId, onFixPrices: models => { setCostSuggest(Array.isArray(models) ? models : []); setSettingsSection('costs'); setTab('settings') } })
-              : tab === 'market'
-                ? h('div', { className: BODY, 'data-market-page': '' }, h(Market, { state, onChanged: reload }))
-                : h('div', { className: BODY, 'data-settings-page': '' }, h(Settings, { state, onChanged: reload, initialSection: settingsSection, onSection: setSettingsSection, suggestCosts: costSuggest })),
+        hmActive
+          ? h(HeyMogulShell, {
+              route: hmRoute,
+              navigate: hmNavigate,
+              badges: railBadges(),
+              pinned: hmPinned,
+              onPinnedChange: setHmPinned,
+              createActions: hmCreateActions,
+              onOpenPalette: () => { setPaletteAction(null); setPaletteOpen(true) },
+              theme: resolvedTheme,
+              headerExtras: hmHeaderExtras,
+              identity: hmIdentity,
+              authActions: hmAuthActions,
+              workspaceActions: hmWorkspaceActions,
+              hostActions: hmHostActions,
+              composition: nativePanel !== '' ? 'native' : undefined,
+              /* The universal right workbench (hm/workbench-views.js) on every HeyMogul page in the shell / native / rail compositions; NOT in session composition, where the host right drawer
+                 is the workbench (session-views.js passes props.workbench.open(), and a future `workbenchHost` marks the same thing). */
+              workbench: !props?.workbenchHost && typeof props?.workbench?.open !== 'function',
+              railMode: railOn,
+              railPanel: railOn && typeof props?.railLeftPanel === 'function' ? h(props.railLeftPanel, { route: hmRoute, navigate: path => hmNavigate(path), scope: hmScope }) : undefined,
+              hostPanel: { availability: hostBridge().availability('host-sidebar-toggle'), toggle: () => { hostBridge().run('host-sidebar-toggle') } },
+              appearance: hmAppearance,
+            }, errorBanner, renderHmContent())
+          : h(React.Fragment, null, errorBanner, renderLegacyPage(tab)),
         paletteOpen
           ? h(Palette, {
               state,
@@ -1978,7 +2168,7 @@ function installKeyboardActivation() {
           : null,
         /* key=id：切换卡片时强制重新挂载，否则 draft/plan/comment 这些本地 state 会沿用上一张卡的值 ——
            表现是在 B 卡里看到 A 卡的标题，点保存把 A 的标题写到 B 上。 */
-        openTask !== null ? h(Drawer, { key: openTask.id, task: openTask, state, onClose: () => setOpenId(null), onChanged: reload, onOpenTask: id => setOpenId(id), onOpenRequirement: id => { setOpenId(null); setFocusReq({ id, at: Date.now() }); setTab('requirements') } }) : null,
+        openTask !== null ? h(Drawer, { key: openTask.id, task: openTask, state, hmDetail: hmActive, hmRoute: hmActive ? hmRoute : null, hmNavigate: hmActive ? hmNavigate : null, onClose: () => setOpenId(null), onChanged: reload, onOpenTask: id => setOpenId(id), onOpenRequirement: id => { setOpenId(null); setFocusReq({ id, at: Date.now() }); setTab('requirements') } }) : null,
         creating ? h(NewTaskDialog, { state, onClose: () => setCreating(false), onCreated: reload }) : null,
         showLogin
           ? h(LoginGateView, {

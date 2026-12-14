@@ -7,6 +7,7 @@
 import { GatewayError, applyEvent } from './v8-events.js'
 import { projectOf, runEffects } from './integrations.js'
 import { testDeployConfigured } from './github.js'
+import { actualChangedPaths } from './changed-paths.js'
 
 /** Executable cases whose latest result is a failure (a red case must stop the card from reaching a human). */
 export function failedCaseCount(task) {
@@ -29,6 +30,14 @@ export async function submitEvent(store, event, options = {}) {
       return project !== undefined && testDeployConfigured(project)
     },
   }
+  // build.submitted on a card with an allowed write set is judged on the paths the commit REALLY changed (read from local git before the
+  // synchronous mutation), not on the builder's own list. `options.changedPaths` lets a test supply the reader.
+  if (event.name === 'build.submitted') {
+    const card = store.snapshot().tasks.find(entry => entry.id === String(event.payload?.card_id ?? '') || entry.code === String(event.payload?.card_id ?? ''))
+    if (card !== undefined && (card.v8?.write_set ?? []).length > 0) {
+      ctx.actualChanges = await (options.changedPaths ?? actualChangedPaths)(card, String(event.payload?.head_commit_sha ?? ''))
+    }
+  }
   try {
     await store.mutate(draft => {
       outcome = applyEvent(draft, event, { now: options.now, ctx })
@@ -43,9 +52,9 @@ export async function submitEvent(store, event, options = {}) {
     await Promise.resolve(options.audit({ by: event.actor || event.source, route: `v8:${event.name}`, level: 'write', status: 200, ok: true, summary: `${event.name} ${outcome.task.code || outcome.task.id}${outcome.duplicate ? ' (duplicate, ignored)' : ` → ${outcome.column}`}` })).catch(() => {})
   }
   // Side effects run after the commit and never roll it back.
-  if (!outcome.duplicate && outcome.effects.length > 0) await runEffects(store, outcome.effects, { byName: event.actor || 'System' })
+  const effectResults = !outcome.duplicate && outcome.effects.length > 0 ? await runEffects(store, outcome.effects, { byName: event.actor || 'System' }) : []
   const task = store.snapshot().tasks.find(entry => entry.id === outcome.task.id)
-  return { ok: true, duplicate: outcome.duplicate, card: task?.id ?? '', column: task?.status ?? '', retry_count: task?.v8?.retry_count ?? 0, current_job_id: task?.v8?.current_job_id ?? '', effects: outcome.effects.length }
+  return { ok: true, duplicate: outcome.duplicate, card: task?.id ?? '', column: task?.status ?? '', retry_count: task?.v8?.retry_count ?? 0, current_job_id: task?.v8?.current_job_id ?? '', effects: outcome.effects.length, ...(Array.isArray(effectResults) && effectResults.length > 0 ? { effect_results: effectResults } : {}) }
 }
 
 /** Map a GatewayError (or anything else) to an HTTP-ish { status, body }. */

@@ -182,6 +182,15 @@ export function modelFamily(model) {
   return value.split('/')[0] || 'unknown'
 }
 
+/** A provider receipt that reviewer memory is disabled AT THE PROVIDER: { provider_enforced: true, evidence_ref, checked_at }. Anything less is null (= unverified). */
+export function sanitizeMemoryProof(raw) {
+  if (raw === null || typeof raw !== 'object' || raw.provider_enforced !== true) return null
+  const evidenceRef = text(raw.evidence_ref, 300)
+  const checkedAt = Number(raw.checked_at)
+  if (evidenceRef === '' || !Number.isFinite(checkedAt) || checkedAt <= 0) return null
+  return { provider_enforced: true, evidence_ref: evidenceRef, checked_at: Math.round(checkedAt) }
+}
+
 export function sanitizeAgentProfiles(input) {
   const source = Array.isArray(input) && input.length > 0 ? input : DEFAULT_AGENT_PROFILES
   const out = []
@@ -205,7 +214,9 @@ export function sanitizeAgentProfiles(input) {
       fallback: text(raw?.fallback ?? fallback?.fallback, 120),
       family: text(raw?.family ?? fallback?.family, 40) || modelFamily(primary),
       temperature: Number.isFinite(Number(raw?.temperature)) ? Math.max(0, Math.min(2, Number(raw.temperature))) : 0,
-      memory: { enabled: memoryEnabled },
+      // `enabled` is a declaration (reviewers are always declared stateless). Only `proof` - a receipt that the PROVIDER enforces it - lets a real
+      // review run: see evidence-gates.reviewerMemoryStatus. No receipt = the execution path is UNVERIFIED and fails closed.
+      memory: { enabled: memoryEnabled, proof: sanitizeMemoryProof(raw?.memory?.proof) },
       maxContextPct: clampPct(raw?.maxContextPct, fallback?.maxContextPct ?? MAX_CONTEXT_PCT),
       // Agents never write the board directly. The flag exists only so the contract is explicit and testable.
       directBoardWrite: false,
@@ -284,8 +295,10 @@ export function sanitizeV8Config(raw) {
   const memory = input.memory !== null && typeof input.memory === 'object' ? input.memory : {}
   const timeout = Number(memory.timeoutMs)
   return {
-    enforceEvents: input.enforceEvents !== false,
-    autoAccept: input.autoAccept === true,
+    // The event gateway and the agent guard are not optional: there is no setting that turns them off.
+    enforceEvents: true,
+    // Automatic System acceptance is disabled for this demonstration and cannot be re-enabled by configuration (execution-policy.AUTO_ACCEPT_ENABLED).
+    autoAccept: false,
     securityReview: input.securityReview !== false,
     // The cap can be tightened but never loosened past the contract's 3.
     retryCap: Number.isInteger(Number(input.retryCap)) && Number(input.retryCap) >= 1 ? Math.min(RETRY_CAP, Number(input.retryCap)) : defaults.retryCap,

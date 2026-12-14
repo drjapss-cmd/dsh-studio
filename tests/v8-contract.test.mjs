@@ -98,11 +98,17 @@ test('34-column v8 row: every workbook column is present and filled from the car
   assert.equal(row.Deliverables, 'validator module')
 })
 
-test('nesting: Software Feature -> Requirement / Subtask and Marketing Task -> Subtask', () => {
+test('work type: the Work Type column shows the CANONICAL kind (legacy kinds map onto it); the old "Requirement / Subtask" vocabulary is gone', () => {
   const soft = toV8Row({ id: 'a', code: 'S-1', title: 'x', status: 'dev', domain: 'Software', type: 'dev', parent: 'S-0', v8: sanitizeV8Card({ parent_card_id: 'S-0' }) }, cfg)
   const mkt = toV8Row({ id: 'b', code: 'M-1', title: 'x', status: 'dev', domain: 'Marketing', type: 'ops', parent: 'M-0', v8: sanitizeV8Card({ parent_card_id: 'M-0' }) }, cfg)
-  assert.equal(soft['Work Type'], 'Requirement / Subtask')
-  assert.equal(mkt['Work Type'], 'Subtask')
+  // dev and ops are legacy kinds, stored as-is and presented as the canonical `story` (card-contract LEGACY_TYPE_MAP); nesting no longer renames them
+  assert.equal(soft['Work Type'], 'Story')
+  assert.equal(mkt['Work Type'], 'Story')
+  for (const type of ['epic', 'feature', 'story', 'task', 'bug', 'spike', 'idea', 'process', 'campaign', 'request']) {
+    const row = toV8Row({ id: 'c', code: 'C-1', title: 'x', status: 'dev', domain: 'Software', type, parent: 'C-0', v8: sanitizeV8Card({ parent_card_id: 'C-0' }) }, cfg)
+    assert.equal(row['Work Type'], type[0].toUpperCase() + type.slice(1), `${type} shows as itself, nested or not`)
+  }
+  for (const row of [soft, mkt]) assert.ok(!/subtask/i.test(row['Work Type']), 'no Subtask vocabulary in the Work Type column')
 })
 
 test('job resolution: the card mounts exactly one Job, by explicit current_job_id or by column + domain', () => {
@@ -175,7 +181,7 @@ import { jobBlock } from '../src/host/v8-prompt.js'
 const laneCard = (title, v8 = {}, extra = {}) => ({ id: 't-1', title, status: 'design', domain: 'Software', type: 'dev', tags: [], v8: sanitizeV8Card({ card_goal: 'g', acceptance_criteria: ['a'], boundaries: { never: 'x' }, ...v8 }), ...extra })
 
 test('lane routing: small low-risk work is Fast Lane; risk, features, big briefs, long estimates and parents are Slow Lane', () => {
-  assert.deepEqual(routeLane(laneCard('Fix typo in export header', { work_type: 'Task' })), { lane: 'Fast Lane', reason: 'small, low-risk work' })
+  assert.deepEqual(routeLane(laneCard('Fix typo in export header', { work_type: 'Task' })), { lane: 'Fast Lane', reason: 'small, low-risk work', overridden: false })
   assert.equal(routeLane(laneCard('Fix null currency crash', {}, { type: 'bug' })).lane, 'Fast Lane')
   assert.match(routeLane(laneCard('Change the billing schema', { work_type: 'Task' })).reason, /high risk/)
   assert.equal(routeLane(laneCard('Change the billing schema', { work_type: 'Task' })).lane, 'Slow Lane')
@@ -183,8 +189,14 @@ test('lane routing: small low-risk work is Fast Lane; risk, features, big briefs
   assert.equal(routeLane(laneCard('x', { work_type: 'Task', acceptance_criteria: Array.from({ length: 7 }, (_, i) => `c${i}`) })).lane, 'Slow Lane')
   assert.equal(routeLane(laneCard('x', { work_type: 'Task', est_duration_min: 30 })).lane, 'Slow Lane')
   assert.equal(routeLane(laneCard('x', { work_type: 'Task' }), { hasChildren: true }).lane, 'Slow Lane')
-  assert.deepEqual(routeLane(laneCard('x', { work_type: 'Task', execution_lane: 'Slow Lane' })), { lane: 'Slow Lane', reason: 'set on the card' }, 'an explicit lane always wins')
-  assert.equal(workTypeOf(laneCard('x', {}, { domain: 'Marketing', type: 'ops' })), 'Task')
+  assert.deepEqual(routeLane(laneCard('x', { work_type: 'Task', execution_lane: 'Slow Lane' })), { lane: 'Slow Lane', reason: 'set on the card', overridden: false }, 'an explicit lane wins when nothing requires handling')
+  assert.deepEqual(routeLane(laneCard('x', { work_type: 'Task', execution_lane: 'Fast Lane' })), { lane: 'Fast Lane', reason: 'set on the card', overridden: false }, 'an explicit Fast Lane is honoured for small, unflagged work')
+  // ...but an explicit Fast Lane can NEVER suppress required handling
+  const fast = routeLane(laneCard('Change the billing schema', { work_type: 'Task', execution_lane: 'Fast Lane' }))
+  assert.deepEqual([fast.lane, fast.overridden], ['Slow Lane', true])
+  assert.match(fast.reason, /^Fast Lane refused: /)
+  assert.equal(workTypeOf(laneCard('x', {}, { domain: 'Marketing', type: 'ops' })), 'Story', 'legacy ops presents as its canonical kind (story)')
+  assert.equal(workTypeOf(laneCard('x', {}, { type: 'task' })), 'Task')
 })
 
 test('lane routing: pre-flight stores the lane; the Design Gate (when on) only holds Slow Lane or high-risk cards', async () => {
@@ -223,7 +235,7 @@ test('lane routing: the legacy move path honours the same exemption, and a Fast 
 test('public view exposes what the Table view needs: work type, resolved agent and model (primary / fallback / current)', () => {
   const task = laneCard('x', { retry_count: 0 }, { status: 'dev', domain: 'Software' })
   const view = publicV8(task, cfg)
-  assert.equal(view.work_type, 'Task')
+  assert.equal(view.work_type, 'Story', 'the fixture card is a legacy dev card, presented as its canonical kind')
   assert.equal(view.agent_id, 'AGT-CODEX-BUILDER')
   assert.deepEqual([view.model.gateway, view.model.current, view.model.primary, view.model.fallback, view.model.usedFallback], ['openrouter', 'openai/codex', 'openai/codex', 'anthropic/claude-sonnet-5.5', false])
   const retried = publicV8({ ...task, v8: { ...task.v8, retry_count: 1 } }, cfg)

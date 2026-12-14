@@ -8,19 +8,23 @@ import { sanitizeGithub, matchPrToCard, parseWebhook, verifySignature, getCiStat
 import { sanitizeAlerts, sendTestAlert } from '../alerts.js'
 import { PhiError, sanitizeRegulated, screenIntake } from '../regulated.js'
 import { findDomain, setDomainArchived, upsertDomain } from '../domains.js'
-import { applyImport, previewImport } from '../spec-import.js'
+import { applyImport, previewImport, validateImportPlan } from '../spec-import.js'
+import { mustScreen } from '../execution-policy.js'
+import { seedHeyMogulDemo } from '../demo-fixture.js'
 import { INTEGRATION, githubCall, githubConfigured, githubSync, healthReport, markHealth, openCardPullRequest, recordPullRequest, projectReady } from '../integrations.js'
 
-const INJECTED = ['applyConfig', 'createTask', 'publicState', 'readJsonBody', 'recordAudit', 'sendJson', 'upsertById', 'getSyncTimer']
+const INJECTED = ['applyConfig', 'createTask', 'createTasks', 'getDispatcher', 'publicState', 'readJsonBody', 'recordAudit', 'sendJson', 'upsertById', 'getSyncTimer']
 let host = {
   applyConfig: () => {},
   createTask: async () => ({}),
+  createTasks: undefined,
   publicState: () => ({}),
   readJsonBody: () => ({}),
   recordAudit: () => {},
   sendJson: () => {},
   upsertById: () => [],
   getSyncTimer: () => undefined,
+  getDispatcher: () => undefined,
 }
 
 /** v8 board gateway, registry, GitHub + alerts settings, and the signed webhook doors. */
@@ -103,7 +107,16 @@ export async function handleV8Route({ method, route, req, res, store, url }) {
     const experts = (Array.isArray(incoming.defaultExperts) ? incoming.defaultExperts : []).map(item => String(item ?? '').trim()).filter(Boolean)
     const missing = experts.filter(id => !(config.experts ?? []).some(entry => entry.id === id))
     if (missing.length > 0) throw new Error(`Unknown expert(s): ${missing.join(', ')}`)
-    await store.mutate(state => { state.config.domains = upsertDomain(state.config.domains, incoming) })
+    await store.mutate(state => {
+      const before = incoming.id ? (state.config.domains ?? []).find(entry => entry.id === String(incoming.id)) : undefined
+      state.config.domains = upsertDomain(state.config.domains, incoming)
+      const after = before === undefined ? undefined : state.config.domains.find(entry => entry.id === before.id)
+      if (before !== undefined && after !== undefined && before.name !== after.name) {
+        // A RENAME changes the label, never the identity: every card / requirement that carries this key (or still carries the old label) follows it.
+        const mine = item => String(item.domainKey ?? '') === after.id || (String(item.domainKey ?? '') === '' && String(item.domain ?? '').toLowerCase() === before.name.toLowerCase())
+        for (const item of [...state.tasks, ...(state.requirements ?? [])]) if (mine(item)) { item.domain = after.name; if ('domainKey' in item || state.tasks.includes(item)) item.domainKey = after.id }
+      }
+    })
     host.sendJson(res, 200, { ok: true, domains: store.snapshot().config.domains, state: host.publicState(store) })
     return true
   }
@@ -111,6 +124,16 @@ export async function handleV8Route({ method, route, req, res, store, url }) {
     const body = await host.readJsonBody(req)
     await store.mutate(state => { state.config.domains = setDomainArchived(state.config.domains, String(body.id ?? ''), body.archived !== false) })
     host.sendJson(res, 200, { ok: true, domains: store.snapshot().config.domains, state: host.publicState(store) })
+    return true
+  }
+
+  /* ── HeyMogul demo fixture: explicit, admin-only, idempotent, synthetic ─────────────────────────────────────────────────── */
+  if (method === 'POST' && route === '/demo/heymogul/seed') {
+    const actor = String(req.studioActor ?? 'User')
+    if (typeof host.createTasks !== 'function') { host.sendJson(res, 501, { ok: false, error: 'no_atomic_creator', message: 'This host cannot create the fixture all-or-none.' }); return true }
+    const result = await seedHeyMogulDemo(store, { createTasks: host.createTasks, applyConfig: host.applyConfig, upsertById: host.upsertById, submitEvent })
+    await host.recordAudit(store, { by: actor, route: '/demo/heymogul/seed', level: 'write', status: result.refused === undefined ? 200 : 422, ok: result.refused === undefined, summary: result.seeded ? `Seeded the synthetic HeyMogul demo (${result.created} cards)` : String(result.reason ?? 'not seeded').slice(0, 200) })
+    host.sendJson(res, result.refused === undefined ? 200 : 422, { ok: result.refused === undefined, ...result, state: host.publicState(store) })
     return true
   }
 
@@ -128,13 +151,26 @@ export async function handleV8Route({ method, route, req, res, store, url }) {
       column: item.column, status_reason: item.status_reason, job: item.current_job_id, job_name: item.job_name, lane: item.execution_lane, agent: item.agent, model: item.model,
       goal: item.card_goal, acceptance_criteria: item.acceptance_criteria, deliverables: item.deliverables, boundaries: item.boundaries, context_index_ref: item.context_index_ref,
       context_tags: item.context_tags, historical: item.historical, risk: item.risk, duplicate: item.duplicate, warnings: item.warnings, source: item.source,
+      // The dry run's verdict, from the SAME validators apply uses: ok | refused | blocked | skipped, with the reason a person needs.
+      verdict: item.verdict ?? 'ok', refusal: item.refusal ?? '', notes: item.notes ?? [], dependency_problems: item.dependency_problems ?? [],
     }))
+    const project = String(body.project ?? '')
+    const requirementId = String(body.requirementId ?? '')
     if (body.dryRun !== false) {
-      host.sendJson(res, 200, { ok: true, dryRun: true, gate: preview.gate, files: preview.files, warnings: preview.warnings, count: preview.items.length, items: summary(preview.items) })
+      // The dry run asks the SAME questions apply will: placement and relations (validateImportPlan -> resolveRelationPatch, the function every card write ends in)
+      // and, for a regulated project, the same one boundary PHI screen. It writes nothing; apply stays fail closed on its own.
+      const counts = validateImportPlan(preview.items, { config: state.config, tasks: state.tasks, requirements: state.requirements ?? [], project, requirementId, force: body.force === true })
+      let screen = { status: 'not_required', code: '', message: '' }
+      if (mustScreen(state.config, project)) {
+        try { await screenIntake(state.config, project, preview.text); screen = { status: 'clean', code: '', message: '' } } catch (error) {
+          if (!(error instanceof PhiError)) throw error
+          screen = { status: 'refused', code: error.code, message: error.message }
+        }
+      }
+      host.sendJson(res, 200, { ok: true, dryRun: true, gate: preview.gate, files: preview.files, warnings: preview.warnings, count: preview.items.length, counts, screen, can_apply: screen.status !== 'refused', items: summary(preview.items) })
       return true
     }
     const actor = String(req.studioActor ?? 'User')
-    const project = String(body.project ?? '')
     try {
       // ONE boundary PHI screen for the whole upload, only for regulated projects.
       await screenIntake(state.config, project, preview.text)
@@ -142,9 +178,9 @@ export async function handleV8Route({ method, route, req, res, store, url }) {
       if (error instanceof PhiError) { host.sendJson(res, 422, { ok: false, error: error.code, message: error.message }); return true }
       throw error
     }
-    const results = await applyImport(store, preview.items, { createTask: host.createTask, project, requirementId: String(body.requirementId ?? ''), by: actor, force: body.force === true })
+    const results = await applyImport(store, preview.items, { createTask: host.createTask, project, requirementId, by: actor, force: body.force === true })
     await host.recordAudit(store, { by: actor, route: '/spec/import', level: 'write', status: 200, ok: true, summary: `Imported ${results.filter(item => item.id).length} card(s) from ${name}` })
-    host.sendJson(res, 200, { ok: true, dryRun: false, gate: preview.gate, warnings: preview.warnings, created: results.filter(item => item.id).length, skipped: results.filter(item => item.skipped).length, results, items: summary(preview.items), state: host.publicState(store) })
+    host.sendJson(res, 200, { ok: true, dryRun: false, gate: preview.gate, warnings: preview.warnings, created: results.filter(item => item.id).length, skipped: results.filter(item => item.skipped).length, refused: results.filter(item => item.refused).length, blocked: results.filter(item => item.blocked).length, results, items: summary(preview.items), state: host.publicState(store) })
     return true
   }
 
@@ -160,6 +196,8 @@ export async function handleV8Route({ method, route, req, res, store, url }) {
         if (payload.reviewed_by === undefined || name === 'human.release_approved' || name === 'human.rejected') payload.reviewed_by = actor
       }
       const result = await submitEvent(store, { name, payload, source: 'human', actor, rawBytes: req.__studioRawBody?.length }, { humanName: actor, audit: auditFor(store) })
+      // A cancelled card keeps all its evidence; its running session (if any) is wrapped up so it does not keep a slot.
+      if (name === 'card.cancelled' && result.duplicate !== true) host.getDispatcher?.()?.abortTask?.(result.card, undefined, actor)
       host.sendJson(res, 200, { ...result, state: host.publicState(store) })
     } catch (error) {
       fail(res, error)

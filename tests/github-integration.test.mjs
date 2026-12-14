@@ -10,6 +10,7 @@ import {
   postCommitStatus, sanitizeGithub, sanitizeTestDeploy, testDeployConfigured, triggerTestDeploy, verifySignature,
 } from '../src/host/github.js'
 import { mergePullRequest } from '../src/host/integrations.js'
+import { sha } from './helpers/p02.mjs'
 
 /** fetch stub: records calls, answers with `answer(url, call)` ({ status, json, text }) or throws an Error. */
 function stubFetch(answer = () => ({ status: 200, json: {} })) {
@@ -330,7 +331,7 @@ test('branchNameFor: slugged, bounded, safe characters only', () => {
 
 /* ── TEST deploy ────────────────────────────────────────────────────────── */
 
-const SHA = 'abc1234def5678'
+const SHA = sha('deploy-head')
 const webhookProject = (extra = {}) => project({ testDeploy: sanitizeTestDeploy({ mode: 'webhook', webhookUrl: 'https://deploy.example.com/hook', ...extra }) })
 
 test('triggerTestDeploy (webhook): POSTs card + sha to the runner and returns the test_deploy_url from its answer', async () => {
@@ -380,8 +381,11 @@ test('triggerTestDeploy: refuses mode "off" without touching the network', async
 
 test('triggerTestDeploy: requires a real commit SHA', async () => {
   const stub = stubFetch()
-  for (const sha of ['', 'main', 'abc', 'zzzzzzzz', 'abc123; rm -rf /', undefined]) {
-    await assert.rejects(() => triggerTestDeploy(config(), webhookProject(), { id: 't-1' }, sha, { fetch: stub.fetch }), err => err.code === 'bad_sha', String(sha))
+  // a deploy binding is a FULL lowercase 40-hex SHA: abbreviated (even a valid-looking 7 or 12), uppercase, padded, 64-hex and injection-shaped values are refused
+  const good = sha('deploy-head')
+  const bad = ['', 'main', 'abc', 'zzzzzzzz', 'abc123; rm -rf /', undefined, null, 1234, good.slice(0, 7), good.slice(0, 12), good.slice(0, 39), `${good}0`, good.toUpperCase(), ` ${good}`, `${good}\n`, `${good}${good.slice(0, 24)}`]
+  for (const value of bad) {
+    await assert.rejects(() => triggerTestDeploy(config(), webhookProject(), { id: 't-1' }, value, { fetch: stub.fetch }), err => err.code === 'bad_sha', String(value))
   }
   assert.equal(stub.calls.length, 0)
 })

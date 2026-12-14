@@ -12,7 +12,7 @@ import { Button } from '../../boardui/index'
 import { PRIORITY_LABEL, SEVERITY_LABEL } from '../labels.js'
 import { fromDateInput } from '../roster.js'
 import { client } from '../context.js'
-import { AdvancedSection, DomainSelect, ParentSelect, TypeSelect, isTopLevelType, parentAllowed, relationPayload } from '../card-fields.js'
+import { AdvancedSection, DomainSelect, ParentSelect, TypeSelect, isTopLevelType, parentAllowed, relationPayload, requiresParent } from '../card-fields.js'
 
 const OVERLAY = 'fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-6'
 /* 桌面客户端把覆盖层下沉，别钻到系统标题栏下面（普通浏览器里 env() 为 0，行为不变）。 */
@@ -30,7 +30,7 @@ const FULL = 'sm:col-span-2'
 const FOOT = 'flex items-center gap-3 pt-1'
 
 /* Types whose cards may exist without a requirement (the server enforces the same rule). */
-const NO_REQUIREMENT_TYPES = ['bug', 'epic', 'spike']
+const NO_REQUIREMENT_TYPES = ['bug', 'epic', 'spike', 'idea', 'request', 'process', 'campaign'] // mirrors card-graph.REQUIREMENT_OPTIONAL_TYPES
 
 export function NewTaskDialog({ state, onClose, onCreated }) {
   const { h, React, api, TextField, SelectField, DateField, MdField } = client()
@@ -63,6 +63,7 @@ export function NewTaskDialog({ state, onClose, onCreated }) {
   const [busy, setBusy] = React.useState(false)
   const isBug = type === 'bug'
   const isEpic = type === 'epic'
+  const parentRequired = requiresParent(itemTypes, type)
   const projectIterations = (projects.find(item => item.id === project)?.iterations ?? [])
   /* A card without its own requirement inherits the parent's: show it as pre-selected and do not demand a choice. */
   const parentTask = rel.parent === '' ? undefined : tasks.find(item => item.id === rel.parent)
@@ -80,6 +81,8 @@ export function NewTaskDialog({ state, onClose, onCreated }) {
   const submit = async () => {
     setBusy(true); setError(null)
     try {
+      // The server enforces this too; saying it here keeps the person on the form instead of in an error.
+      if (parentRequired && rel.parent === '') throw new Error(`A ${type} always sits under another card: choose its parent card first`)
       await api('/task/create', {
         title, requirement: isEpic ? '' : requirement, type, priority, domain,
         severity: isBug ? severity : '',

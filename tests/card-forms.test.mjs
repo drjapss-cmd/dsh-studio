@@ -1,7 +1,7 @@
 // New task dialog + New Requirement form use the shared card-fields components.
 // (a) pure helpers of card-fields.js  (b) source-level wiring  (c) server-render of NewTaskDialog with a fake client().
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -120,7 +120,7 @@ async function loadDialog() {
   const dir = mkdtempSync(join(tmpdir(), 'card-forms-'))
   const file = join(dir, 'new-task.mjs')
   writeFileSync(file, src)
-  return import(pathToFileURL(file).href)
+  try { return await import(pathToFileURL(file).href) } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
 test('NewTaskDialog markup: active domains only; Advanced is a closed <details> holding every control-plane field', async () => {
