@@ -84,7 +84,7 @@ const quote = text => `"${String(text).replace(/\\/g, '\\\\').replace(/"/g, '\\"
  * was NOT inspected and its rule is not emitted (no guessing).
  * Returns { hide: { plugins, automation, more }, css, scope, reasons: { plugins, automation, more }, sessionTitle: { hide, css, reason, warn } }: `css` is '' when nothing is hidden.
  */
-export function railHostRowsPlan({ navs = [], can = NONE, hasSupport = false } = {}) {
+export function railHostRowsPlan({ navs = [], can = NONE, hasSupport = false, pluginLabels = [] } = {}) {
   const list = Array.isArray(navs) ? navs : []
   const facts = Array.isArray(navs) ? navs.sessionTitle : undefined
   const sessionTitle = railHostSessionTitlePlan({
@@ -113,7 +113,20 @@ export function railHostRowsPlan({ navs = [], can = NONE, hasSupport = false } =
     hide[key] = true
     rules.push(`[${RAIL_HOST_ATTR}] ${scope} > :has(> button[aria-label=${quote(label)}]${popup ? '[aria-haspopup="menu"]' : ''}) { display: none !important; }`)
   }
-  return { hide, css: [...rules, ...titleRules].join('\n'), scope, reasons, sessionTitle }
+  /* Plugin-added host sidebar panels ("Plugin Market" and any other plugin row) move under the rail's More menu (owner, 2026-12-14): their host sidebar
+     row is hidden the same way as the host rows above — its wrapper (the unpin button goes with it), matched by the row's accessible label. Only when
+     the More menu can really offer them (can.panels: the host layout.selectPanel service is there) and :has() exists. */
+  const hiddenPanels = []
+  if (can?.panels === true && hasSupport === true) {
+    for (const label of Array.isArray(pluginLabels) ? pluginLabels : []) {
+      if (typeof label !== 'string' || label === '' || hiddenPanels.includes(label)) continue
+      const found = (nav.buttons ?? []).filter(button => button.label === label)
+      if (found.length !== 1 || found[0].depth !== 1) continue
+      hiddenPanels.push(label)
+      rules.push(`[${RAIL_HOST_ATTR}] ${scope} > :has(> button[aria-label=${quote(label)}]) { display: none !important; }`)
+    }
+  }
+  return { hide, css: [...rules, ...titleRules].join('\n'), scope, reasons, sessionTitle, hiddenPanels }
 }
 
 /** Do two plans hide the same things the same way? (the Wrapper stores a new plan only when this is false, so a re-scan never re-renders in a loop.) */

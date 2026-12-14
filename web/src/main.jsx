@@ -26,6 +26,7 @@ import { createInspectorTab, createPlaceholderTab, createSessionRowPanel, create
 import { createNativeIcon } from './studio/hm/native-icon.js'
 import { RAIL_SERVICES, hmIsRailMode } from './studio/hm/rail-mode.js'
 import { createRailRuntime } from './studio/hm/rail-runtime.js'
+import { createRailPluginPanelsStore } from './studio/hm/rail-plugin-panels.js'
 import { railBrandComponents, railBrandInstall } from './studio/hm/rail-brand.js'
 import { railScopeSeatComponent, railScopeSeatInstall } from './studio/hm/rail-scope-seat.js'
 import { RailPinnedPanel } from './studio/hm/rail-flyout.js'
@@ -161,8 +162,11 @@ export default function build(require) {
              console.warn says why, and the native composition's rows are registered instead (registerNativeRows). */
           const railBridge = createHostBridge()
           disposers.push(wireHostBridge(ctx, railBridge, RAIL_SERVICES))
+          /* Plugin-added host sidebar panels ("Plugin Market", ...): read from the host slots registry, so a row any plugin adds is moved off the host sidebar and under the rail's More menu. */
+          const railLocale = (() => { try { return typeof ctx.get === 'function' ? ctx.get('locale') : null } catch { return null } })()
+          const pluginPanels = createRailPluginPanelsStore({ slots: ctx.slots, locale: railLocale })
           const runtime = createRailRuntime({
-            hostReact, ReactDOM: require('react-dom'), bridge: railBridge, win: window, doc: document, badges: railBadges(),
+            hostReact, ReactDOM: require('react-dom'), bridge: railBridge, win: window, doc: document, badges: railBadges(), pluginPanels,
             storage: (() => { try { return window.localStorage } catch { return null } })(),
             timers: { setTimeout: (run, ms) => window.setTimeout(run, ms), clearTimeout: id => window.clearTimeout(id) },
             warn: message => console.warn(message),

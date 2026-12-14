@@ -305,13 +305,27 @@ export function railMoreEntry({ open = false } = {}) {
  * `plugins` / `automation` / `browse` / `create` are { available, reason } (the host bridge's availability). An unavailable row is DISABLED and says why, as text; a disabled "Plugins" row can
  * still open its submenu (the Creator action may be available while the Plugins page is not). Rows with a submenu carry it as `submenu: { id, label, rows }`; other rows have `submenu: null`.
  */
-export function railMoreModel({ plugins, automation, browse, create } = {}) {
+export function railMoreModel({ plugins, automation, browse, create, panels = [] } = {}) {
   const row = (id, label, iconKey, availability, extra = {}) => {
     const state = availabilityOf(availability)
     return { id, label, iconKey, disabled: !state.available, reason: state.reason, submenu: null, ...extra }
   }
   const submenu = { id: 'plugins-submenu', label: 'Plugins', rows: [row('browse-plugins', 'Browse other plugins', 'Puzzle', browse), row('create-plugin', 'Create your plugin', 'Plus', create)] }
-  return { label: RAIL_MORE_LABEL, note: RAIL_MORE_NOTE, rows: [row('plugins', 'Plugins', 'Puzzle', plugins, { submenu }), row('automation-tasks', 'Automation tasks', 'Clock', automation)] }
+  /* Plugin-added host sidebar panels ("Plugin Market" and any other plugin that registers a sidebar.panellist row): the host sidebar
+     row is hidden in rail composition (rail-host-rows.js) and the panel is listed here instead (owner, 2026-12-14). Each row carries
+     its host panel id so the pick can select that main panel. */
+  const panelRows = (Array.isArray(panels) ? panels : [])
+    .filter(panel => panel !== null && typeof panel === 'object' && typeof panel.id === 'string' && panel.id !== '')
+    .map(panel => ({
+      id: `panel:${panel.id}`,
+      panelId: panel.id,
+      label: typeof panel.label === 'string' && panel.label !== '' ? panel.label : panel.id,
+      iconKey: typeof panel.iconKey === 'string' && panel.iconKey !== '' ? panel.iconKey : 'Puzzle',
+      disabled: panel.available !== true,
+      reason: panel.available === true ? '' : (typeof panel.reason === 'string' && panel.reason !== '' ? panel.reason : 'This host panel cannot be opened from here.'),
+      submenu: null,
+    }))
+  return { label: RAIL_MORE_LABEL, note: RAIL_MORE_NOTE, rows: [row('plugins', 'Plugins', 'Puzzle', plugins, { submenu }), row('automation-tasks', 'Automation tasks', 'Clock', automation), ...panelRows] }
 }
 
 /** Every actionable row in reading order: top rows, each followed by its submenu rows. */

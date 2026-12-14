@@ -21,6 +21,8 @@ import { parsePath, toHash } from './routes.js'
 
 const noop = () => {}
 const NO_HOST_ROWS = Object.freeze({ hide: Object.freeze({ plugins: false, automation: false, more: false }), css: '', scope: '', reasons: Object.freeze({}) })
+const NO_PLUGIN_PANELS = Object.freeze([])
+const NO_PLUGIN_PANELS_STORE = { getSnapshot: () => NO_PLUGIN_PANELS, subscribe: () => () => {} }
 
 /** The host's own colours decide "system" (a dark host under a light OS would otherwise show a white rail on a dark page): the body's background luminance, as Studio does. */
 export function railHostScheme(win) {
@@ -66,8 +68,11 @@ export function railConfigurePeek({ win, doc }) {
   })
 }
 
-export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, storage = null, badges = {}, timers = null, warn = noop, accountStore = railAccountStore }) {
+export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, storage = null, badges = {}, timers = null, warn = noop, accountStore = railAccountStore, pluginPanels = null }) {
   const h = hostReact.createElement
+  /* Plugin-added host sidebar panels ("Plugin Market" and any other plugin row; rail-plugin-panels.js): the store is created by the entry
+     (main.jsx) over ctx.slots; absent in a bare runtime (tests) it is an empty, stable snapshot. */
+  const panels = pluginPanels ?? NO_PLUGIN_PANELS_STORE
   const views = createRailViews({ hostReact })
   const selection = createCell(null)
   /** What the host column is ('column' | 'collapsed' | 'drawer'; 'unknown' until the sidebar wrapper has reported): the workspace switcher lives inside the host sidebar but is rendered by a different seat, so it cannot see the sidebar props. */
@@ -142,14 +147,31 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
         return { ok: true, message: '' }
       } catch (error) { return { ok: false, message: failureOf(error) } }
     }
+    /* A plugin-added host panel ("Plugin Market", ...): select its main panel through the host layout service. */
+    if (typeof row.panelId === 'string' && row.panelId !== '') {
+      return selectPanel(row.panelId)
+        ? { ok: true, message: '' }
+        : { ok: false, message: `The host did not open the "${row.label}" panel.` }
+    }
     const entryId = RAIL_MORE_ENTRIES[row.id]
     if (entryId === undefined || entryId === null) return { ok: false, message: 'This row has no host action.' }
     if (typeof bridge.run !== 'function') return { ok: false, message: 'No host bridge is wired in this runtime.' }
     const outcome = bridge.run(entryId)
     return outcome.ok === true ? { ok: true, message: '' } : { ok: false, message: outcome.message || outcome.reason || 'The host refused.' }
   }
+  const pluginPanelRows = () => {
+    const layout = bridge.get('layout')
+    const available = layout !== undefined && layout !== null && typeof layout.selectPanel === 'function'
+    let list = []
+    try { list = panels.getSnapshot() } catch { list = [] }
+    return (Array.isArray(list) ? list : []).map(panel => ({
+      id: panel.id, label: panel.label, available,
+      reason: available ? '' : 'The host layout service is not available in this runtime, so this panel cannot be opened from here.',
+    }))
+  }
   const moreModelFor = () => railMoreModel({
     plugins: availability(RAIL_MORE_ENTRIES.plugins), automation: availability(RAIL_MORE_ENTRIES['automation-tasks']), browse: availability(RAIL_MORE_ENTRIES['browse-plugins']), create: railCreateAvailability(bridge.get('uiWorkspace')),
+    panels: pluginPanelRows(),
   })
   const toggleMore = event => {
     peekStore.dismiss('pick')
@@ -403,14 +425,23 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
       const hostCol = hostReact.useRef(null)
       const [hostRows, setHostRows] = hostReact.useState(NO_HOST_ROWS)
       const hidingOn = props.drawer !== true && props.collapsed !== true
-      const can = { plugins: availability(RAIL_MORE_ENTRIES.plugins).available === true, automation: availability(RAIL_MORE_ENTRIES['automation-tasks']).available === true, more: availability(RAIL_MORE_ENTRIES['browse-plugins']).available === true && railCreateAvailability(bridge.get('uiWorkspace')).available === true }
-      const canKey = `${can.plugins}/${can.automation}/${can.more}`
+      // Plugin-added host sidebar panels ("Plugin Market", ...): subscribe to the panel store so a row a plugin adds later is hidden and listed under More.
+      const pluginPanelRows = hostReact.useSyncExternalStore(panels.subscribe, panels.getSnapshot, panels.getSnapshot)
+      const pluginPanelLabels = (Array.isArray(pluginPanelRows) ? pluginPanelRows : []).map(panel => panel.label)
+      const pluginPanelKey = pluginPanelLabels.join('\u0001')
+      const can = {
+        plugins: availability(RAIL_MORE_ENTRIES.plugins).available === true,
+        automation: availability(RAIL_MORE_ENTRIES['automation-tasks']).available === true,
+        more: availability(RAIL_MORE_ENTRIES['browse-plugins']).available === true && railCreateAvailability(bridge.get('uiWorkspace')).available === true,
+        panels: (() => { try { return typeof bridge.get('layout')?.selectPanel === 'function' } catch { return false } })(),
+      }
+      const canKey = `${can.plugins}/${can.automation}/${can.more}/${can.panels}`
       hostReact.useEffect(() => {
         if (!hidingOn) { setHostRows(previous => (previous.css === '' ? previous : NO_HOST_ROWS)); return undefined }
         const column = hostCol.current
         if (column === null || column === undefined) return undefined
         const hasSupport = (() => { try { return win.CSS?.supports?.('selector(:has(*))') === true } catch { return false } })()
-        const scan = () => { const plan = railHostRowsPlan({ navs: railHostRowsDescribe(column), can, hasSupport }); setHostRows(previous => (railHostRowsSame(previous, plan) ? previous : plan)) }
+        const scan = () => { const plan = railHostRowsPlan({ navs: railHostRowsDescribe(column), can, hasSupport, pluginLabels: can.panels === true ? pluginPanelLabels : [] }); setHostRows(previous => (railHostRowsSame(previous, plan) ? previous : plan)) }
         scan()
         // The host draws its rows after us and redraws them on its own: re-scan (once per frame) when its subtree changes. Hiding is CSS, so a re-scan never changes the DOM it watches.
         let frame = 0
@@ -422,7 +453,7 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
         const observer = typeof Observer === 'function' ? new Observer(schedule) : null
         if (observer !== null) observer.observe(column, { childList: true, subtree: true })
         return () => { if (observer !== null) observer.disconnect(); if (frame !== 0 && typeof win.cancelAnimationFrame === 'function') win.cancelAnimationFrame(frame) }
-      }, [hidingOn, canKey])
+      }, [hidingOn, canKey, pluginPanelKey])
       const route = parsePath(hash)
       const scope = railScopeFrom(hash)
       const items = railModelItems({ badges, route, override: railOverrideFor(chosen, hash), scope })

@@ -46,6 +46,9 @@ import {
   RAIL_HOST_ATTR, RAIL_HOST_FOOTER_CSS, RAIL_HOST_SIDEBAR_CSS, RAIL_SESSION_TITLE_ACTIVE, RAIL_SESSION_TITLE_ROOT, RAIL_SESSION_TITLE_SELECTOR, RAIL_SESSION_TITLE_WARNING,
   railHostRowsDescribe, railHostRowsPlan, railHostRowsSame, railHostSessionTitleDescribe, railHostSessionTitlePlan,
 } from '../web/src/studio/hm/rail-host-rows.js'
+import {
+  RAIL_HOST_BUILTIN_PANEL_IDS, RAIL_OWN_PANEL_PREFIX, createRailPluginPanelsStore, railPluginPanels,
+} from '../web/src/studio/hm/rail-plugin-panels.js'
 
 const require = createRequire(new URL('../web/package.json', import.meta.url))
 const React = require('react')
@@ -1049,7 +1052,7 @@ test('More menu in the view: arrows move focus, Enter clicks the focused row, Ar
 })
 
 /* ── More through the runtime: what a pick DOES on the host ─────────────────────────────────────────────────────────────────────────────────────────── */
-function moreEnv({ services = {}, bridgeOverrides = {} } = {}) {
+function moreEnv({ services = {}, bridgeOverrides = {}, pluginPanels = null } = {}) {
   const calls = []
   const real = createHostBridge()
   const provided = {
@@ -1060,7 +1063,7 @@ function moreEnv({ services = {}, bridgeOverrides = {} } = {}) {
   }
   for (const [name, value] of Object.entries(provided)) if (value !== null) real.provide(name, () => value)
   const env = fakeEnv({ layout: provided.layout, width: 1440 })
-  const runtime = createRailRuntime({ hostReact: { ...React, useLayoutEffect: undefined }, ReactDOM: env.ReactDOM, bridge: { ...real, ...bridgeOverrides }, win: env.win, doc: env.doc, badges: railBadges() })
+  const runtime = createRailRuntime({ hostReact: { ...React, useLayoutEffect: undefined }, ReactDOM: env.ReactDOM, bridge: { ...real, ...bridgeOverrides }, win: env.win, doc: env.doc, badges: railBadges(), pluginPanels })
   return { calls, runtime, env, bridge: real }
 }
 
@@ -1538,7 +1541,7 @@ test('session title DESCRIBE warns at most ONCE per page, only for an active Ses
   assert.doesNotThrow(() => railHostSessionTitleDescribe(titleDoc({ title: 0, active: true }), { warn() { throw new Error('mute') } }))
 })
 
-test('host rows through the wrapper: the host column carries the scope attribute and ONE <style>; nothing on a collapsed column or a phone drawer; a service that is absent keeps its host row', () => {
+test('host rows through the wrapper: the host column carries the scope attribute and its hide-plan style plus the sidebar-skin style; nothing on a collapsed column or a phone drawer; a service that is absent keeps its host row', () => {
   const column = realHostColumn()
   const make = ({ services = {}, win: extra = {} } = {}) => {
     const { runtime } = moreEnv({ services })
@@ -2204,4 +2207,123 @@ test('structure: the column body is the SAME component the flyout uses (no re-im
   assert.match(mode, /RAIL_WORKSPACES_SEAT = 'sidebar\.workspaces'/)
   assert.ok(!/ctx\.slots\.register\([^)]*sidebar\.workspaces/.test(code(runtimeSrc)), 'never a registration: only the shipped entry\'s component is swapped')
   assert.match(runtimeSrc, /region\.start\(\)/)
+})
+
+/* ── plugin-added host sidebar panels ("Plugin Market", ...) move off the sidebar and under the rail's More menu (owner, 2026-12-14) ───────────────────────── */
+
+test('plugin-added sidebar panels: railPluginPanels keeps plugin rows (Plugin Market, ...) in host order and drops host built-ins + Studio\'s own rows', () => {
+  assert.deepEqual([...RAIL_HOST_BUILTIN_PANEL_IDS], ['plugins', 'schedules'])
+  assert.equal(RAIL_OWN_PANEL_PREFIX, 'hm-')
+  const entries = [
+    { options: { id: 'plugins', order: 0, label: () => 'Plugins' } },
+    { options: { id: 'dsh-market', order: 1, label: () => 'Plugin Market' } },
+    { options: { id: 'schedules', order: 10, label: () => 'Automation tasks' } },
+    { options: { id: 'hm-command', order: 2, label: () => 'Command' } },
+    { options: { id: 'acme-widget', order: 5, label: 'Widgets' } },
+    { options: { id: 'late', order: 3, label: 42 } },
+    null,
+  ]
+  assert.deepEqual(railPluginPanels(entries), [
+    { id: 'dsh-market', label: 'Plugin Market', order: 1 },
+    { id: 'late', label: 'late', order: 3 },
+    { id: 'acme-widget', label: 'Widgets', order: 5 },
+  ])
+  assert.deepEqual(railPluginPanels(null), [])
+  assert.deepEqual(railPluginPanels([{ options: { id: 'dsh-market', label: () => { throw new Error('boom') } } }]), [{ id: 'dsh-market', label: 'dsh-market', order: 0 }], 'a throwing label falls back to the id')
+  assert.deepEqual(railPluginPanels(entries, { builtinIds: [], ownPrefix: 'zzz-' }).map(panel => panel.id), ['plugins', 'dsh-market', 'hm-command', 'late', 'acme-widget', 'schedules'], 'the exclusions are parameters')
+})
+
+test('plugin panels store: re-reads on sidebar.panellist and locale notifications, keeps a stable snapshot when nothing changed, and unsubscribes when the last listener leaves', () => {
+  const slotListeners = new Set()
+  const localeListeners = new Set()
+  let list = [{ options: { id: 'dsh-market', order: 1, label: () => 'Plugin Market' } }]
+  const slots = {
+    entries: seat => (seat === 'sidebar.panellist' ? list : []),
+    subscribe: (seat, fn) => { if (seat === 'sidebar.panellist') slotListeners.add(fn); return () => slotListeners.delete(fn) },
+  }
+  const locale = { subscribe: fn => { localeListeners.add(fn); return () => localeListeners.delete(fn) } }
+  const store = createRailPluginPanelsStore({ slots, locale })
+  assert.deepEqual(store.getSnapshot(), [], 'empty before anyone subscribes')
+  const seen = []
+  const off = store.subscribe(() => seen.push(store.getSnapshot().map(panel => panel.id)))
+  assert.deepEqual(store.getSnapshot().map(panel => panel.id), ['dsh-market'])
+  list = [...list, { options: { id: 'acme-widget', order: 2, label: 'Widgets' } }]
+  for (const fn of [...slotListeners]) fn()
+  assert.deepEqual(store.getSnapshot().map(panel => panel.id), ['dsh-market', 'acme-widget'])
+  assert.deepEqual(seen.at(-1), ['dsh-market', 'acme-widget'])
+  const before = store.getSnapshot()
+  for (const fn of [...slotListeners]) fn()
+  assert.equal(store.getSnapshot(), before, 'same snapshot object when the list is unchanged')
+  for (const fn of [...localeListeners]) fn()
+  assert.equal(store.getSnapshot(), before)
+  off()
+  assert.equal(slotListeners.size, 0); assert.equal(localeListeners.size, 0)
+  assert.deepEqual(createRailPluginPanelsStore({ slots: null }).getSnapshot(), [], 'no slots: an empty list, never a throw')
+})
+
+test('More menu: plugin-added panels are rows under More (panel:<id>), carry their host panel id, and unavailable ones are disabled with a reason', () => {
+  const model = railMoreModel({
+    plugins: READY, automation: READY, browse: READY, create: READY,
+    panels: [
+      { id: 'dsh-market', label: 'Plugin Market', available: true },
+      { id: 'acme-widget', label: 'Widgets', available: false, reason: 'The host layout service is not available in this runtime, so this panel cannot be opened from here.' },
+    ],
+  })
+  assert.deepEqual(model.rows.map(row => row.id), ['plugins', 'automation-tasks', 'panel:dsh-market', 'panel:acme-widget'])
+  const market = railMorePick(model, 'panel:dsh-market')
+  assert.equal(market.label, 'Plugin Market'); assert.equal(market.panelId, 'dsh-market'); assert.equal(market.submenu, null)
+  assert.equal(railMorePick(model, 'panel:acme-widget'), null, 'a disabled row is not pickable')
+  assert.equal(model.rows[3].disabled, true); assert.ok(model.rows[3].reason.length > 5)
+  assert.equal(railMoreModel({ plugins: READY, automation: READY, browse: READY, create: READY }).rows.length, 2, 'no panels: unchanged')
+})
+
+test('host rows plan: plugin panel rows (Plugin Market, ...) are hidden by their accessible label when the More menu can offer them (layout.selectPanel) and :has() exists', () => {
+  const real = railHostRowsDescribe(realHostColumn())
+  const navs = [{ label: 'Global panels', buttons: [...real[0].buttons, { label: 'Plugin Market', haspopup: '', depth: 1 }, { label: 'Deep plugin', haspopup: '', depth: 2 }] }]
+  const plan = railHostRowsPlan({ navs, can: { ...ALL_CAN, panels: true }, hasSupport: true, pluginLabels: ['Plugin Market', 'Deep plugin', 'Removed plugin'] })
+  assert.ok(plan.css.includes('[data-hm-host-sidebar] nav[aria-label="Global panels"] > :has(> button[aria-label="Plugin Market"]) { display: none !important; }'))
+  assert.deepEqual(plan.hiddenPanels, ['Plugin Market'], 'a row at the wrong depth or not in the host nav is not hidden')
+  assert.ok(!/hHd|_panelEntry/.test(plan.css), 'no hashed CSS-module class names')
+  assert.deepEqual(railHostRowsPlan({ navs, can: { ...ALL_CAN, panels: false }, hasSupport: true, pluginLabels: ['Plugin Market'] }).hiddenPanels, [], 'not hidden when More cannot select it')
+  assert.deepEqual(railHostRowsPlan({ navs, can: { ...ALL_CAN, panels: true }, hasSupport: false, pluginLabels: ['Plugin Market'] }).hiddenPanels, [], 'no :has(): nothing hidden')
+})
+
+test('More runtime: a plugin-added panel row (Plugin Market) selects its host panel through layout.selectPanel and closes the menu', () => {
+  const store = { getSnapshot: () => [{ id: 'dsh-market', label: 'Plugin Market', order: 1 }], subscribe: () => () => {} }
+  const { calls, runtime } = moreEnv({ pluginPanels: store })
+  const model = runtime.more.modelFor(false)
+  assert.deepEqual(model.rows.map(row => row.id), ['plugins', 'automation-tasks', 'panel:dsh-market'])
+  runtime.more.toggle({ detail: 1 }); assert.equal(runtime.more.state().open, true)
+  runtime.more.pick(model, 'panel:dsh-market')
+  assert.deepEqual(calls.splice(0), [['layout.selectPanel', 'dsh-market']])
+  assert.equal(runtime.more.state().open, false)
+})
+
+test('More runtime: a plugin panel row is disabled with a reason when the host has no layout.selectPanel, and picking it calls nothing', () => {
+  const store = { getSnapshot: () => [{ id: 'dsh-market', label: 'Plugin Market', order: 1 }], subscribe: () => () => {} }
+  const { calls, runtime } = moreEnv({ pluginPanels: store, services: { layout: null } })
+  const model = runtime.more.modelFor(false)
+  const row = model.rows.find(candidate => candidate.id === 'panel:dsh-market')
+  assert.equal(row.disabled, true); assert.match(row.reason, /layout/)
+  runtime.more.pick(model, 'panel:dsh-market'); assert.deepEqual(calls, [])
+})
+
+test('host rows through the wrapper: a plugin-added panel row (Plugin Market) is hidden by its label rule, driven by the plugin panel store', () => {
+  const column = realHostColumn()
+  const nav = column.children[1].children[0].children[0].children[0]
+  nav.children.push(el('div', {}, [el('button', { 'aria-label': 'Plugin Market' })]))
+  const store = { getSnapshot: () => [{ id: 'dsh-market', label: 'Plugin Market', order: 1 }], subscribe: () => () => {} }
+  const env = fakeEnv({ layout: { toggleSidebar: noop, selectPanel: noop }, width: 1440 })
+  env.win.CSS = { supports: () => true }
+  const real = createHostBridge()
+  for (const [name, value] of Object.entries({ layout: { selectPanel: noop, toggleSidebar: noop }, pluginNavigation: { openList: noop }, uiWorkspace: { startSession: noop } })) if (value !== null) real.provide(name, () => value)
+  const seen = new Set()
+  const hostReact = { ...React, useLayoutEffect: undefined, useEffect: fn => { const key = String(fn); if (!seen.has(key)) { seen.add(key); fn() } }, useRef: () => ({ current: column }) }
+  const wrapper = createRailRuntime({ hostReact, ReactDOM: env.ReactDOM, bridge: real, win: env.win, doc: env.doc, badges: railBadges(), pluginPanels: store }).makeWrapper(Original)
+  const html = renderToStaticMarkup(h(wrapper, { collapsed: false, width: 280, drawer: false }))
+  assert.match(html, /:has\(&gt; button\[aria-label=&quot;Plugin Market&quot;\]\)|:has\(> button\[aria-label="Plugin Market"\]\)/, 'the plugin row is hidden by label')
+  assert.match(html, /:has\(&gt; button\[aria-label=&quot;Plugins&quot;\]\)|:has\(> button\[aria-label="Plugins"\]\)/, 'the built-in rows are still hidden')
+  const without = createRailRuntime({ hostReact, ReactDOM: env.ReactDOM, bridge: real, win: env.win, doc: env.doc, badges: railBadges() }).makeWrapper(Original)
+  const plain = renderToStaticMarkup(h(without, { collapsed: false, width: 280, drawer: false }))
+  assert.ok(!plain.includes('Plugin Market'), 'no plugin panels in the store: no rule for them')
 })
