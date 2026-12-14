@@ -27,6 +27,8 @@
    Anything else hides nothing for that row, and the More menu keeps listing it (so the host row and ours may both be visible: a duplicate is better than a lost capability).
    The labels are the host's ENGLISH accessible names: in another host language nothing matches and nothing is hidden. */
 
+import { RAIL_HOST_ACCOUNT_HIDE, railHostAccountFacts } from './rail-host-account.js'
+
 export const RAIL_HOST_ROW_LABELS = Object.freeze({ plugins: 'Plugins', automation: 'Automation tasks', more: 'More' })
 /** The attribute the Wrapper puts on the element that holds the host column; every ROW selector is scoped under it. */
 export const RAIL_HOST_ATTR = 'data-hm-host-sidebar'
@@ -36,7 +38,16 @@ export const RAIL_HOST_FOOTER_CSS = `[${RAIL_HOST_ATTR}] div:has(> div > [data-s
 
 /** Owner (2026-12-14, follow-up): the WHOLE host sidebar ("the left sidebar") is light purple, not only its footer toolbar. Painted on the host column wrapper AND through the sidebar fill token: the sidebar root uses the token on non-darwin platforms and is transparent on darwin, where the wrapper's own background shows through. */
 export const RAIL_HOST_SIDEBAR_CSS = `[${RAIL_HOST_ATTR}] { --dsw-specific-sidebar-fill: #ede9fe; background-color: #ede9fe; }`
-const NONE = Object.freeze({ plugins: false, automation: false, more: false })
+/* DARK appearance of the same paint (independent review B3, 2026-12-14: in the dark theme the host's LIGHT text sat on the pale lavender and was nearly invisible). The paint must follow the HOST's own
+   colour regime, because the host's text colours do: light text in a dark host, dark text in a light one. The dark violet keeps the host's own colours legible: its body text rgb(249, 250, 251) is
+   about 15:1 on it and its secondary text rgb(173, 178, 184) about 7:1 (measured in the preview, tests pin the ratios). Selected through the same stable anchors as the light rules. */
+export const RAIL_HOST_PAINT = Object.freeze({ light: '#ede9fe', dark: '#2a2347' })
+const paintOf = scheme => (scheme === 'dark' ? RAIL_HOST_PAINT.dark : RAIL_HOST_PAINT.light)
+/** The footer toolbar rule for a scheme ('dark' | anything else = light). RAIL_HOST_FOOTER_CSS is the light one. */
+export const railHostFooterCss = scheme => `[${RAIL_HOST_ATTR}] div:has(> div > [data-slot="sidebar.settings"]) { background-color: ${paintOf(scheme)}; }`
+/** The whole-sidebar rule for a scheme. RAIL_HOST_SIDEBAR_CSS is the light one. */
+export const railHostSidebarCss = scheme => `[${RAIL_HOST_ATTR}] { --dsw-specific-sidebar-fill: ${paintOf(scheme)}; background-color: ${paintOf(scheme)}; }`
+const NONE = Object.freeze({ plugins: false, automation: false, more: false, account: false })
 
 /* ── the host Conversation header's Session title (owner change 2) ─────────────────────────────────────────────────────────────────────────────────────────── */
 
@@ -86,19 +97,31 @@ const quote = text => `"${String(text).replace(/\\/g, '\\\\').replace(/"/g, '\\"
  */
 export function railHostRowsPlan({ navs = [], can = NONE, hasSupport = false, pluginLabels = [] } = {}) {
   const list = Array.isArray(navs) ? navs : []
+  /* The host's footer ACCOUNT LAUNCHER (its own "More": Settings / Feedback / Sign in): taken off the screen, never removed, only when exactly one was found, :has() exists and the account menu
+     can drive it (rail-host-account.js). Otherwise it stays, and the reason says why. It is NOT one of the panel-list rows above: it sits outside every `nav`. */
+  const accountFacts = Array.isArray(navs) ? navs.account : undefined
+  let accountHidden = false
+  let accountReason = 'the host account launcher was not inspected'
+  if (accountFacts !== undefined && accountFacts !== null) {
+    if (accountFacts.found !== 1) accountReason = accountFacts.found === 0 ? 'no host account launcher was found' : `more than one host account launcher was found (${accountFacts.found})`
+    else if (hasSupport !== true) accountReason = 'this browser has no :has(), so the launcher could not be hidden cleanly'
+    else if (can?.account !== true) accountReason = 'the account menu cannot drive the host launcher here, so it is kept'
+    else { accountHidden = true; accountReason = '' }
+  }
+  const accountRules = accountHidden ? [`[${RAIL_HOST_ATTR}] [data-slot="settings.launcher"] :has(> button[aria-haspopup="menu"]) { ${RAIL_HOST_ACCOUNT_HIDE} }`] : []
   const facts = Array.isArray(navs) ? navs.sessionTitle : undefined
   const sessionTitle = railHostSessionTitlePlan({
     known: facts !== undefined && facts !== null, found: facts?.found ?? 0, active: facts?.active === true, composition: 'rail', hasSupport,
   })
-  const titleRules = sessionTitle.hide ? [sessionTitle.css] : []
-  const reasons = { plugins: '', automation: '', more: '' }
-  const hide = { plugins: false, automation: false, more: false }
+  const titleRules = [...accountRules, ...(sessionTitle.hide ? [sessionTitle.css] : [])]
+  const reasons = { plugins: '', automation: '', more: '', account: accountReason }
+  const hide = { plugins: false, automation: false, more: false, account: accountHidden }
   const wanted = [['plugins', RAIL_HOST_ROW_LABELS.plugins, false], ['automation', RAIL_HOST_ROW_LABELS.automation, false], ['more', RAIL_HOST_ROW_LABELS.more, true]]
   // Rows are matched inside ONE nav: the one that holds the most of them (the host's panel list), never across landmarks.
   const score = nav => wanted.filter(([, label, popup]) => (nav.buttons ?? []).some(button => button.label === label && (!popup || button.haspopup === 'menu'))).length
   const nav = list.filter(entry => entry !== null && typeof entry === 'object').sort((a, b) => score(b) - score(a))[0]
   if (nav === undefined || score(nav) === 0) {
-    for (const key of Object.keys(reasons)) reasons[key] = 'the host navigation list was not found'
+    for (const key of ['plugins', 'automation', 'more']) reasons[key] = 'the host navigation list was not found'
     return { hide, css: titleRules.join('\n'), scope: '', reasons, sessionTitle }
   }
   const scope = typeof nav.label === 'string' && nav.label !== '' ? `nav[aria-label=${quote(nav.label)}]` : 'nav'
@@ -175,6 +198,7 @@ export function railHostRowsDescribe(root, { warn } = {}) {
       }
       navs.push({ label: nav.getAttribute('aria-label') ?? '', buttons })
     }
+    navs.account = railHostAccountFacts(root)
     const doc = root.ownerDocument
     if (doc !== null && doc !== undefined) {
       try { navs.sessionTitle = railHostSessionTitleDescribe(doc, { warn }) } catch { /* the title is optional: its probe never breaks the rows */ }

@@ -8,7 +8,7 @@
 
 import { client } from '../context.js'
 import { BTN, BTN_OFF, BTN_QUIET, FOCUS, PANEL, SMALL, TEXT, ProjectChip, SyntheticChip, ViewStateNotice, WorkCounts } from './project-tabs.js'
-import { FILTER_KEYS, PIN_NOTE, SEED_DISABLED_REASON, newProjectModel, projectsModel } from './projects-model.js'
+import { FILTER_KEYS, PIN_NOTE, SEED_DISABLED_REASON, groupPinned, newProjectModel, projectsModel, readPinOverrides, writePinOverrides } from './projects-model.js'
 import { buildPath } from './routes.js'
 
 const FIELD = `min-h-11 w-full min-w-0 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 text-sm text-slate-900 dark:text-slate-100 ${FOCUS}`
@@ -122,13 +122,20 @@ export function ProjectsPage({ route, navigate, state, onRetry, initialFilters, 
   const { h, React } = client()
   const [filters, setFilters] = React.useState(() => ({ app: '', template: '', status: '', owner: '', location: '', search: '', ...(initialFilters ?? {}) }))
   const [dialog, setDialog] = React.useState(Boolean(initialNewProject))
-  const [pinOverrides, setPinOverrides] = React.useState({})
+  const storage = typeof window === 'undefined' ? null : (() => { try { return window.localStorage } catch { return null } })()
+  const [pinOverrides, setPinOverrides] = React.useState(() => readPinOverrides(storage))
   const openerRef = React.useRef(null)
   const model = projectsModel(state, filters)
   const set = (key, value) => setFilters(current => ({ ...current, [key]: value }))
   const clear = () => setFilters({ app: '', template: '', status: '', owner: '', location: '', search: '' })
-  const isPinned = row => (pinOverrides[row.id] === undefined ? row.pinnedDefault : pinOverrides[row.id])
-  const rows = model.rows.map((row, index) => ({ row, index })).sort((a, b) => Number(isPinned(b.row)) - Number(isPinned(a.row)) || a.index - b.index).map(entry => entry.row)
+  const groups = groupPinned(model.rows, pinOverrides)
+  const isPinned = groups.isPinned
+  const rows = [...groups.pinned, ...groups.others]
+  const togglePin = id => {
+    const row = model.rows.find(entry => entry.id === id)
+    if (row === undefined) return
+    setPinOverrides(current => { const next = { ...current, [id]: !groups.isPinned(row) }; writePinOverrides(storage, next); return next })
+  }
   const closeDialog = () => { setDialog(false); if (openerRef.current !== null && typeof openerRef.current.focus === 'function') openerRef.current.focus() }
   const retry = typeof onRetry === 'function' ? onRetry : () => { if (typeof window !== 'undefined' && window.location?.reload) window.location.reload() }
   const ready = model.status === 'ready'
@@ -179,8 +186,18 @@ export function ProjectsPage({ route, navigate, state, onRetry, initialFilters, 
           h('h2', { className: 'text-base font-semibold text-slate-900 dark:text-slate-100' }, 'No project matches these filters'),
           h('p', { className: TEXT }, `${model.counts.projects} project${model.counts.projects === 1 ? ' exists' : 's exist'}; ${model.filtersApplied.map(item => `${item.label}: ${item.value}`).join(', ')} hides all of them.`),
           h('div', {}, h('button', { type: 'button', className: BTN, 'data-hm-clear-filters-empty': '', onClick: clear }, 'Clear filters')))
-        : h('ul', { className: 'm-0 flex list-none flex-col gap-4 p-0', 'data-hm-projects-state': 'populated', 'data-hm-projects': String(rows.length) },
-          rows.map(row => h('li', { key: row.id, className: 'min-w-0' }, h(ProjectCard, { row, pinned: isPinned(row), onPin: id => setPinOverrides(current => ({ ...current, [id]: !isPinned(rows.find(entry => entry.id === id)) })), route, navigate })))),
+        : h('div', { className: 'flex min-w-0 flex-col gap-6', 'data-hm-projects-state': 'populated', 'data-hm-projects': String(rows.length) },
+          /* Pinned first, under its own heading: pinning visibly moves a project (review M12). The empty state says how to use it. */
+          h('section', { className: 'flex min-w-0 flex-col gap-3', 'aria-labelledby': 'hm-pinned-heading', 'data-hm-pinned-section': String(groups.pinned.length) },
+            h('h2', { id: 'hm-pinned-heading', className: 'text-sm font-semibold text-slate-700 dark:text-slate-300' }, `Pinned (${groups.pinned.length})`),
+            groups.pinned.length === 0
+              ? h('p', { className: SMALL, 'data-hm-pinned-empty': '' }, 'No project is pinned. Pin one with its Pin button to keep it at the top of this list.')
+              : h('ul', { className: 'm-0 flex list-none flex-col gap-4 p-0', 'data-hm-pinned-list': '' }, groups.pinned.map(row => h('li', { key: row.id, className: 'min-w-0' }, h(ProjectCard, { row, pinned: true, onPin: togglePin, route, navigate }))))),
+          h('section', { className: 'flex min-w-0 flex-col gap-3', 'aria-labelledby': 'hm-all-heading', 'data-hm-others-section': String(groups.others.length) },
+            h('h2', { id: 'hm-all-heading', className: 'text-sm font-semibold text-slate-700 dark:text-slate-300' }, `All projects (${groups.others.length})`),
+            groups.others.length === 0
+              ? h('p', { className: SMALL }, 'Every project shown is pinned.')
+              : h('ul', { className: 'm-0 flex list-none flex-col gap-4 p-0', 'data-hm-others-list': '' }, groups.others.map(row => h('li', { key: row.id, className: 'min-w-0' }, h(ProjectCard, { row, pinned: false, onPin: togglePin, route, navigate })))))),
       model.pageState === 'populated' ? h('p', { className: SMALL, 'data-hm-pin-note': '' }, PIN_NOTE) : null)
   }
 

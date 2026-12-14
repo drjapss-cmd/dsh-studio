@@ -12,6 +12,7 @@ import { ACCOUNT_MENU, OVERFLOW_MODULES } from './nav.js'
 import { DEMO_SCOPE_NOTICE, DEMO_USER } from './scope.js'
 import { SYNTHETIC_FULL, accountModel, accountRowPath, railPath } from './shell-model.js'
 import { railScopeRouteFrom } from './rail-scope.js'
+import { railHostAccountRows } from './rail-host-account.js'
 import { DSH_APP_SLUG, toHash } from './routes.js'
 
 /** Modules the account menu lists: Sites and Knowledge. (Automation moved to the rail's More menu as the host's Automation tasks.) */
@@ -46,14 +47,28 @@ export const railAccountStore = railAccountCreateStore()
  *   { id, label, hint, reason, disabled, kind: 'navigate' | 'action' | 'link', path ('#hm:…' hash for navigate), surface, href, download }
  * `rows` is the flat list of what the keyboard can reach, in order.
  */
-export function railAccountModel({ published = null, hash = '' } = {}) {
+export function railAccountModel({ published = null, hash = '', hostAccount = null, error = '' } = {}) {
   const route = railScopeRouteFrom(hash)
   const account = accountModel({ identity: published?.identity, authActions: published?.authActions, workspaceActions: published?.workspaceActions, appearance: published?.appearance })
   const action = (entry, group) => ({ id: `${group}:${entry.id}`, key: entry.id, label: entry.label, hint: entry.hint ?? '', reason: '', disabled: false, kind: entry.href === undefined ? 'action' : 'link', href: entry.href, download: entry.download, onSelect: entry.onSelect })
+  /* M7 (independent review): Personal Settings / Account Settings / Platform Admin used to navigate to a Studio card that told the person to look for a button in the host sidebar. When the host
+     can really be reached (hostAccount.drive: its own account launcher is on screen or can be opened, rail-host-account.js) they open the REAL destination: the host Settings dialog (General / its Account
+     section) and the host Plugins page. Each keeps its Studio path as `path`, the honest fallback shown when the host refuses. Without hostAccount the rows are exactly what they were. */
+  const HOST_ROW = Object.freeze({
+    'personal-settings': Object.freeze({ type: 'drive', action: 'settings', section: '', hint: 'Opens the DSH host Settings dialog: appearance, language, shortcuts' }),
+    'account-settings': Object.freeze({ type: 'drive', action: 'settings', section: 'Account', hint: 'Opens the DSH host Settings dialog on its Account section (shown once you are signed in)' }),
+  })
   const settings = account.rows.map(row => {
     const path = accountRowPath(route, row)
-    return { id: `settings:${row.id}`, key: row.id, label: row.label, hint: row.hint, reason: row.reason, disabled: row.result === 'disabled', kind: 'navigate', path: path === '' ? '' : toHash(path), surface: row.surface ?? '' }
+    const base = { id: `settings:${row.id}`, key: row.id, label: row.label, hint: row.hint, reason: row.reason, disabled: row.result === 'disabled', kind: 'navigate', path: path === '' ? '' : toHash(path), surface: row.surface ?? '' }
+    if (hostAccount?.drive === true && HOST_ROW[row.id] !== undefined) return { ...base, kind: 'host', hint: HOST_ROW[row.id].hint, hostAction: HOST_ROW[row.id] }
+    if (hostAccount?.plugins?.available === true && row.id === 'platform-admin') return { ...base, kind: 'host', hint: 'Opens the DSH host Plugins page (installed plugins; the Plugin Market is its Discover tab). Models are in host Settings.', hostAction: Object.freeze({ type: 'bridge', entry: 'plugins-installed' }) }
+    return base
   })
+  /* The DSH host's own account menu rows that no Studio row covers (Feedback, Sign in / Sign out), so hiding the host's footer launcher loses nothing (M5). */
+  const hostRows = hostAccount?.drive === true
+    ? railHostAccountRows(hostAccount.facts).map(entry => ({ id: `host:${entry.action}`, key: entry.action, label: entry.label, hint: entry.hint, reason: '', disabled: false, kind: 'host', path: '', surface: '', hostAction: Object.freeze({ type: 'drive', action: entry.action, section: '' }) }))
+    : []
   const modules = RAIL_ACCOUNT_MODULES.map(entry => ({ id: `module:${entry.id}`, key: entry.id, label: entry.label, hint: entry.desc, reason: '', disabled: false, kind: 'navigate', path: toHash(railPath(route, entry.surface)), surface: entry.surface, iconKey: entry.iconKey }))
   const studio = RAIL_ACCOUNT_STUDIO.map(row => ({ id: `studio:${row.id}`, key: row.id, label: row.label, hint: row.hint, reason: '', disabled: false, kind: 'navigate', path: toHash(accountRowPath(route, row)), surface: row.surface, iconKey: row.iconKey }))
   const sections = [
@@ -61,10 +76,12 @@ export function railAccountModel({ published = null, hash = '' } = {}) {
     ...(account.identity === null ? [] : [{ id: 'identity', kind: 'identity', title: 'DSH session', identity: account.identity }]),
     ...(account.authActions.length === 0 ? [] : [{ id: 'auth', kind: 'rows', label: '', rows: account.authActions.map(entry => action(entry, 'auth')) }]),
     { id: 'settings', kind: 'rows', label: '', rows: settings },
+    ...(hostRows.length === 0 ? [] : [{ id: 'host', kind: 'rows', label: 'DSH host', rows: hostRows }]),
     { id: 'studio', kind: 'rows', label: 'Studio', rows: studio },
     { id: 'modules', kind: 'rows', label: 'More modules', rows: modules },
     ...(account.workspaceActions.length === 0 ? [] : [{ id: 'workspace', kind: 'rows', label: 'Workspace', rows: account.workspaceActions.map(entry => action(entry, 'workspace')) }]),
     ...(account.appearance === null ? [] : [{ id: 'appearance', kind: 'appearance', label: 'Appearance', options: account.appearance.options.map(option => ({ id: `appearance:${option.id}`, key: option.id, label: option.label, checked: option.checked, kind: 'radio', disabled: false, reason: '' })), onChange: account.appearance.onChange }]),
+    ...(error === '' ? [] : [{ id: 'error', kind: 'error', text: error }]),
     { id: 'help', kind: 'help', title: 'Help · this demonstration', text: RAIL_ACCOUNT_HELP },
     { id: 'footer', kind: 'footer', lines: [...RAIL_ACCOUNT_FOOTER] },
   ]

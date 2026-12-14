@@ -10,7 +10,8 @@ import {
   RAIL_CREATE_PLUGIN, RAIL_MORE_ENTRIES, RAIL_MORE_GAP, railActiveId, railAppsActiveTab, railBarVisible, railChatModel, railAppsModel, railCreateAvailability, railFlyoutPlacement, railModelItems, railMoreClosesOn,
   railMoreEntry, railMoreFailureText, railMoreKeyAction, railMoreModel, railMoreOpenedByKeyboard, railMorePlacement, railMorePick, railOverrideFor, railPlanClick, railScopeFrom, railToggleModel,
 } from './rail-model.js'
-import { RAIL_HOST_ATTR, RAIL_HOST_FOOTER_CSS, RAIL_HOST_SIDEBAR_CSS, railHostRowsDescribe, railHostRowsPlan, railHostRowsSame } from './rail-host-rows.js'
+import { RAIL_HOST_ATTR, railHostFooterCss, railHostRowsDescribe, railHostRowsPlan, railHostRowsSame, railHostSidebarCss } from './rail-host-rows.js'
+import { RAIL_HOST_DRIVING_CSS, railHostAccountDrive, railHostAccountFacts } from './rail-host-account.js'
 import { railAccountModel, railAccountPick, railAccountStore } from './rail-account.js'
 import { createRailViews, railPlainClick } from './rail-views.js'
 import { railAppsContent, railChatContent, railColumnShell, railFlyoutShell } from './rail-flyout.js'
@@ -20,7 +21,7 @@ import { defaultPathFor, panelIdForSurface } from './native-panels.js'
 import { parsePath, toHash } from './routes.js'
 
 const noop = () => {}
-const NO_HOST_ROWS = Object.freeze({ hide: Object.freeze({ plugins: false, automation: false, more: false }), css: '', scope: '', reasons: Object.freeze({}) })
+const NO_HOST_ROWS = Object.freeze({ hide: Object.freeze({ plugins: false, automation: false, more: false, account: false }), css: '', scope: '', reasons: Object.freeze({}) })
 const NO_PLUGIN_PANELS = Object.freeze([])
 const NO_PLUGIN_PANELS_STORE = { getSnapshot: () => NO_PLUGIN_PANELS, subscribe: () => () => {} }
 
@@ -81,8 +82,12 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
   const MORE_CLOSED = Object.freeze({ open: false, error: '', keyboard: false, submenu: false, focus: '' })
   const moreCell = createCell(MORE_CLOSED)
   /** The account menu behind the avatar at the bottom of the rail: closed, or open (`keyboard` = opened from the keyboard, so focus goes to its first row). */
-  const ACCOUNT_CLOSED = Object.freeze({ open: false, keyboard: false })
+  const ACCOUNT_CLOSED = Object.freeze({ open: false, keyboard: false, error: '' })
   const accountCell = createCell(ACCOUNT_CLOSED)
+  /** The host's account launcher is hidden only while it can be driven: after a drive failed it is shown again (rail-host-account.js) until a drive succeeds. */
+  const driveBroken = createCell(false)
+  /** The last "signed out" fact the host's launcher told (a collapsed host column draws none, so the menu remembers what it last saw). */
+  let lastSignedOut = null
   const hashCell = (() => {
     const listeners = new Set()
     let attached = false
@@ -125,6 +130,9 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
     // The host selects the panel; the destination's page then restores its own last route (route memory) or claims its front door. Only an already-open panel is sent home here.
     const switched = plan.select === undefined ? true : selectPanel(plan.select)
     if (plan.frontDoor || (!switched && plan.select !== null)) goHash(defaultPathFor(item.id, scope))
+    // Chat IS the host Conversation (no Studio page mounts), so nothing else would move the address: left alone it keeps the PREVIOUS page, a reload lands there and the rail / bar keep
+    // highlighting it (independent review M6). The chat route is where Chat lives in the address; the host panel was selected first, so the page being left never reacts to it.
+    else if (item.rail === 'chat') goHash(defaultPathFor(item.id, scope))
   }
 
   /* ── the More menu: Plugins (with the host More menu's two actions as its submenu) and Automation tasks ────────────────────────────────────────────────────────── */
@@ -204,6 +212,7 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
       return
     }
     accountCell.set(ACCOUNT_CLOSED)
+    if (row.kind === 'host') { void runHostRow(row, model); return }
     if (row.kind === 'navigate') {
       if (row.path === '') return
       try { win.location.hash = row.path } catch { /* the address is not ours to fix */ }
@@ -212,7 +221,32 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
       try { row.onSelect() } catch { /* the handler's own failure is the page's to report */ }
     }
   }
-  const accountModelFor = hash => railAccountModel({ published: accountStore.get(), hash })
+  /** What the account menu may offer of the DSH host: `drive` = its own launcher is on screen (or its collapsed column can be opened) and no drive has failed; `plugins` = the host Plugins page is bridged. */
+  const hostAccountFor = () => {
+    const facts = railHostAccountFacts(doc)
+    if (facts.signedOut !== null) lastSignedOut = facts.signedOut
+    const collapsed = columnCell.get() === 'collapsed'
+    const drive = driveBroken.get() !== true && (facts.found === 1 || (facts.found === 0 && collapsed && hostCanToggle()))
+    return { drive, facts: { ...facts, signedOut: facts.signedOut ?? lastSignedOut }, plugins: availability(RAIL_MORE_ENTRIES.plugins) }
+  }
+  const accountModelFor = hash => railAccountModel({ published: accountStore.get(), hash, hostAccount: hostAccountFor(), error: accountCell.get().error ?? '' })
+  /** A host row of the account menu: drive the host's own launcher (Settings / Feedback / Sign in), or open its Plugins page through the bridge. A failure keeps the menu open and says why. */
+  async function runHostRow(row) {
+    const action = row.hostAction
+    const fail = message => accountCell.set({ open: true, keyboard: false, error: message })
+    if (action?.type === 'bridge') {
+      const outcome = bridge.run(action.entry)
+      if (outcome.ok !== true) fail(`"${row.label}" did not open: ${outcome.message || outcome.reason || 'the host refused'}. Workspace Settings → DSH host lists where it lives.`)
+      return
+    }
+    const done = await railHostAccountDrive({
+      doc, action: action?.action, section: action?.section ?? '',
+      ensureOpen: columnCell.get() === 'collapsed' ? toggleHost : null,
+    })
+    if (done.ok === true) { driveBroken.set(false); return } // a missing Account section is not a failure: the host Settings is open on its first section
+    driveBroken.set(true) // the launcher is shown again: the host's own row is the way
+    fail(`"${row.label}" did not open: ${done.message} The host's own launcher is shown again at the foot of its sidebar; Workspace Settings → DSH host lists where each setting lives.`)
+  }
 
   function useRailTheme() {
     const [theme, setTheme] = hostReact.useState(() => railReadTheme({ win, storage }))
@@ -223,6 +257,19 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
       return () => win.clearInterval(timer)
     }, [])
     return theme
+  }
+
+  /** The HOST's own colour regime ('dark' | 'light'), polled like the rail theme: the lavender paint of the host sidebar follows it (B3), because the host's text colours do. A person's Studio theme
+   *  choice can differ from the host's colours, so the paint never reads that choice. Falls back to the rail theme when the host's colours cannot be read. */
+  function useHostScheme(theme) {
+    const [scheme, setScheme] = hostReact.useState(() => railHostScheme(win) ?? theme)
+    hostReact.useEffect(() => {
+      const read = () => setScheme(previous => { const next = railHostScheme(win) ?? theme; return previous === next ? previous : next })
+      read()
+      const timer = win.setInterval(read, 1500)
+      return () => win.clearInterval(timer)
+    }, [theme])
+    return scheme
   }
 
   /** The hovered item's rect and the rail's right edge, read from the DOM now (the flyout sits beside THAT item, not at the top of the rail). */
@@ -406,6 +453,8 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
       const accountState = hostReact.useSyncExternalStore(accountCell.subscribe, accountCell.get, accountCell.get)
       hostReact.useSyncExternalStore(accountStore.subscribe, accountStore.get, accountStore.get)
       const theme = useRailTheme()
+      const hostScheme = useHostScheme(theme)
+      const accountDriveBroken = hostReact.useSyncExternalStore(driveBroken.subscribe, driveBroken.get, driveBroken.get)
       const width = useViewportWidth()
       // The bar is drawn on a phone only: host drawer mode AND narrower than 768px. 0 = unknown width, which trusts the host's own drawer flag.
       const showBar = railBarVisible({ drawer: props.drawer, width: width > 0 ? width : undefined })
@@ -433,9 +482,10 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
         plugins: availability(RAIL_MORE_ENTRIES.plugins).available === true,
         automation: availability(RAIL_MORE_ENTRIES['automation-tasks']).available === true,
         more: availability(RAIL_MORE_ENTRIES['browse-plugins']).available === true && railCreateAvailability(bridge.get('uiWorkspace')).available === true,
+        account: accountDriveBroken !== true,
         panels: (() => { try { return typeof bridge.get('layout')?.selectPanel === 'function' } catch { return false } })(),
       }
-      const canKey = `${can.plugins}/${can.automation}/${can.more}/${can.panels}`
+      const canKey = `${can.plugins}/${can.automation}/${can.more}/${can.panels}/${can.account}`
       hostReact.useEffect(() => {
         if (!hidingOn) { setHostRows(previous => (previous.css === '' ? previous : NO_HOST_ROWS)); return undefined }
         const column = hostCol.current
@@ -476,7 +526,7 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
       return h('div', { 'data-hm-sidebar-wrap': '', style: { display: 'flex', height: '100%', width: '100%' } }, rail,
         props.collapsed === true ? null : h('div', { ref: hostCol, [RAIL_HOST_ATTR]: '', 'data-hm-host-rows': Object.keys(hostRows.hide).filter(key => hostRows.hide[key]).join(' '), style: { flex: 1, minWidth: 0, height: '100%', overflow: 'hidden' } },
           hostRows.css === '' ? null : h('style', { 'data-hm-host-rows-css': '' }, hostRows.css),
-          h('style', { 'data-hm-host-sidebar-css': '' }, `${RAIL_HOST_SIDEBAR_CSS}\n${RAIL_HOST_FOOTER_CSS}`),
+          h('style', { 'data-hm-host-sidebar-css': hostScheme === 'dark' ? 'dark' : 'light' }, `${railHostSidebarCss(hostScheme)}\n${railHostFooterCss(hostScheme)}\n${RAIL_HOST_DRIVING_CSS}`),
           h(Original, { ...props, width: Math.max(0, Number(props.width) - RAIL_WIDTH) })),
         peek.open ? ReactDOM.createPortal(h(FlyoutHost, { panel: peek.panel, theme, scope, route, key: peek.panel }), doc.body) : null,
         accountState.open ? ReactDOM.createPortal(h(AccountHost, { model: accountMenu, theme, keyboard: accountState.keyboard }), doc.body) : null,

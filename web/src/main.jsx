@@ -143,7 +143,9 @@ export default function build(require) {
         /* A reload resets the host to the Conversation (it has no address for a panel). A deep link (#hm:/w/…/projects/…) must still land on its destination, so select the
            matching panel once the host's layout service and the panel registration are up: a few bounded retries, never an open loop. */
         if (typeof window !== 'undefined' && String(window.location.hash).startsWith(HASH_PREFIX)) {
-          const wanted = panelIdForRoute(parsePath(window.location.hash))
+          const deepRoute = parsePath(window.location.hash)
+          /* Chat is the host's own Conversation (reload already resets the host to it): selecting `hm-chat` would show a Studio scaffold instead of Chat. null = the Conversation. */
+          const wanted = deepRoute.ok === true && deepRoute.surfaceId === 'chat' ? null : panelIdForRoute(deepRoute)
           let attempts = 0
           const timer = setInterval(() => {
             attempts += 1

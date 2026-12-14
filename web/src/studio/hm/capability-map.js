@@ -114,3 +114,74 @@ export function capabilityReachability(input = {}) {
   }
   return { ok: gaps.length === 0, gaps, reachable, deferred: capabilityDeferred(entries).map(entry => entry.id) }
 }
+
+/* ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   HOST ENTRY POINTS AND PHONE WIDTH (independent review + Kimi closeout gaps, 2026-12-14).
+
+   The 28-destination map above is NOT the whole preservation contract, and it was checked at DESKTOP width only: the phone account menu had lost destinations the desktop one had, and the check passed.
+   This second map records the DSH account / workspace / platform / integration / plugin / permission / delivery ENTRY POINTS and the More overflow modules, per WIDTH:
+     desktop   the rail (64px, host sidebar beside it)         -> controls: the rail's account menu, the rail's More menu
+     phone     the fixed bottom bar and the phone header       -> controls: the bar's six items + its More menu, the header avatar's account menu (shell.js nativeAccount)
+   An entry is a gap when its control is missing at a width it claims (`desktop` / `phone` hold the control id or '' = "not at this width", with a `phoneNote` saying where it lives instead).
+   PURE, injectable like capabilityReachability: tests feed it the real models and mutations. */
+
+/** The groups the Kimi closeout named. */
+export const HOST_ENTRY_GROUPS = Object.freeze(['account', 'workspace', 'platform', 'integration', 'plugin', 'permission', 'delivery', 'overflow'])
+
+/**
+ * Control ids: `account:<row id>` a row of the rail account menu (railAccountModel), `more:<row id>` a row of the rail / bar More menu (railMoreModel), `bar:<rail id>` an item of the phone bar,
+ * `phone-account:<row id>` a row of the phone header's account menu (accountMenuModel + the More modules), `studio:<capability entry id>` one of the 28 destinations (reached through the Settings page).
+ * `phoneNote` says where an entry lives on a phone when it is not a control of the phone bar / header menu.
+ */
+export const HOST_ENTRY_POINTS = Object.freeze([
+  // account
+  { id: 'host-settings', group: 'account', label: 'DSH host Settings (appearance, language, shortcuts)', desktop: 'account:settings:personal-settings', phone: 'phone-account:personal-settings', phoneNote: 'the phone row opens the Studio host pane; the host Settings button itself is in the host drawer (untouched)' },
+  { id: 'host-account-settings', group: 'account', label: 'DSH host Account settings', desktop: 'account:settings:account-settings', phone: 'phone-account:account-settings', phoneNote: 'Studio host pane; host drawer launcher' },
+  { id: 'host-feedback', group: 'account', label: 'DSH feedback questionnaire', desktop: 'account:host:feedback', phone: '', phoneNote: 'the host drawer\'s own account launcher (the phone drawer is the host\'s, untouched)' },
+  { id: 'host-sign-in', group: 'account', label: 'DSH sign-in / sign-out', desktop: 'account:host:sign-in', phone: '', phoneNote: 'the host drawer\'s own account launcher' },
+  { id: 'studio-sign-in', group: 'account', label: 'Studio session and sign-in (when the instance requires it)', desktop: 'account:identity', phone: 'phone-account:identity', phoneNote: '' },
+  // workspace
+  { id: 'workspace-settings', group: 'workspace', label: 'Workspace Settings (Studio)', desktop: 'account:settings:workspace-settings', phone: 'phone-account:workspace-settings', phoneNote: '' },
+  { id: 'workspace-location-pickers', group: 'workspace', label: 'Workspace and location pickers', desktop: 'header:pickers', phone: 'header:scope-sheet', phoneNote: '' },
+  // platform
+  { id: 'platform-admin', group: 'platform', label: 'Platform Admin: the host Plugins page', desktop: 'account:settings:platform-admin', phone: 'phone-account:platform-admin', phoneNote: 'Studio host pane; More -> Plugins on the bar' },
+  // plugin
+  { id: 'plugins', group: 'plugin', label: 'Plugins (host page)', desktop: 'more:plugins', phone: 'more:plugins', phoneNote: '' },
+  { id: 'plugin-market', group: 'plugin', label: 'Browse other plugins / Plugin Market', desktop: 'more:browse-plugins', phone: 'more:browse-plugins', phoneNote: '' },
+  { id: 'plugin-create', group: 'plugin', label: 'Create your plugin', desktop: 'more:create-plugin', phone: 'more:create-plugin', phoneNote: '' },
+  { id: 'automation-tasks', group: 'plugin', label: 'Automation tasks (host panel)', desktop: 'more:automation-tasks', phone: 'more:automation-tasks', phoneNote: '' },
+  // integration / permission / delivery: the Studio sections, reached through Studio Settings
+  { id: 'integrations', group: 'integration', label: 'GitHub, alerts, regulated, jobs & agents, domains, docs, health', desktop: 'studio:section:github', phone: 'studio:section:github', phoneNote: 'the Settings page stacks its section list above the pane on a phone; a pick scrolls to the pane' },
+  { id: 'permissions', group: 'permission', label: 'Permissions & Audit', desktop: 'studio:section:access', phone: 'studio:section:access', phoneNote: '' },
+  { id: 'delivery-dashboard', group: 'delivery', label: 'Dashboard (Studio home)', desktop: 'studio:tab:dashboard', phone: 'studio:tab:dashboard', phoneNote: 'Apps -> DSH Delivery on the bar' },
+  { id: 'delivery-board', group: 'delivery', label: 'Board (unified)', desktop: 'studio:tab:board', phone: 'studio:tab:board', phoneNote: '' },
+  { id: 'delivery-releases', group: 'delivery', label: 'Requirements, Test Cases, Releases, Insights', desktop: 'studio:tab:releases', phone: 'studio:tab:releases', phoneNote: '' },
+  // overflow modules (More). Pin-to-rail was removed in D22 and is NOT restored: each module is mapped to the home it has now.
+  { id: 'overflow-sites', group: 'overflow', label: 'Sites', desktop: 'account:module:sites', phone: 'phone-account:module:sites', phoneNote: 'pin-to-rail: not restored (D22, D24); the module lives in the account menu\'s More modules' },
+  { id: 'overflow-knowledge', group: 'overflow', label: 'Knowledge', desktop: 'account:module:knowledge', phone: 'phone-account:module:knowledge', phoneNote: 'same' },
+  { id: 'overflow-automation', group: 'overflow', label: 'Automation', desktop: 'more:automation-tasks', phone: 'more:automation-tasks', phoneNote: 'the host\'s Automation tasks panel, in More' },
+])
+
+/**
+ * Check the entry points against the controls that exist. `controls` is the set of control ids the real models produce at each width:
+ *   { desktop: Set|string[], phone: Set|string[] }  (ids as documented above; `header:*` and `studio:*` are supplied by the caller from the shell and the 28-map result).
+ * Returns { ok, gaps: [{ id, width, control }], covered: n, phoneOnlyNotes: [{ id, note }] }. An entry with phone '' must carry a phoneNote (where it lives instead): otherwise the gap is 'no-phone-home'.
+ */
+export function hostEntryReachability({ entries = HOST_ENTRY_POINTS, controls = {} } = {}) {
+  const has = width => new Set(controls[width] ?? [])
+  const desktop = has('desktop')
+  const phone = has('phone')
+  const gaps = []
+  const phoneOnlyNotes = []
+  let covered = 0
+  for (const entry of entries) {
+    if (!HOST_ENTRY_GROUPS.includes(entry.group)) gaps.push({ id: entry.id, width: 'both', control: `unknown group ${entry.group}` })
+    if (entry.desktop === '' || !desktop.has(entry.desktop)) gaps.push({ id: entry.id, width: 'desktop', control: entry.desktop })
+    if (entry.phone === '') {
+      if (entry.phoneNote === '') gaps.push({ id: entry.id, width: 'phone', control: 'no-phone-home' })
+      else phoneOnlyNotes.push({ id: entry.id, note: entry.phoneNote })
+    } else if (!phone.has(entry.phone)) gaps.push({ id: entry.id, width: 'phone', control: entry.phone })
+    covered += 1
+  }
+  return { ok: gaps.length === 0, gaps, covered, phoneOnlyNotes }
+}

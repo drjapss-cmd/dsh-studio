@@ -35,7 +35,10 @@ export function railHandleKey(event, { itemSelector, flyoutOpen = false, onClose
 
 export function createRailViews({ hostReact }) {
   const h = hostReact.createElement
-  const root = (theme, kind, ...children) => h('div', { 'data-dsh-studio': '', 'data-theme': theme === 'dark' ? 'dark' : 'light', 'data-hm-rail-root': kind, style: { display: 'contents' } }, ...children)
+  /* These roots wear the Studio scope marker only so Tailwind applies, and are drawn OUTSIDE the page (in the host sidebar / a body portal): they must not become boxes. `data-hm-host-scope` is the
+     stylesheet's exemption from the `html body [data-dsh-studio]` 100vh flex rule (index.css); without it the phone bar's portal root became a 100vh box below #root and doubled the document height
+     (independent review B2, 2026-12-14: a blank screen above the bottom bar after scrolling to the end of any page at 390 px). */
+  const root = (theme, kind, ...children) => h('div', { 'data-dsh-studio': '', 'data-hm-host-scope': 'rail', 'data-theme': theme === 'dark' ? 'dark' : 'light', 'data-hm-rail-root': kind, style: { display: 'contents' } }, ...children)
 
   /**
    * The website's ShellSidebarToggle, inline at the top of the rail: it drives the HOST's own sidebar. ONE toggle on screen: it is drawn only while the host column is
@@ -72,11 +75,31 @@ export function createRailViews({ hostReact }) {
   }
 
   /**
+   * "Skip to content": the FIRST focusable element of the page (independent review m4: the shell's own link sat about twenty Tabs in, behind the host sidebar and the rail). The rail is drawn in the host
+   * sidebar, which precedes the page in the DOM, so this is where a first-Tab link can live. It lands on the HeyMogul outlet when a HeyMogul page is shown, otherwise on the host's own main region
+   * (the Conversation). Visually hidden until focused.
+   */
+  function skipLink() {
+    return h('a', {
+      key: 'skip', href: '#hm-outlet', 'data-hm-skip-global': '', 'data-testid': 'rail-skip-link',
+      onClick: event => {
+        event.preventDefault()
+        if (typeof document === 'undefined') return
+        const target = document.getElementById('hm-outlet') ?? document.querySelector('main, [role="main"]')
+        if (target === null) return
+        if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1')
+        target.focus()
+      },
+      className: cx(RESET, RING, 'sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[70] focus:rounded-lg focus:bg-slate-900 focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-white'),
+    }, 'Skip to content')
+  }
+
+  /**
    * The far-left rail. 64px (`w-[64px]`, `max-w-full` so a host column narrower than that, the 56px collapsed one, clips instead of overlapping the page), 44px targets,
    * the sidebar toggle on top, the six destinations below. Hovering a Chat / Apps item calls onItemEnter, leaving onItemLeave, keyboard focus onItemFocus.
    */
   function RailNav(props) {
-    return root(props.theme, 'rail', h('nav', {
+    return root(props.theme, 'rail', skipLink(), h('nav', {
       'aria-label': RAIL_NAV_LABEL, 'data-testid': 'global-icon-rail', 'data-hm-rail': '', 'data-hm-rail-width': String(RAIL_WIDTH),
       onKeyDown: event => railHandleKey(event, { itemSelector: '[data-hm-rail-item]', flyoutOpen: props.flyoutOpen === true, onClose: props.onEscape }),
       className: 'flex h-full w-[64px] max-w-full shrink-0 flex-col items-center gap-1 overflow-y-auto overflow-x-hidden border-r border-slate-200 bg-slate-50 py-2 dark:border-slate-700 dark:bg-slate-800 [scrollbar-width:none]',
@@ -156,6 +179,7 @@ export function createRailViews({ hostReact }) {
           className: cx(RESET, MOTION, RING, 'flex min-h-[44px] items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold', option.checked ? 'border-indigo-600 bg-indigo-50! text-indigo-700 dark:bg-indigo-950! dark:text-indigo-300' : 'border-slate-200 bg-white! text-slate-700 hover:bg-slate-50! dark:border-slate-700 dark:bg-slate-900! dark:text-slate-300 dark:hover:bg-slate-800!'),
         }, option.checked ? railGlyph(h, 'Check', 'h-3 w-3') : null, option.label)))])
       }
+      if (section.kind === 'error') return h('p', { key: section.id, role: 'alert', 'data-hm-account-error': '', className: 'm-0 border-t border-amber-200 bg-amber-50 px-3.5 py-2 text-[11px] leading-snug text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200' }, section.text)
       if (section.kind === 'help') return h('div', { key: section.id, role: 'region', 'aria-label': 'Help', 'data-hm-account-section': 'help', className: 'space-y-2 border-t border-slate-100 p-3.5 text-xs leading-snug text-slate-700 dark:border-slate-800 dark:text-slate-300' }, h('div', { className: SECTION }, section.title), h('p', { className: 'm-0' }, section.text))
       return h('div', { key: section.id, 'data-hm-account-section': 'footer', 'data-hm-account-footer': '', className: 'space-y-0.5 border-t border-slate-100 px-3.5 py-2 text-[10px] leading-snug text-slate-500 dark:border-slate-800 dark:text-slate-400' }, ...section.lines.map((line, index) => h('div', { key: index }, line)))
     }
@@ -179,10 +203,10 @@ export function createRailViews({ hostReact }) {
       [bar ? 'data-hm-bottom-item' : 'data-hm-rail-item']: 'more',
       onClick: event => more.onToggle(event),
       className: bar
-        ? cx(RESET, MOTION, RING, 'relative flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 py-1 text-[10px]', entry.expanded ? 'font-bold text-indigo-600 dark:text-indigo-400' : 'font-medium text-slate-500 dark:text-slate-400')
+        ? cx(RESET, MOTION, RING, 'relative flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-0 py-1 text-[10px] tracking-tight', entry.expanded ? 'font-bold text-indigo-600 dark:text-indigo-400' : 'font-medium text-slate-500 dark:text-slate-400')
         : cx(RESET, MOTION, RING, 'relative flex h-[44px] w-full shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1',
           entry.expanded ? 'bg-slate-200 text-slate-900 dark:bg-slate-700 dark:text-slate-100' : 'text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-700/70 dark:hover:text-slate-100'),
-    }, railGlyph(h, entry.iconKey, 'h-4 w-4 shrink-0'), h('span', { className: bar ? 'max-w-full truncate' : 'w-full whitespace-nowrap text-center text-[10px] font-semibold leading-tight' }, entry.label))
+    }, railGlyph(h, entry.iconKey, 'h-4 w-4 shrink-0'), h('span', { className: bar ? 'w-full whitespace-nowrap text-center' : 'w-full whitespace-nowrap text-center text-[10px] font-semibold leading-tight' }, entry.label))
   }
 
   /**
@@ -260,11 +284,11 @@ export function createRailViews({ hostReact }) {
       'aria-label': RAIL_NAV_LABEL, 'data-testid': 'shell-bottom-bar', 'data-hm-bottom-bar': '', style: { paddingBottom: 'env(safe-area-inset-bottom, 0px)', zIndex: 40 },
       onKeyDown: event => railHandleKey(event, { itemSelector: '[data-hm-bottom-item]' }),
       className: 'fixed inset-x-0 bottom-0 border-t border-slate-200 bg-white md:hidden dark:border-slate-700 dark:bg-slate-900',
-    }, h('div', { className: 'flex h-14 items-center justify-around px-1', style: { height: RAIL_BAR_HEIGHT } }, ...props.items.map(item => h('a', {
+    }, h('div', { className: 'flex h-14 items-center justify-around px-0', style: { height: RAIL_BAR_HEIGHT } }, ...props.items.map(item => h('a', {
       key: item.id, href: item.href, title: item.label, 'aria-label': item.ariaLabel, 'aria-current': item.active ? 'page' : undefined,
       'data-testid': `shell-bottom-${item.rail}`, 'data-hm-bottom-item': item.rail, onClick: event => props.onItemClick(item, event),
-      className: cx('relative flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 py-1 text-[10px] no-underline', MOTION, RING, item.active ? 'font-bold text-indigo-600 dark:text-indigo-400' : 'font-medium text-slate-500 dark:text-slate-400'),
-    }, railGlyph(h, item.iconKey, 'h-4 w-4'), h('span', { className: 'max-w-full truncate' }, item.label),
+      className: cx('relative flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-0 py-1 text-[10px] tracking-tight no-underline', MOTION, RING, item.active ? 'font-bold text-indigo-600 dark:text-indigo-400' : 'font-medium text-slate-500 dark:text-slate-400'),
+    }, railGlyph(h, item.iconKey, 'h-4 w-4'), h('span', { className: 'w-full whitespace-nowrap text-center' }, item.label),
     item.countText !== '' ? h('span', { 'aria-hidden': 'true', 'data-hm-badge': item.id, className: 'absolute right-0.5 top-0 flex h-3.5 min-w-[15px] items-center justify-center rounded-full bg-rose-600 px-1 text-[9px] font-bold text-white' }, item.countText) : null)),
     props.more ? moreButton(props.more, 'bar') : null)))
   }

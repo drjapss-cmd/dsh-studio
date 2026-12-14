@@ -48,6 +48,21 @@ export function projectFrameModel(route, { projects = [] } = {}) {
   }
 }
 
+/**
+ * The tab a key moves to in the project tab row (roving tabindex): Right / Left wrap, Home / End jump; any other key is null. The key MOVES FOCUS to that tab as well as opening it: opening alone left focus on
+ * the old tab, so a second Right moved to the same neighbour again (independent review M10: "pressing Right twice moves focus only once").
+ */
+export function projectTabKeyTarget(key, index, count) {
+  const n = Math.trunc(Number(count))
+  if (!Number.isFinite(n) || n <= 0) return null
+  const at = Math.min(Math.max(Math.trunc(Number(index)) || 0, 0), n - 1)
+  if (key === 'ArrowRight') return (at + 1) % n
+  if (key === 'ArrowLeft') return (at - 1 + n) % n
+  if (key === 'Home') return 0
+  if (key === 'End') return n - 1
+  return null
+}
+
 /** The strip above the unified Board: which projection it is and how to reach the other one. */
 export function projectionBarModel(route) {
   const rootType = route.surfaceId === 'processes' ? 'process' : rootTypeForSurface(route.surfaceId) || 'pm_project'

@@ -188,3 +188,13 @@ export function shellSurfaceIds() {
   for (const row of ACCOUNT_MENU) if (row.surface !== undefined) ids.add(row.surface)
   return [...ids]
 }
+
+/**
+ * The key that says "this is another PAGE" (independent review M11: "Open project" after scrolling opened the project mid-page, header and tabs off screen). It changes with the destination, a project, a
+ * project tab, an Apps / Settings tab or section, and NOT with a card opening (`workItem`, `issue`), the workbench keys or the preview filters: those must keep the scroll position they have.
+ */
+export function pageScrollKey(route) {
+  if (route === null || route === undefined || route.ok === false) return ''
+  const q = route.query ?? {}
+  return [route.workspaceId, route.locationId, route.surfaceId, JSON.stringify(route.params ?? {}), q.view ?? '', q.tab ?? '', q.section ?? '', q.group ?? '', q.mode ?? '', q.thread ?? '', q.process ?? '', q.run ?? ''].join('|')
+}

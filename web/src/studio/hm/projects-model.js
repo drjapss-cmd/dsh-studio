@@ -28,6 +28,9 @@ export const CUSTOM_KINDS = Object.freeze(['epic', 'feature', 'story', 'task', '
 
 export const templateLabel = id => (id === 'custom' ? 'Custom' : TEMPLATE_VOCABULARY[id]?.label ?? 'Custom')
 
+/** A sentence with any project-type id in it written for people: "marketing_campaign · synthetic fixture" -> "Marketing campaign · synthetic fixture" (review m3: raw ids were drawn). The seeded fixture's own description carries the id. */
+export const humanizeTemplateIds = text => String(text ?? '').replace(/\b(software_delivery|marketing_campaign|business_operations)\b/g, id => TEMPLATE_VOCABULARY[id].label)
+
 /** The template of a DSH project: declared only by the synthetic fixture metadata; a project DSH knows nothing more about is `custom`. */
 export const templateOf = projectId => PROJECT_META[String(projectId ?? '')]?.template ?? 'custom'
 
@@ -135,7 +138,7 @@ export function projectRow(project, tasks) {
     id,
     key: String(project?.key ?? ''),
     name: String(project?.name ?? id),
-    description: String(project?.description ?? ''),
+    description: humanizeTemplateIds(project?.description ?? ''),
     template,
     templateLabel: templateLabel(template),
     hierarchy: template === 'custom' ? 'Declared in the project settings' : vocabularyFor(template).hierarchy,
@@ -206,7 +209,32 @@ export function projectsModel(state, filters = {}) {
 
 export const CREATE_DISABLED_REASON = 'Creating a project needs the DSH project settings (Workspace Settings → Projects & Iterations): this prototype does not create records here'
 export const SEED_DISABLED_REASON = 'Seeding the synthetic demo fixture is an admin action on the server (POST /demo/heymogul/seed). This screen never writes records.'
-export const PIN_NOTE = 'Pinning only changes this view\'s local navigation association. Nothing is saved to the workspace.'
+export const PIN_NOTE = 'Pinning is kept in this browser only: pinned projects are listed first, under "Pinned". Nothing is saved to the workspace.'
+/** Where this browser remembers its pins (a plain id -> boolean object). Nothing leaves the browser. */
+export const PIN_STORAGE_KEY = 'hm.projects.pinned'
+
+/** The pins this browser remembers, never throwing: a missing, unreadable or malformed value is "no override". */
+export function readPinOverrides(storage) {
+  try {
+    const parsed = JSON.parse(storage?.getItem?.(PIN_STORAGE_KEY) ?? '{}')
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    return Object.fromEntries(Object.entries(parsed).filter(([id, value]) => typeof id === 'string' && id !== '' && typeof value === 'boolean'))
+  } catch { return {} }
+}
+
+/** Remember the pins; a storage that refuses (private mode, quota) leaves them in memory only, never an error. Returns whether they were kept. */
+export function writePinOverrides(storage, overrides) {
+  try { storage.setItem(PIN_STORAGE_KEY, JSON.stringify(overrides)); return true } catch { return false }
+}
+
+/**
+ * The list in two groups, order inside each kept: what is PINNED (an override wins over the project's own default) and the rest. The page draws a "Pinned" heading over the first group and "All projects" over
+ * the second, so a pin visibly moves the project (independent review M12: a pin changed only a chip).
+ */
+export function groupPinned(rows, overrides = {}) {
+  const isPinned = row => (overrides[row.id] === undefined ? row.pinnedDefault === true : overrides[row.id] === true)
+  return { pinned: rows.filter(isPinned), others: rows.filter(row => !isPinned(row)), isPinned }
+}
 
 /** The New Project Template + Scope review. Local only: it explains what a project of that template would look like and why nothing is created here. */
 export function newProjectModel(templateId = 'software_delivery', declared = [], scope = DEFAULT_SCOPE) {

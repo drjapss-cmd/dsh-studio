@@ -1,7 +1,7 @@
 /* Components around the unified Board: the Project frame (tabs) and the projection bar. Models live in project-model.js. */
 
 import { client } from '../context.js'
-import { projectFrameModel, projectionBarModel } from './project-model.js'
+import { projectFrameModel, projectTabKeyTarget, projectionBarModel } from './project-model.js'
 import { PreviewStateBar, ProjectArtifacts, ProjectDecisions, ProjectOverview, ProjectRuns, ProjectWorkItems, SyntheticChip } from './project-tabs.js'
 
 const TAB_BASE = 'inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-lg border px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500'
@@ -32,10 +32,13 @@ export function ProjectFrame({ route, navigate, projects, state, children, onOpe
   const data = state ?? { config: { projects: projects ?? [] } }
   const View = VIEW_COMPONENTS[model.view]
   const move = (event, index) => {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+    const target = projectTabKeyTarget(event.key, index, model.tabs.length)
+    if (target === null) return
     event.preventDefault()
-    const next = model.tabs[(index + (event.key === 'ArrowRight' ? 1 : model.tabs.length - 1)) % model.tabs.length]
-    navigate(next.path)
+    // Focus follows the arrow (the new tab is also opened): without this, focus stayed on the old tab and a second Right went to the same neighbour again.
+    const buttons = event.currentTarget.parentElement?.querySelectorAll('[role="tab"]')
+    if (buttons !== undefined && buttons !== null && buttons[target] !== undefined) buttons[target].focus()
+    navigate(model.tabs[target].path)
   }
   return h('div', { className: 'flex min-h-0 flex-1 flex-col bg-white dark:bg-slate-900', 'data-hm-project-frame': model.projectId },
     h('div', { className: 'flex flex-none flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 dark:border-slate-700 px-4 pt-3' },

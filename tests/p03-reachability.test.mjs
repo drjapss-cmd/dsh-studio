@@ -112,6 +112,6 @@ test('workbench: all ten tab kinds are accepted in the address, the right workbe
     assert.equal(parsed.tab, tab, tab)
   }
   const shell = read('web/src/studio/hm/shell.js')
-  assert.equal((shell.match(/wbOn \? h\(Workbench(?:Toggle|Panel|Pill)\b/g) ?? []).length, 3)
+  assert.equal((shell.match(/wbOn(?: && !mobile)? \? h\(Workbench(?:Toggle|Panel|Pill)\b/g) ?? []).length, 3)
   assert.match(page, /workbench: true,/)
 })

@@ -375,7 +375,7 @@ test('Rail renders the website\'s structure: a labelled nav, 64px, a sidebar tog
   const html = renderToStaticMarkup(h(views.RailNav, railProps()))
   assert.match(html, /<nav aria-label="HeyMogul"[^>]*data-testid="global-icon-rail"[^>]*class="flex h-full w-\[64px\] max-w-full shrink-0 flex-col items-center gap-1/)
   assert.match(html, /border-slate-200 bg-slate-50 py-2 dark:border-slate-700 dark:bg-slate-800/)
-  assert.match(html, /^<div data-dsh-studio="" data-theme="light" data-hm-rail-root="rail" style="display:contents">/, 'inside the Studio scope, no box of its own')
+  assert.match(html, /^<div data-dsh-studio="" data-hm-host-scope="rail" data-theme="light" data-hm-rail-root="rail" style="display:contents">/, 'inside the Studio scope, no box of its own')
   assert.equal((html.match(/data-hm-rail-item="/g) ?? []).length, 6)
   for (const label of ['Command', 'Chat', 'Projects', 'Processes', 'Team', 'Apps']) assert.match(html, new RegExp(`text-\\[10px\\] font-semibold leading-tight">${label}<`))
   assert.equal((html.match(/h-\[44px\] w-full/g) ?? []).length, 7, 'six items and the toggle row')
@@ -645,15 +645,15 @@ test('sidebar toggle rule matrix: ours is drawn ONLY while the host column is co
 test('phone bar parity with ShellBottomBar: fixed, 56px + safe-area, six items, 44px targets, labels, badges, active state; hidden at >= 768px; the host drawer is untouched', () => {
   const html = renderToStaticMarkup(h(views.RailBottomBar, { items: railProps().items, theme: 'light', onItemClick: noop }))
   assert.match(html, /<nav aria-label="HeyMogul" data-testid="shell-bottom-bar" data-hm-bottom-bar="" style="padding-bottom:env\(safe-area-inset-bottom, 0px\);z-index:40" class="fixed inset-x-0 bottom-0 /)
-  assert.match(html, /class="flex h-14 items-center justify-around px-1" style="height:56px"/, 'the website\'s h-14 row')
+  assert.match(html, /class="flex h-14 items-center justify-around px-0" style="height:56px"/, 'the website\'s h-14 row')
   assert.match(html, /bottom-0 border-t border-slate-200 bg-white md:hidden/, 'CSS guard too: md:hidden is the website\'s lg:hidden at our 768px')
   assert.equal((html.match(/data-hm-bottom-item="/g) ?? []).length, 6)
-  assert.deepEqual([...html.matchAll(/class="max-w-full truncate">([^<]+)</g)].map(match => match[1]), ['Command', 'Chat', 'Projects', 'Processes', 'Team', 'Apps'], 'six labels, in the rail\'s order')
+  assert.deepEqual([...html.matchAll(/class="w-full whitespace-nowrap text-center">([^<]+)</g)].map(match => match[1]), ['Command', 'Chat', 'Projects', 'Processes', 'Team', 'Apps'], 'six labels, in the rail\'s order')
   const anchors = html.match(/<a\b[^>]*>/g)
   assert.equal(anchors.length, 6)
   for (const anchor of anchors) {
     assert.match(anchor, /min-h-\[44px\]/); assert.match(anchor, /min-w-0 flex-1/, 'six equal columns that may shrink, so "Processes" truncates instead of pushing the row wide')
-    assert.match(anchor, /flex-col items-center justify-center gap-0\.5 rounded-lg px-0\.5 py-1 text-\[10px\]/)
+    assert.match(anchor, /flex-col items-center justify-center gap-0\.5 rounded-lg px-0 py-1 text-\[10px\] tracking-tight/)
     assert.match(anchor, /href="#hm:\/w\//); assert.match(anchor, /title="/); assert.match(anchor, /aria-label="/)
   }
   assert.equal((html.match(/aria-current="page"/g) ?? []).length, 1, 'exactly one active item')
@@ -956,7 +956,7 @@ test('Phone bar: SEVEN items (six destinations + the website\'s More toggle), Mo
   const html = renderToStaticMarkup(h(views.RailBottomBar, { items: railProps().items, theme: 'light', onItemClick: noop, more: { entry: railMoreEntry({ open: false }), onToggle: noop } }))
   assert.equal((html.match(/data-hm-bottom-item="/g) ?? []).length, 7)
   assert.equal((html.match(/min-h-\[44px\]/g) ?? []).length, 7)
-  assert.deepEqual([...html.matchAll(/class="max-w-full truncate">([^<]+)</g)].map(match => match[1]), ['Command', 'Chat', 'Projects', 'Processes', 'Team', 'Apps', 'More'])
+  assert.deepEqual([...html.matchAll(/class="w-full whitespace-nowrap text-center">([^<]+)</g)].map(match => match[1]), ['Command', 'Chat', 'Projects', 'Processes', 'Team', 'Apps', 'More'])
   const button = html.match(/<button\b[^>]*>/)[0]
   assert.match(button, /data-testid="shell-bottom-more-toggle"/); assert.match(button, /aria-haspopup="menu"/); assert.match(button, /aria-expanded="false"/); assert.match(button, /aria-label="More"/)
   assert.match(button, /min-w-0 flex-1 flex-col items-center justify-center gap-0\.5 rounded-lg/, 'seven equal columns')
@@ -971,7 +971,7 @@ test('More menu renders as the website popover: role=menu, 44px role=menuitem ro
   const model = moreOf({ browse: GONE(reason) })
   const placement = railMorePlacement({ kind: 'rail', anchor: { top: 350, bottom: 394 }, height: 200, viewport: { height: 900 } })
   const closed = renderToStaticMarkup(h(views.RailMoreMenu, { model, theme: 'dark', placement, onPick: noop }))
-  assert.match(closed, /^<div data-dsh-studio="" data-theme="dark" data-hm-rail-root="more" style="display:contents">/)
+  assert.match(closed, /^<div data-dsh-studio="" data-hm-host-scope="rail" data-theme="dark" data-hm-rail-root="more" style="display:contents">/)
   assert.match(closed, /<div id="hm-rail-more-menu" role="menu" tabindex="-1" aria-label="More" data-testid="global-rail-overflow-panel" data-hm-more-menu="rail" style="left:72px;top:350px;z-index:60;max-height:\d+px" class="fixed w-64 /)
   assert.match(closed, /rounded-2xl border border-slate-200 bg-white p-2 text-slate-900 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100/)
   assert.deepEqual([...closed.matchAll(/data-hm-more-row="([^"]+)"/g)].map(match => match[1]), ['plugins', 'automation-tasks'], 'closed: only the two top rows')
@@ -1405,7 +1405,7 @@ test('host rows: describe reads the real host DOM shape (nav[aria-label="Global 
 
 test('host rows plan: found + :has() + the More menu can offer them -> a scoped rule per row (wrapper hidden whole, so the unpin button goes with its row); the footer More is never matched', () => {
   const plan = railHostRowsPlan({ navs: railHostRowsDescribe(realHostColumn()), can: ALL_CAN, hasSupport: true })
-  assert.deepEqual(plan.hide, { plugins: true, automation: true, more: true })
+  assert.deepEqual(plan.hide, { plugins: true, automation: true, more: true, account: false })
   assert.equal(plan.scope, 'nav[aria-label="Global panels"]')
   assert.equal(RAIL_HOST_ATTR, 'data-hm-host-sidebar')
   assert.deepEqual(plan.css.split('\n'), [
@@ -1436,7 +1436,7 @@ test('host sidebar: the whole left sidebar is light purple — the wrapper backg
 test('host rows plan FALLBACK: rows that are not found, oddly built, unsupported or that the More menu could not offer are NOT hidden, each with a reason; one missing row does not stop the others', () => {
   const real = railHostRowsDescribe(realHostColumn())
   const none = railHostRowsPlan({ navs: [], can: ALL_CAN, hasSupport: true })
-  assert.equal(none.css, ''); assert.deepEqual(none.hide, { plugins: false, automation: false, more: false }); assert.match(none.reasons.plugins, /not found/)
+  assert.equal(none.css, ''); assert.deepEqual(none.hide, { plugins: false, automation: false, more: false, account: false }); assert.match(none.reasons.plugins, /not found/)
   assert.equal(railHostRowsPlan({ navs: undefined, can: ALL_CAN, hasSupport: true }).css, '')
   assert.equal(railHostRowsPlan({ navs: [{ label: 'Other', buttons: [{ label: 'Inbox', haspopup: '', depth: 1 }] }], can: ALL_CAN, hasSupport: true }).css, '', 'a nav without our rows')
   // no :has(): the wrapper cannot be hidden cleanly, so nothing is
@@ -1444,12 +1444,12 @@ test('host rows plan FALLBACK: rows that are not found, oddly built, unsupported
   assert.equal(noHas.css, ''); assert.match(noHas.reasons.plugins, /no :has\(\)/)
   // the More menu cannot offer a row: that host row is kept
   const partial = railHostRowsPlan({ navs: real, can: { plugins: false, automation: true, more: false }, hasSupport: true })
-  assert.deepEqual(partial.hide, { plugins: false, automation: true, more: false })
+  assert.deepEqual(partial.hide, { plugins: false, automation: true, more: false, account: false })
   assert.match(partial.reasons.plugins, /cannot offer "Plugins"/); assert.match(partial.reasons.more, /cannot offer "More"/)
   assert.equal(partial.css.split('\n').length, 1); assert.match(partial.css, /Automation tasks/)
   // a row missing from the host (other host version / language): only the others are hidden
   const noAutomation = railHostRowsPlan({ navs: [{ label: 'Global panels', buttons: real[0].buttons.filter(button => !/Automation/.test(button.label)) }], can: ALL_CAN, hasSupport: true })
-  assert.deepEqual(noAutomation.hide, { plugins: true, automation: false, more: true }); assert.match(noAutomation.reasons.automation, /no "Automation tasks" row/)
+  assert.deepEqual(noAutomation.hide, { plugins: true, automation: false, more: true, account: false }); assert.match(noAutomation.reasons.automation, /no "Automation tasks" row/)
   // structure it does not know: depth 0 (the button is the nav's own child) or 2 -> kept; duplicates -> kept; a "More" that is not a menu button -> kept
   for (const depth of [0, 2, 3]) assert.equal(railHostRowsPlan({ navs: [{ label: 'Global panels', buttons: [{ label: 'Plugins', haspopup: '', depth }] }], can: ALL_CAN, hasSupport: true }).hide.plugins, false, `depth ${depth}`)
   assert.equal(railHostRowsPlan({ navs: [{ label: 'Global panels', buttons: [{ label: 'Plugins', haspopup: '', depth: 1 }, { label: 'Plugins', haspopup: '', depth: 1 }] }], can: ALL_CAN, hasSupport: true }).hide.plugins, false)
@@ -1511,7 +1511,7 @@ test('session title DESCRIBE: the title is found through the host column\'s owne
   const navs = railHostRowsDescribe(column)
   assert.deepEqual(navs.sessionTitle, { found: 1, active: true })
   const plan = railHostRowsPlan({ navs, can: ALL_CAN, hasSupport: true })
-  assert.deepEqual(plan.hide, { plugins: true, automation: true, more: true }, 'the rows are handled exactly as before')
+  assert.deepEqual(plan.hide, { plugins: true, automation: true, more: true, account: false }, 'the rows are handled exactly as before')
   const lines = plan.css.split('\n')
   assert.equal(lines.length, 4, 'three row rules + the title rule')
   assert.equal(lines.at(-1), TITLE_CSS)
@@ -1562,7 +1562,7 @@ test('host rows through the wrapper: the host column carries the scope attribute
   const all = renderToStaticMarkup(h(make(), { collapsed: false, width: 280, drawer: false }))
   assert.match(all, /<div data-hm-host-sidebar="" data-hm-host-rows="plugins automation more" style="flex:1;min-width:0;height:100%;overflow:hidden"><style data-hm-host-rows-css="">/)
   assert.equal((all.match(/<style\b/g) ?? []).length, 2, 'the hide-plan style and the footer-toolbar style')
-  assert.match(all, /<style data-hm-host-sidebar-css="">/)
+  assert.match(all, /<style data-hm-host-sidebar-css="light">/)
   assert.ok(all.includes('background-color: #ede9fe;'), 'the host sidebar footer toolbar is light purple')
   assert.ok(all.indexOf('<style') < all.indexOf('data-original'), 'the style is rendered with the host column, next to it')
   assert.match(all, /:has\(&gt; button\[aria-label=&quot;Plugins&quot;\]\)|:has\(> button\[aria-label="Plugins"\]\)/)
@@ -1613,8 +1613,8 @@ test('host rows / session title: structural pins (no host registration is touche
   assert.ok(!/\.entries\(|\.register\(|\.inject\(|setAttribute|removeAttribute|\.remove\(|innerHTML/.test(code), 'no mutation of the host: no registry call, no DOM write')
   const runtime = readFileSync(new URL('../web/src/studio/hm/rail-runtime.js', import.meta.url), 'utf8')
   assert.match(runtime, /h\('style', \{ 'data-hm-host-rows-css': '' \}, hostRows\.css\)/)
-  assert.match(runtime, /h\('style', \{ 'data-hm-host-sidebar-css': '' \},/)
-  assert.match(runtime, /RAIL_HOST_SIDEBAR_CSS[^]*RAIL_HOST_FOOTER_CSS/, 'the sidebar skin style carries the whole-sidebar and footer-toolbar rules')
+  assert.match(runtime, /h\('style', \{ 'data-hm-host-sidebar-css': hostScheme === 'dark' \? 'dark' : 'light' \},/)
+  assert.match(runtime, /railHostSidebarCss\(hostScheme\)[^]*railHostFooterCss\(hostScheme\)/, 'the sidebar skin style carries the whole-sidebar and footer-toolbar rules, for the host\'s own colour regime')
   assert.match(runtime, /observer\.observe\(column, \{ childList: true, subtree: true \}\)/)
   assert.match(runtime, /\[RAIL_HOST_ATTR\]: ''/)
   assert.match(runtime, /const hidingOn = props\.drawer !== true && props\.collapsed !== true/)
@@ -1712,7 +1712,7 @@ test('rail renders the avatar at the BOTTOM (website GlobalRail): spacer, separa
 test('account menu renders the shell\'s account content as a role=menu popover: sections, 44px rows, menuitemradio Appearance, reasons as text, dark partners, the notices at the foot', () => {
   const model = railAccountModel({ published: published(), hash: HASH })
   const html = renderToStaticMarkup(h(views.RailAccountMenu, { model, theme: 'dark', placement: railMorePlacement({ kind: 'rail', anchor: { top: 820, bottom: 864 }, height: 600, viewport: { height: 900 } }), onPick: noop }))
-  assert.match(html, /^<div data-dsh-studio="" data-theme="dark" data-hm-rail-root="account" style="display:contents">/)
+  assert.match(html, /^<div data-dsh-studio="" data-hm-host-scope="rail" data-theme="dark" data-hm-rail-root="account" style="display:contents">/)
   assert.match(html, /<div id="hm-rail-account-menu" role="menu" tabindex="-1" aria-label="Account and settings, Dr J" data-testid="global-rail-account-panel" data-hm-account-menu="rail" style="left:72px;top:\d+px;z-index:60;max-height:\d+px" class="fixed max-h-\[calc\(100svh-16px\)\] w-72 /)
   assert.deepEqual([...html.matchAll(/data-hm-account-section="([^"]+)"/g)].map(match => match[1]), ['persona', 'identity', 'auth', 'settings', 'studio', 'modules', 'workspace', 'appearance', 'help', 'footer'])
   assert.ok(html.includes('Demo persona (fixture)') && html.includes('Dr J') && html.includes('drj@example.test') && html.includes('Internal (No Billing)'))

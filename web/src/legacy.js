@@ -1030,12 +1030,25 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
         if (typeof initialSection === 'string' && initialSection !== '') setSection(initialSection)
       }, [initialSection])
 
+      /* Phone (below the `lg` two-column grid): the section list stacks ABOVE the pane, so a tap changed content that was off screen and "nothing happened" (independent review m5). After a pick the pane is
+         scrolled into view and its heading takes focus; a tap on the section already open reveals it too. Only a person's pick triggers it (not the first render, not a deep link). */
+      const paneRef = React.useRef(null)
+      const [revealed, setRevealed] = React.useState(0)
+      React.useEffect(() => {
+        if (revealed === 0 || paneRef.current === null) return
+        const wide = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1024px)').matches
+        if (wide) return
+        try { paneRef.current.scrollIntoView({ block: 'start' }) } catch { /* no layout engine */ }
+        const heading = paneRef.current.querySelector('[data-settings-pane-title]')
+        if (heading !== null && typeof heading.focus === 'function') heading.focus({ preventScroll: true })
+      }, [revealed])
       const pickSection = async next => {
-        if (next === section) return
+        if (next === section) { setRevealed(count => count + 1); return }
         if (dirty === true && !(await confirmDialog('This page has unsaved changes that will be lost if you leave. Continue?', { title: 'Unsaved changes', danger: true, okText: 'Discard and switch' }))) return
         setDirty(false)
         setSection(next)
         onSection?.(next)
+        setRevealed(count => count + 1)
       }
 
       const PANE_META = {
@@ -1143,7 +1156,8 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
                   : h('span', { className: 'shrink-0 text-caption-1-regular tabular-nums text-text-tertiary' }, String(item.count))))),
         ),
         h('div', {
-          className: 'flex min-w-0 flex-col gap-4',
+          ref: paneRef,
+          className: 'flex min-w-0 scroll-mt-2 flex-col gap-4',
           'data-settings-pane': section,
           'data-settings-dirty': dirty ? '1' : '0',
           // 草稿 + 保存条的面板：下拉改动也算未保存（其余面板的下拉多数是即时保存）
@@ -1153,7 +1167,7 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
           onClick: clearDirtyOnSave,
         },
           h('div', { className: 'flex flex-col gap-1' },
-            h('div', { className: 'text-title-2-semibold text-text-primary' }, (PANE_META[section] ?? ['Settings'])[0]),
+            h('div', { className: 'text-title-2-semibold text-text-primary outline-none', tabIndex: -1, 'data-settings-pane-title': '', role: 'heading', 'aria-level': 2 }, (PANE_META[section] ?? ['Settings'])[0]),
             h('div', { className: C1 }, (PANE_META[section] ?? ['', ''])[1]),
           ),
           dirty
@@ -1342,142 +1356,7 @@ function installKeyboardActivation() {
     const LOGIN_NOTE = 'break-all text-caption-2-regular text-text-tertiary'
     const LABEL = 'text-caption-2-medium text-text-secondary'
 
-    function LoginGate({ config, theme, message, onDone, onClose, overlay }) {
-      const localName = String(config?.localAuth?.username ?? 'admin')
-      const localReady = config?.localAuth?.enabled !== false
-      const ldapReady = config?.ldap?.enabled === true
-      const [mode, setMode] = React.useState(ldapReady ? 'ldap' : 'local')
-      const [username, setUsername] = React.useState(ldapReady ? '' : localName)
-      const [password, setPassword] = React.useState('')
-      const [busy, setBusy] = React.useState(false)
-      const [error, setError] = React.useState(message ?? '')
-
-      const switchMode = next => {
-        if (next === mode) return
-        setMode(next)
-        setError('')
-        setPassword('')
-        setUsername(next === 'local' ? localName : '')
-      }
-
-      const submit = async () => {
-        if (busy) return
-        if (username.trim() === '' || password === '') {
-          setError(mode === 'local' ? 'Enter both the local account and password' : 'Enter both the directory account and password')
-          return
-        }
-        setBusy(true)
-        setError('')
-        try {
-          const payload = await api('/auth/login', { username: username.trim(), password, mode })
-          setSessionToken(payload.token)
-          setAuthUser(payload.user ?? null)
-          setUserName(String(payload.user?.name ?? payload.user?.id ?? username.trim()))
-          setPassword('')
-          onDone()
-        } catch (cause) {
-          setError(cause instanceof Error ? cause.message : String(cause))
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      const tabs = h('div', { className: LOGIN_MODES, 'data-login-modes': '' },
-        h('button', {
-          type: 'button',
-          className: LOGIN_MODE(mode === 'ldap'),
-          'data-on': mode === 'ldap' ? '1' : '0',
-          'data-login-mode': 'ldap',
-          disabled: !ldapReady,
-          title: ldapReady ? 'Sign in with a company directory (LDAP) account' : 'LDAP is not enabled yet; configure it in Settings first',
-          onClick: () => switchMode('ldap'),
-        }, 'LDAP account'),
-        h('button', {
-          type: 'button',
-          className: LOGIN_MODE(mode === 'local'),
-          'data-on': mode === 'local' ? '1' : '0',
-          'data-login-mode': 'local',
-          disabled: !localReady,
-          title: 'Sign in with the built-in super admin account',
-          onClick: () => switchMode('local'),
-        }, 'Local super admin'),
-      )
-
-      const hint = mode === 'ldap'
-        ? h('div', { className: LOGIN_HINT },
-            'Sign in with a company account (LDAP). Your name is recorded after sign-in, and write actions and audit logs are attributed to it.')
-        : h('div', { className: LOGIN_HINT },
-            `Sign in with the built-in super admin account. Default account ${localName}, default password admin (use the new password if you changed it).`)
-
-      /* 用 <label> 包住控件：读屏与 login-probe 都靠它拿字段名（以前是 span，
-         控件只有 placeholder 当名字）。 */
-      const card = h('div', { className: LOGIN_CARD, 'data-login': '' },
-            h('div', { className: 'text-title-3-semibold text-text-primary' }, '◈ ', config?.board?.title ?? 'Workspace'),
-            tabs,
-            hint,
-            h('label', { className: LOGIN_FIELD },
-              h('span', { className: LABEL }, mode === 'local' ? 'Super admin account' : 'Directory account'),
-              h(TextField, {
-                'aria-label': mode === 'local' ? 'Super admin account' : 'Directory account',
-                value: username,
-                autoFocus: mode === 'ldap',
-                name: 'studio-account',
-                autoComplete: 'off',
-                spellCheck: false,
-                placeholder: mode === 'local' ? localName : 'Directory account',
-                onChange: event => setUsername(event.target.value),
-                onKeyDown: event => { if (event.key === 'Enter') void submit() },
-              }),
-            ),
-            h('label', { className: LOGIN_FIELD },
-              h('span', { className: LABEL }, 'Password'),
-              h(TextField, {
-                'aria-label': 'Password',
-                type: 'password',
-                value: password,
-                autoFocus: mode === 'local',
-                name: 'studio-pass',
-                // 用 new-password 而不是 current-password：浏览器就不会把这里当成「可保存的登录表单」，
-                // 也就不会在每次登录后弹保存密码/微软账户同步窗口（那是浏览器自己的行为，不是平台的）
-                autoComplete: 'new-password',
-                placeholder: mode === 'local' ? 'Default password: admin' : 'Directory password',
-                onChange: event => setPassword(event.target.value),
-                onKeyDown: event => { if (event.key === 'Enter') void submit() },
-              }),
-            ),
-            error === '' ? null : h('div', { className: 'text-caption-1-regular text-text-error-primary', 'data-login-error': '' }, error),
-            error !== '' && /LDAP|域|目录|连不上|domain|directory|unreachable|cannot connect|connection/i.test(error)
-              ? h('div', { className: LOGIN_NOTE }, 'If the directory service is unreachable, switch to "Local super admin" and use the platform account; use the directory account once the network is back.')
-              : null,
-            h('div', { className: 'flex flex-wrap justify-end gap-2' },
-              h(Button, {
-                variant: 'primary',
-                size: 'sm',
-                'data-action': 'login-submit',
-                disabled: busy,
-                onClick: () => void submit(),
-              }, busy ? 'Signing in…' : (mode === 'local' ? 'Sign in (local super admin)' : 'Sign in (LDAP)')),
-              typeof onClose === 'function'
-                ? h(Button, { variant: 'ghost', size: 'sm', 'data-action': 'login-skip', onClick: () => onClose() }, 'Not now')
-                : null,
-            ),
-            h('div', { className: LOGIN_NOTE },
-              mode === 'ldap'
-                ? `${config?.ldap?.url ?? '—'} · BASE: ${config?.ldap?.baseDN ?? '—'}`
-                : 'The local account is stored in the server secrets (scrypt hash); change the password in "Settings → Unified sign-in (LDAP)"'),
-        )
-
-      const wrap = overlay === true
-        ? h('div', {
-            className: 'fixed inset-0 z-[90] flex items-center justify-center bg-background-primary-default/70 p-6 backdrop-blur-sm',
-            style: { top: 'max(env(titlebar-area-height, 0px), var(--ds-titlebar-floor, 0px))', WebkitAppRegion: 'no-drag' },
-            'data-overlay': '1',
-            'data-login-overlay': '',
-          }, card)
-        : h('div', { className: 'flex flex-1 items-center justify-center p-6', 'data-overlay': '0' }, card)
-      if (overlay === true) return wrap
-      return h('div', { 'data-dsh-studio': '', 'data-theme': theme }, h('style', null, CSS), wrap)
-    }
+    /* The hand-written LoginGate fallback (a standalone, build-less artifact) is gone: the bundle always supplies props.loginGate (web/src/main.jsx, ShadcnLoginGate). Removed in D24 to keep the 1815 kB cap while review fixes landed. */
 
     /* 设置页以前是 p-6 撑满：2560 下内容宽 2025px、底色停在 #fafafa，切页签时左基线跳 8px。
        现在与其它页同一套外壳：限宽 1440 居中、页面底色 secondary、padding 16。 */
@@ -1488,7 +1367,7 @@ function installKeyboardActivation() {
     function StudioPage(props) {
       // The bundled build swaps in the shadcn login card; the standalone artifact
       // (no build step) keeps the hand-written one below.
-      const LoginGateView = props?.loginGate ?? LoginGate
+      const LoginGateView = props?.loginGate
       const { state, error, reload } = useStudio()
       /* ── HeyMogul shell (P01) ─────────────────────────────────────────────────────────────────────────────
          The host owns the page URL, so the canonical HeyMogul route lives in a namespaced hash (#hm:/w/…/l/…/inbox).

@@ -139,10 +139,15 @@ export function railScopeSeatComponent({ hostReact, win, doc, storage = null }) 
       h('div', { 'data-hm-scope-seat': '', role: 'group', 'aria-label': 'Workspace and location', className: 'flex min-w-0 items-center gap-1.5 pl-1' },
         pickers.workspace(ui),
         h('span', { className: 'shrink-0 font-light text-slate-500 dark:text-slate-400', 'aria-hidden': 'true' }, '/'),
-        pickers.location(ui)))
+        pickers.location(ui),
+        /* The scope above, the rail counts and the Chat panel's Inbox / DM rows are a synthetic HeyMogul fixture; the Conversation below is the DSH host's own. Said on the Chat screen itself (review M6). */
+        h('span', { 'data-hm-seat-synthetic': '', role: 'note', title: RAIL_SCOPE_SEAT_NOTICE, 'aria-label': RAIL_SCOPE_SEAT_NOTICE, className: 'shrink-0 whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200' }, 'Synthetic scope')))
   }
   RailScopeSeat.displayName = 'HmRailScopeSeat'
   return RailScopeSeat
 }
+
+/** What the "Synthetic scope" label on the host Conversation header says in full. The Conversation itself is the host's, real. */
+export const RAIL_SCOPE_SEAT_NOTICE = 'Synthetic data: the HeyMogul workspace and location, the rail counts and the Inbox / direct-message rows are a fixture, not DSH records. The conversation below is the DSH host\'s own.'
 
 export { RAIL_SCOPE_SEAT_MIN_WIDTH }

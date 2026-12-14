@@ -15,8 +15,9 @@ import { buildPath } from './routes.js'
 import { WORKBENCH_TABS, WORKBENCH_TAB_LABELS, workbenchParse, workbenchQuery } from './workbench-route.js'
 import { workbenchStore } from './workbench-store.js'
 import { workbenchChat } from './workbench-chat.js'
+import { CHAT_FIXTURE } from './fixtures.js'
 import {
-  WORKBENCH_SAMPLE_AGENTS, WORKBENCH_SAMPLE_FILES, WORKBENCH_SAMPLE_LABEL, WORKBENCH_SAMPLE_MEMBERS, WORKBENCH_SAMPLE_SUGGESTIONS, workbenchSampleThread,
+  WORKBENCH_SAMPLE_AGENTS, WORKBENCH_SAMPLE_FILES, WORKBENCH_SAMPLE_THREADS, WORKBENCH_SAMPLE_LABEL, WORKBENCH_SAMPLE_MEMBERS, WORKBENCH_SAMPLE_SUGGESTIONS, workbenchSampleThread,
 } from './workbench-sample.js'
 
 /** Below this much shell width (or on a phone) the panel is a sheet over the page instead of a 380px column beside it. OUR addition: the website has no mobile version. */
@@ -37,9 +38,37 @@ export function workbenchPresentation(width, layout) {
   return Number.isFinite(measured) && measured > 0 && measured < WORKBENCH_SHEET_BELOW ? 'sheet' : 'column'
 }
 
-/** Escape closes the SHEET (never the column, never while a shell menu is open: that menu takes the key first). */
-export function workbenchEscapeCloses({ key, open, presentation, menuOpen }) {
-  return key === 'Escape' && open === true && presentation === 'sheet' && menuOpen !== true
+/** Escape closes the SHEET always, and the COLUMN while focus is in the workbench, on one of its two openers (the header toggle) or nowhere in particular (the Ask MOGUL pill that opened it is gone, so focus
+ *  fell to the page body): independent review M8, Escape did nothing at 1440. Never while a shell menu is open: that menu takes the key first, and never while focus is on another page control. */
+export function workbenchEscapeCloses({ key, open, presentation, menuOpen, focus = 'none' }) {
+  if (key !== 'Escape' || open !== true || menuOpen === true) return false
+  return presentation === 'sheet' || focus === 'inside' || focus === 'none'
+}
+
+/** Where focus is, as workbenchEscapeCloses wants it: 'inside' (the panel or its header toggle), 'none' (the document body: nothing in particular) or 'page' (another control). */
+export function workbenchFocusKind(doc) {
+  try {
+    const active = doc?.activeElement
+    if (active === null || active === undefined || active === doc.body || active === doc.documentElement) return 'none'
+    return typeof active.closest === 'function' && active.closest(`#${WORKBENCH_PANEL_ID}, [data-hm-workbench-toggle]`) !== null ? 'inside' : 'page'
+  } catch { return 'page' }
+}
+
+/** What the Ask MOGUL pill's number means and where it leads: the unread DIRECT chat messages (the SAME fixture the rail's Chat badge counts, fixtures.js), and the first chat that has some. No unread = no
+ *  number and the pill reopens the panel where it was. Independent review M8: the pill said "3 unread" and opened a "Phase 1 skeleton" with nothing unread in it. */
+export function workbenchPillTarget(chat = CHAT_FIXTURE) {
+  const unread = chat.filter(thread => thread.kind === 'direct' && Number(thread.unread) > 0)
+  const total = unread.reduce((sum, thread) => sum + Number(thread.unread), 0)
+  const first = unread[0]
+  return { count: total, target: first === undefined ? null : { threadId: first.id, participantId: first.id, participantKind: 'agent', title: first.name } }
+}
+
+/** The side chat's thread list (the Side chat tab with no thread chosen): every sample conversation, the unread counts from the same fixture as the pill. */
+export function workbenchThreadList(chat = CHAT_FIXTURE) {
+  return WORKBENCH_SAMPLE_THREADS.map(thread => {
+    const entry = chat.find(candidate => candidate.id === thread.id)
+    return { id: thread.id, title: thread.title, unread: entry === undefined ? 0 : Number(entry.unread) || 0, agent: thread.type === 'chief' || thread.type === 'dm_agent' }
+  })
 }
 
 /** The `#hm:` path of this route with the workbench state changed and every other query key kept. state: see workbenchQuery. */
@@ -80,14 +109,19 @@ export function WorkbenchToggle({ route, navigate, mobile = false }) {
 }
 
 /* ── the Ask MOGUL pill (AskMogulPill.tsx): only while the panel is CLOSED ("there is never both a workbench and a pill"), opens it on the tab last shown ─────────────────── */
-export function WorkbenchPill({ route, navigate, count = null }) {
+export function WorkbenchPill({ route, navigate, count: shown = null, chat = CHAT_FIXTURE, dock = false }) {
   const { h } = client()
   const wb = workbenchParse(route.query ?? {})
   if (wb.open) return null
+  const unread = workbenchPillTarget(chat)
+  // The number is the unread count of the chat it opens: a caller-supplied count (the rail's Chat badge, the same fixture's number) or, when none is given, that fixture's. No unread chat = no number.
+  const count = typeof shown === 'number' ? (unread.target === null ? 0 : shown) : unread.count
+  const opens = count > 0 && unread.target !== null
   return h('button', {
-    type: 'button', 'data-hm-ask-mogul': '', 'aria-label': typeof count === 'number' && count > 0 ? `Ask MOGUL, ${count} unread` : 'Ask MOGUL',
-    onClick: () => navigate(workbenchPathFor(route, workbenchReopenState(route))),
-    className: cx(BTN, FOCUS, 'absolute bottom-4 right-5 z-30 flex min-h-[44px] items-center gap-2 rounded-full border-0 bg-gradient-to-r from-indigo-600 to-violet-600 dark:from-indigo-500 dark:to-violet-500 px-4 py-2.5 text-xs font-bold text-white shadow-lg'),
+    type: 'button', 'data-hm-ask-mogul': '', 'aria-label': count > 0 ? `Ask MOGUL, ${count} unread${opens ? `. Opens the chat with ${unread.target.title}` : ''}` : 'Ask MOGUL',
+    onClick: () => { if (opens) workbenchOpenChat({ route, navigate, target: unread.target }); else navigate(workbenchPathFor(route, workbenchReopenState(route))) },
+    /* floating at the bottom-right on a desktop; docked in its own row on a phone (the shell passes dock), so it never covers a filter or a card's Move to… (review M9) */
+    className: cx(BTN, FOCUS, dock ? 'flex' : 'absolute bottom-4 right-5 z-30 flex', 'min-h-[44px] items-center gap-2 rounded-full border-0 bg-gradient-to-r from-indigo-600 to-violet-600 dark:from-indigo-500 dark:to-violet-500 px-4 py-2.5 text-xs font-bold text-white shadow-lg'),
   },
   svg(h, [h('path', { key: 'a', d: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z' }), h('path', { key: 'b', d: 'M19 3v4M17 5h4' })], 14),
   h('span', null, 'Ask MOGUL'),
@@ -158,6 +192,8 @@ const TYPE_TONE = {
   dm_human: 'bg-emerald-50 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200',
   group_hybrid: 'bg-violet-50 dark:bg-violet-950 text-violet-800 dark:text-violet-200',
 }
+/** The human label of a thread's type (a raw id such as dm_human is never drawn: review m3). */
+export const THREAD_TYPE_LABELS = Object.freeze({ dm_human: 'Direct message', dm_agent: 'Agent chat', chief: 'Chief of Staff', group_hybrid: 'Group chat' })
 const TYPE_TONE_DEFAULT = 'bg-indigo-50 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200'
 
 export function WorkbenchChatThread({ thread, members = WORKBENCH_SAMPLE_MEMBERS, agents = WORKBENCH_SAMPLE_AGENTS, onOpenInspector, compact = false, initialDraft = '', initialNote = false }) {
@@ -177,7 +213,7 @@ export function WorkbenchChatThread({ thread, members = WORKBENCH_SAMPLE_MEMBERS
     h('header', { className: 'shrink-0 border-b border-slate-200 dark:border-slate-700 px-4 py-2' },
       h('div', { className: 'flex flex-wrap items-center gap-2' },
         h('h2', { className: 'truncate text-sm font-semibold text-slate-900 dark:text-slate-100' }, thread.title),
-        h('span', { className: cx('rounded-full px-2 py-0.5 text-[10px] font-semibold', TYPE_TONE[thread.type] ?? TYPE_TONE_DEFAULT) }, thread.type.replace(/_/g, ' ')),
+        h('span', { className: cx('rounded-full px-2 py-0.5 text-[10px] font-semibold', TYPE_TONE[thread.type] ?? TYPE_TONE_DEFAULT) }, (THREAD_TYPE_LABELS[thread.type] ?? 'Chat')),
         thread.hasMention ? h('span', { className: 'text-[10px] font-semibold text-indigo-700 dark:text-indigo-300' }, 'mentioned you') : null,
         h('span', { className: 'ml-auto flex items-center gap-1.5' },
           h('button', { type: 'button', 'data-hm-wb-chat-inspector': '', onClick: () => { if (typeof onOpenInspector === 'function') onOpenInspector() }, className: cx(BTN, FOCUS, MOTION, headBtn, compact ? 'min-h-[44px]' : '') }, 'Inspector'),
@@ -277,6 +313,18 @@ export function WorkbenchPanel({ route, navigate, presentation = 'column' }) {
       h(WorkbenchChatThread, { key: chatThread.id, thread: chatThread, compact: sheet, onOpenInspector: () => navigate(workbenchPathFor(route, { open: true, tab: 'inspector' })) }))
   } else if (wb.tab === 'inspector') {
     body = h(WorkbenchInspector, { route, navigate, panel: wb.panel, compact: sheet })
+  } else if (wb.tab === 'side_chat' && wb.threadId === undefined) {
+    const threads = workbenchThreadList()
+    body = h('div', { 'data-hm-wb-body': 'side_chat', 'data-hm-wb-thread-list': '', className: 'min-h-0 flex-1 overflow-auto p-4' },
+      h('h2', { className: 'text-sm font-semibold text-slate-900 dark:text-slate-100' }, WORKBENCH_TAB_LABELS.side_chat),
+      sampleNote(h),
+      h('ul', { className: 'mt-3 space-y-1' }, ...threads.map(thread => h('li', { key: thread.id },
+        h('button', {
+          type: 'button', 'data-hm-wb-open-thread': thread.id,
+          onClick: () => workbenchOpenChat({ route, navigate, target: { threadId: thread.id, participantId: thread.id, participantKind: thread.agent ? 'agent' : 'human', title: thread.title } }),
+          className: cx(BTN, FOCUS, MOTION, 'flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-left text-sm text-slate-900 dark:text-slate-100', HOVER),
+        }, h('span', { className: 'min-w-0 truncate' }, thread.title),
+        thread.unread > 0 ? h('span', { 'data-hm-wb-thread-unread': thread.id, className: 'shrink-0 rounded-full bg-rose-500 px-1.5 text-[10px] font-bold text-white' }, `${thread.unread} unread`) : null)))))
   } else {
     body = h('div', { 'data-hm-wb-body': wb.tab, className: 'min-h-0 flex-1 overflow-auto p-4' },
       h('h2', { className: 'text-sm font-semibold text-slate-900 dark:text-slate-100' }, WORKBENCH_TAB_LABELS[wb.tab]),
@@ -293,7 +341,7 @@ export function WorkbenchPanel({ route, navigate, presentation = 'column' }) {
             type: 'button', 'aria-label': `Close ${tab.title}`, 'data-hm-wb-close-tab': tab.id, onClick: () => closeTab(tab.id),
             className: cx(BTN, FOCUS, MOTION, 'rounded-md border-0 bg-transparent p-0 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100', sheet ? 'min-h-[44px] min-w-[44px]' : 'h-6 w-6'),
           }, '×')))) : null,
-      h('p', { className: cx('mt-6 text-xs', MUTED) }, `Tabs available in the full workbench: ${WORKBENCH_TABS.join(', ')}.`))
+      h('p', { className: cx('mt-6 text-xs', MUTED) }, `Tabs available in the full workbench: ${WORKBENCH_TABS.map(tab => WORKBENCH_TAB_LABELS[tab]).join(', ')}.`))
   }
 
   return h('aside', {

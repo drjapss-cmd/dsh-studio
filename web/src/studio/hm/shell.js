@@ -21,7 +21,7 @@ import {
 import { client } from '../context.js'
 import { moreItems } from './nav.js'
 import { DEMO_SCOPE_NOTICE, DEMO_USER, DEMO_WORKSPACES, findLocation, findWorkspace } from './scope.js'
-import { WorkbenchPanel, WorkbenchPill, WorkbenchToggle, workbenchEscapeCloses, workbenchPathFor, workbenchPresentation } from './workbench-views.js'
+import { WorkbenchPanel, WorkbenchPill, WorkbenchToggle, workbenchEscapeCloses, workbenchFocusKind, workbenchPathFor, workbenchPresentation } from './workbench-views.js'
 import { workbenchParse } from './workbench-route.js'
 import { railBrandStore } from './rail-brand.js'
 import { railScopePickers } from './rail-scope.js'
@@ -29,7 +29,7 @@ import { railAccountStore } from './rail-account.js'
 import { railHeaderBrand, railHeaderModel, railHeaderParts, railPickerRowClass, railPickerWrapperClass, railSyntheticBadge } from './rail-header.js'
 import {
   PHONE_FRAME_WIDTH, accountModel, accountRowPath, closesMenu, closesOnFocusOut, colorSchemeFor, headerModel, layoutFor,
-  radioKeyTarget, railActiveState, railPath, scopeSwitchPath, syntheticBadgeText, viewportToggleVisible,
+  pageScrollKey, radioKeyTarget, railActiveState, railPath, scopeSwitchPath, syntheticBadgeText, viewportToggleVisible,
 } from './shell-model.js'
 
 const ICONS = { LayoutGrid, Globe, BookOpen, Clock } // the More modules (Sites, Knowledge, Automation); anything else falls back to LayoutGrid
@@ -142,19 +142,29 @@ export function HeyMogulShell(props) {
     if (openId === null || !openId.startsWith('sheet-') || rootRef.current === null) return
     rootRef.current.querySelector(`[data-hm-sheet-close="${openId}"]`)?.focus()
   }, [openId])
-  /* Right workbench (props.workbench === true only): where it sits is decided by the shell's own width, and Escape closes it ONLY when it is a sheet over the page and no menu is open. */
+  /* Right workbench (props.workbench === true only): where it sits is decided by the shell's own width. Escape closes it when it is a sheet over the page, or a column while focus is in it / on its
+     toggle / nowhere in particular (workbench-views.js workbenchEscapeCloses), and never while a menu is open; focus then returns to the header toggle. */
   const wbOn = workbench === true
   const wbOpen = wbOn && workbenchParse(route.query ?? {}).open
   const wbPresentation = workbenchPresentation(width, layout)
   React.useEffect(() => {
-    if (!wbOpen || wbPresentation !== 'sheet') return undefined
+    if (!wbOpen) return undefined
     const onKey = event => {
-      if (!workbenchEscapeCloses({ key: event.key, open: wbOpen, presentation: wbPresentation, menuOpen: openId !== null })) return
+      if (!workbenchEscapeCloses({ key: event.key, open: wbOpen, presentation: wbPresentation, menuOpen: openId !== null, focus: workbenchFocusKind(document) })) return
       navigate(workbenchPathFor(route, { open: false }))
+      const toggle = document.querySelector('[data-hm-workbench-toggle]')
+      if (toggle !== null && typeof toggle.focus === 'function') toggle.focus()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [wbOpen, wbPresentation, openId, route.path])
+  /* A new PAGE starts at its top: the outlet is the scroller, and it kept the previous page's offset (review M11). Opening a card, the workbench or a filter is not a new page (pageScrollKey). */
+  const scrollKey = pageScrollKey(route)
+  React.useEffect(() => {
+    const node = mainRef.current
+    if (node !== null && typeof node.scrollTo === 'function') node.scrollTo(0, 0)
+    else if (node !== null) node.scrollTop = 0
+  }, [scrollKey])
   /* A new route or layout makes any open menu stale. */
   React.useEffect(() => { setOpenId(null) }, [route.path, layout])
 
@@ -428,8 +438,10 @@ export function HeyMogulShell(props) {
       railMode === true && railPanel !== undefined ? railPanel : null,
       h('main', { id: 'hm-outlet', ref: mainRef, tabIndex: -1, 'data-hm-outlet': '', className: 'relative min-w-0 flex-1 overflow-auto bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 outline-none' }, children),
       wbOn ? h(WorkbenchPanel, { route, navigate, presentation: wbPresentation }) : null,
-      wbOn ? h(WorkbenchPill, { route, navigate, count: badges.chat }) : null),
-    null)
+      /* desktop: the floating pill over the page's bottom-right corner */
+      wbOn && !mobile ? h(WorkbenchPill, { route, navigate, count: badges.chat }) : null),
+    /* phone: the pill is NOT floated over the page (it covered the Location filter and a card's Move to… button, review M9): it sits in its own row between the page and the bottom bar, so it covers nothing */
+    wbOn && mobile && !wbOpen ? h('div', { 'data-hm-ask-dock': '', className: 'flex shrink-0 justify-end border-t border-slate-200 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-900' }, h(WorkbenchPill, { route, navigate, count: badges.chat, dock: true })) : null)
 
   return h('div', {
     ref: rootRef, 'data-hm-shell': '', 'data-hm-layout': layout, 'data-hm-surface': route.surfaceId, 'data-hm-scope': `${route.workspaceId}/${route.locationId}`,
@@ -443,7 +455,9 @@ export function HeyMogulShell(props) {
       style: phone ? { width: `${PHONE_FRAME_WIDTH}px` } : undefined,
       className: cx('relative flex min-h-0 flex-col overflow-hidden bg-white dark:bg-slate-900', phone ? 'h-full max-h-[820px] max-w-full shrink-0 rounded-[36px] border-[8px] border-slate-900 shadow-2xl' : 'w-full min-w-0 flex-1'),
     },
-    h('a', {
+    /* In rail composition on a desktop layout the rail's own "Skip to content" (rail-views.js) is the FIRST focusable element of the page, before the host sidebar; a second one here would only be a
+       duplicate twenty Tabs later (review m4). The phone layout and the fallback keep this one. */
+    railComp && !mobile ? null : h('a', {
       href: '#hm-outlet', 'data-hm-skip': '',
       onClick: event => { event.preventDefault(); if (mainRef.current !== null) mainRef.current.focus() },
       className: cx('sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[60] focus:rounded-lg focus:bg-slate-900 focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-white', FOCUS),

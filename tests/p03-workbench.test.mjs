@@ -250,7 +250,7 @@ test('sample data: ids of the agent threads are the Chat fixture\'s own, every t
 
 /* ── layout rules ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── */
 
-test('presentation: a 380px column from 1100px of shell width, a sheet below it and on a phone; Escape closes a sheet only (never a column, never over an open menu)', () => {
+test('presentation: a 380px column from 1100px of shell width, a sheet below it and on a phone; Escape closes a sheet, and a column from focus inside it or nowhere (never over an open menu)', () => {
   assert.equal(WORKBENCH_SHEET_BELOW, 1100)
   assert.equal(workbenchPresentation(1280, 'desktop'), 'column')
   assert.equal(workbenchPresentation(1100, 'desktop'), 'column')
@@ -260,7 +260,12 @@ test('presentation: a 380px column from 1100px of shell width, a sheet below it 
   assert.equal(workbenchPresentation(undefined, 'desktop'), 'column')
   assert.equal(workbenchPresentation(Number.NaN, 'desktop'), 'column')
   assert.equal(workbenchEscapeCloses({ key: 'Escape', open: true, presentation: 'sheet', menuOpen: false }), true)
-  assert.equal(workbenchEscapeCloses({ key: 'Escape', open: true, presentation: 'column', menuOpen: false }), false)
+  // review M8: a COLUMN closes on Escape too, but only while focus is in the panel / on its toggle / nowhere in particular (the pill that opened it is gone), never over another page control
+  assert.equal(workbenchEscapeCloses({ key: 'Escape', open: true, presentation: 'column', menuOpen: false }), true, 'focus defaults to nowhere in particular')
+  assert.equal(workbenchEscapeCloses({ key: 'Escape', open: true, presentation: 'column', menuOpen: false, focus: 'inside' }), true)
+  assert.equal(workbenchEscapeCloses({ key: 'Escape', open: true, presentation: 'column', menuOpen: false, focus: 'none' }), true)
+  assert.equal(workbenchEscapeCloses({ key: 'Escape', open: true, presentation: 'column', menuOpen: false, focus: 'page' }), false, 'a control of the page keeps its own Escape')
+  assert.equal(workbenchEscapeCloses({ key: 'Escape', open: true, presentation: 'column', menuOpen: true, focus: 'inside' }), false, 'an open menu takes the key first')
   assert.equal(workbenchEscapeCloses({ key: 'Escape', open: true, presentation: 'sheet', menuOpen: true }), false)
   assert.equal(workbenchEscapeCloses({ key: 'Escape', open: false, presentation: 'sheet', menuOpen: false }), false)
   assert.equal(workbenchEscapeCloses({ key: 'k', open: true, presentation: 'sheet', menuOpen: false }), false, 'no toggle shortcut: the website has none')
@@ -360,11 +365,17 @@ test('panel: EVERY one of the ten tab kinds renders its label as the body headin
       assert.ok(!markup.includes('Phase 1 skeleton'))
       continue
     }
+    if (tabKind === 'side_chat') continue // the bare Side chat tab is the thread list (asserted below)
     assert.ok(markup.includes(`<h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">${WORKBENCH_TAB_LABELS[tabKind]}</h2>`), `${tabKind}: heading ${WORKBENCH_TAB_LABELS[tabKind]}`)
     assert.ok(markup.includes('Phase 1 skeleton. The contents of this tab arrive in a later phase.'), `${tabKind}: skeleton text`)
-    assert.ok(markup.includes(`Tabs available in the full workbench: ${WORKBENCH_TABS.join(', ')}.`), `${tabKind}: tab list`)
+    assert.ok(markup.includes(`Tabs available in the full workbench: ${WORKBENCH_TABS.map(entry => WORKBENCH_TAB_LABELS[entry]).join(', ')}.`), `${tabKind}: tab list by LABEL (review m3: no raw ids)`)
+    assert.ok(!/side_chat|new_page|new_slides/.test(markup.replace(/data-[a-z-]+="[^"]*"/g, '')), `${tabKind}: no raw tab id is drawn`)
   }
-  assert.match(panel(open('side_chat')), /Phase 1 skeleton/, 'the bare Side chat tab (no thread) is the website\'s skeleton')
+  // review M8: the bare Side chat tab is no longer a skeleton: it lists the sample conversations with the unread counts the Ask MOGUL pill and the rail's Chat badge are made of
+  const bare = panel(open('side_chat'))
+  assert.match(bare, /data-hm-wb-thread-list/)
+  assert.ok(!bare.includes('Phase 1 skeleton'))
+  assert.ok(bare.includes('data-hm-wb-thread-unread="chief"') && bare.includes('2 unread') && bare.includes('1 unread'), 'unread counts come from the Chat fixture (2 + 1 = the pill\'s 3)')
 })
 
 test('panel: the Browser tab SHOWS the requested address as text (no iframe, no link, no fetch) and says so; other tabs do not show it', () => {
@@ -402,7 +413,7 @@ test('inspector: the website\'s four sub-tabs with the SAME sample content, EVER
 test('side chat: a known thread renders the ChatThreadView (header, messages of THAT thread only, suggestions, composer, labelled sample); an unknown thread says so', () => {
   const markup = panel(open('side_chat', { wbThread: 't-dm-avery' }))
   assert.match(markup, /data-hm-wb-chat="t-dm-avery"/)
-  assert.ok(markup.includes('Avery Quinn') && markup.includes('dm human') && markup.includes('Do you have five minutes before the huddle?') && markup.includes('I will be there.') && markup.includes('Seen by Avery Quinn'))
+  assert.ok(markup.includes('Avery Quinn') && markup.includes('Direct message') && markup.includes('Do you have five minutes before the huddle?') && markup.includes('I will be there.') && markup.includes('Seen by Avery Quinn'))
   assert.ok(!markup.includes('Three provider licenses expire this month.'), 'no other thread\'s messages')
   assert.ok(markup.includes(WORKBENCH_SAMPLE_LABEL))
   for (const suggestion of ['Audit expiring licenses this month', 'Summarise today&#x27;s clinic bottlenecks', 'What needs me before Friday?']) assert.ok(markup.includes(suggestion), suggestion)
@@ -454,11 +465,12 @@ test('pill: only while the panel is CLOSED ("never both a workbench and a pill")
   const closed = render(routeAt('inbox'), 3)
   assert.match(closed, /<button[^>]*data-hm-ask-mogul=""/)
   assert.ok(closed.includes('Ask MOGUL'))
-  assert.match(closed, /aria-label="Ask MOGUL, 3 unread"/)
+  assert.match(closed, /aria-label="Ask MOGUL, 3 unread\. Opens the chat with Chief of Staff"/, 'the number and its destination are named together')
   assert.match(closed, /<span data-hm-ask-mogul-count[^>]*>3<\/span>/)
   assert.ok(!render(routeAt('inbox'), 0).includes('data-hm-ask-mogul-count'))
-  assert.ok(!render(routeAt('inbox'), null).includes('data-hm-ask-mogul-count'))
-  assert.ok(!render(routeAt('inbox'), undefined).includes('data-hm-ask-mogul-count'))
+  assert.match(render(routeAt('inbox'), null), /data-hm-ask-mogul-count[^>]*>3</, 'no caller count: the pill counts the SAME fixture it opens')
+  assert.ok(!html(React.createElement(WorkbenchPill, { route: routeAt('inbox'), navigate: noop, chat: [] })).includes('data-hm-ask-mogul-count'), 'nothing unread: no number')
+  assert.ok(!html(React.createElement(WorkbenchPill, { route: routeAt('inbox'), navigate: noop, count: 3, chat: [] })).includes('data-hm-ask-mogul-count'), 'a count with no chat to open is not shown either')
   assert.match(closed, /min-h-\[44px\]/)
 })
 
@@ -541,8 +553,9 @@ test('shell: anything but workbench === true mounts NONE of it (session composit
 test('structure: shell.js mounts the three components ONLY behind the workbench prop; client.src.js sets it on every page (the session composition that turned it off is retired, D22)', () => {
   const shell = read('web/src/studio/hm/shell.js')
   assert.match(shell, /const wbOn = workbench === true/)
-  assert.equal((shell.match(/wbOn \? h\(Workbench(?:Toggle|Panel|Pill)\b/g) ?? []).length, 3, 'toggle, panel and pill, each guarded by wbOn')
-  assert.equal((shell.match(/h\(Workbench(?:Toggle|Panel|Pill)\b/g) ?? []).length, 3, 'and mounted nowhere else')
+  assert.equal((shell.match(/wbOn(?: && !mobile)? \? h\(Workbench(?:Toggle|Panel|Pill)\b/g) ?? []).length, 3, 'toggle, panel and the floating (desktop) pill, each guarded by wbOn')
+  assert.equal((shell.match(/h\(Workbench(?:Toggle|Panel|Pill)\b/g) ?? []).length, 4, 'and mounted nowhere else: the fourth is the phone\'s DOCKED pill (review M9)')
+  assert.match(shell, /wbOn && mobile && !wbOpen \? h\('div', \{ 'data-hm-ask-dock'[^]*dock: true/, 'on a phone the pill sits in its own row, not over the page')
   assert.match(shell, /workbenchEscapeCloses\(/)
   assert.match(shell, /import \{ [^}]*WorkbenchPanel[^}]*\} from '\.\/workbench-views\.js'/)
   const client = read('client.src.js')
@@ -558,7 +571,7 @@ test('structure: the new modules are leaves of the right shape (no router, no lu
     const source = read(`web/src/studio/hm/${file}`)
     assert.ok(!/react-router|shadcn|lucide-react|<iframe|'iframe'|fetch\(|XMLHttpRequest|WebSocket|dangerouslySetInnerHTML|localStorage|window\./.test(source.replace(/\/\*[\s\S]*?\*\//g, '')), `${file}: no router / lucide / iframe / network / storage`)
     for (const match of source.matchAll(/^export (?:async )?(?:function|const) ([A-Za-z_$][\w$]*)/gm)) {
-      assert.ok(/^(?:workbench|Workbench|WORKBENCH_|openWorkbench|DEFAULT_WORKBENCH)/.test(match[1]), `${file}: export ${match[1]} carries the workbench prefix`)
+      assert.ok(/^(?:workbench|Workbench|WORKBENCH_|THREAD_TYPE_|openWorkbench|DEFAULT_WORKBENCH)/.test(match[1]), `${file}: export ${match[1]} carries the workbench prefix`)
     }
   }
   const route = read('web/src/studio/hm/workbench-route.js')

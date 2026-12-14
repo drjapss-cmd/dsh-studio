@@ -391,7 +391,7 @@ test('ProjectsPage: populated list, the SAME counts as the project overview, can
   const row = rowOf(markup, 'proj-runtime')
   for (const text of ['HeyMogul Agent Runtime', 'RUN', 'Software delivery', 'Primary: Hey Mogul Command Center', 'PM Coordinator', 'QA Business type Sandbox', 'synthetic fixture', 'Pinned (local)', 'UTC']) assert.ok(row.includes(text), `row shows ${text}`)
   assert.ok(markup.includes('Showing 3 of 3 projects'))
-  assert.ok(markup.includes('Pinning only changes this view&#x27;s local navigation association'), 'pinning says it is local only')
+  assert.ok(markup.includes('Pinning is kept in this browser only') && markup.includes('data-hm-pinned-section="1"') && markup.includes('Pinned (1)'), 'pinning says it is local only and the pinned project sits under its own Pinned heading')
   // the shell owns the persistent prototype label: this screen does not repeat it
   assert.ok(!markup.includes('Prototype — synthetic data'))
   // every filter has a label and a hook
