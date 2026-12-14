@@ -64,8 +64,8 @@ export function badgeText(count) {
 }
 
 /** Canonical path for a destination inside the route's CURRENT scope. */
-export function railPath(route, surfaceId, query = {}) {
-  return buildPath({ workspaceId: route.workspaceId, locationId: route.locationId, surfaceId, query })
+export function railPath(route, surfaceId, query = {}, params = {}) {
+  return buildPath({ workspaceId: route.workspaceId, locationId: route.locationId, surfaceId, params, query })
 }
 
 /**
@@ -100,7 +100,7 @@ export function accountMenuModel() {
 
 /** The path an account row opens inside the route's current scope, or '' for a row that does not navigate. */
 export function accountRowPath(route, row) {
-  return row?.result === 'navigate' && typeof row.surface === 'string' ? railPath(route, row.surface, row.query ?? {}) : ''
+  return row?.result === 'navigate' && typeof row.surface === 'string' ? railPath(route, row.surface, row.query ?? {}, row.params ?? {}) : ''
 }
 
 const text = value => (typeof value === 'string' ? value.trim() : '')

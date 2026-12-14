@@ -12,12 +12,18 @@ import { ACCOUNT_MENU, OVERFLOW_MODULES } from './nav.js'
 import { DEMO_SCOPE_NOTICE, DEMO_USER } from './scope.js'
 import { SYNTHETIC_FULL, accountModel, accountRowPath, railPath } from './shell-model.js'
 import { railScopeRouteFrom } from './rail-scope.js'
-import { toHash } from './routes.js'
+import { DSH_APP_SLUG, toHash } from './routes.js'
 
 /** Modules the account menu lists: Sites and Knowledge. (Automation moved to the rail's More menu as the host's Automation tasks.) */
 export const RAIL_ACCOUNT_MODULES = Object.freeze(OVERFLOW_MODULES.filter(entry => entry.id !== 'automation'))
+/** The Studio group (D23): the original Studio entry points, kept first-class in the account menu. Each row is a plain 'navigate' row resolved through the same accountRowPath / railPath as the Settings rows.
+ *  Dashboard = Studio home (Apps -> DSH Delivery -> Dashboard, the same page); Studio Settings = the Classic Settings page with its sections. Nothing is rebuilt: both open the existing pages. */
+export const RAIL_ACCOUNT_STUDIO = Object.freeze([
+  Object.freeze({ id: 'dashboard', label: 'Dashboard', result: 'navigate', surface: 'app-page', params: Object.freeze({ appSlug: DSH_APP_SLUG, page: 'dashboard' }), reason: '', hint: 'Studio home: risks and today\'s to-dos', iconKey: 'LayoutDashboard' }),
+  Object.freeze({ id: 'studio-settings', label: 'Studio Settings', result: 'navigate', surface: 'workspace-settings', reason: '', hint: 'Experts, GitHub, alerts, testing, access and the other Studio sections', iconKey: 'Settings' }),
+])
 export const RAIL_ACCOUNT_LABEL = `Account and settings, ${DEMO_USER.name}`
-export const RAIL_ACCOUNT_HELP = 'Use the rail on the left to move between Command, Chat, Projects, Processes, Team and Apps; More holds Plugins and Automation tasks, and this menu holds Sites and Knowledge. Every screen runs on synthetic data.'
+export const RAIL_ACCOUNT_HELP = 'Use the rail on the left to move between Command, Chat, Projects, Processes, Team and Apps; More holds Plugins and Automation tasks, and this menu holds Studio (Dashboard and Studio Settings), Sites and Knowledge. Every screen runs on synthetic data.'
 /** The lines at the foot of the menu. The first is the sentence the header badge used to carry (owner decision D17): the label is retained here and in every page's own notice. */
 export const RAIL_ACCOUNT_FOOTER = Object.freeze([SYNTHETIC_FULL, DEMO_SCOPE_NOTICE])
 
@@ -49,11 +55,13 @@ export function railAccountModel({ published = null, hash = '' } = {}) {
     return { id: `settings:${row.id}`, key: row.id, label: row.label, hint: row.hint, reason: row.reason, disabled: row.result === 'disabled', kind: 'navigate', path: path === '' ? '' : toHash(path), surface: row.surface ?? '' }
   })
   const modules = RAIL_ACCOUNT_MODULES.map(entry => ({ id: `module:${entry.id}`, key: entry.id, label: entry.label, hint: entry.desc, reason: '', disabled: false, kind: 'navigate', path: toHash(railPath(route, entry.surface)), surface: entry.surface, iconKey: entry.iconKey }))
+  const studio = RAIL_ACCOUNT_STUDIO.map(row => ({ id: `studio:${row.id}`, key: row.id, label: row.label, hint: row.hint, reason: '', disabled: false, kind: 'navigate', path: toHash(accountRowPath(route, row)), surface: row.surface, iconKey: row.iconKey }))
   const sections = [
     { id: 'persona', kind: 'persona', title: 'Demo persona (fixture)', name: DEMO_USER.name, email: DEMO_USER.email, note: DEMO_USER.note },
     ...(account.identity === null ? [] : [{ id: 'identity', kind: 'identity', title: 'DSH session', identity: account.identity }]),
     ...(account.authActions.length === 0 ? [] : [{ id: 'auth', kind: 'rows', label: '', rows: account.authActions.map(entry => action(entry, 'auth')) }]),
     { id: 'settings', kind: 'rows', label: '', rows: settings },
+    { id: 'studio', kind: 'rows', label: 'Studio', rows: studio },
     { id: 'modules', kind: 'rows', label: 'More modules', rows: modules },
     ...(account.workspaceActions.length === 0 ? [] : [{ id: 'workspace', kind: 'rows', label: 'Workspace', rows: account.workspaceActions.map(entry => action(entry, 'workspace')) }]),
     ...(account.appearance === null ? [] : [{ id: 'appearance', kind: 'appearance', label: 'Appearance', options: account.appearance.options.map(option => ({ id: `appearance:${option.id}`, key: option.id, label: option.label, checked: option.checked, kind: 'radio', disabled: false, reason: '' })), onChange: account.appearance.onChange }]),

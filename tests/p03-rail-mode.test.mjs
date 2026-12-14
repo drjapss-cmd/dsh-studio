@@ -396,7 +396,7 @@ test('Rail renders the website\'s structure: a labelled nav, 64px, a sidebar tog
   assert.match(collapsedHtml, /data-testid="shell-sidebar-toggle"[^>]*aria-label="Open the sidebar"|aria-label="Open the sidebar"[^>]*data-testid="shell-sidebar-toggle"/)
   assert.equal((collapsedHtml.match(/<svg/g) ?? []).length, 7, 'collapsed: six destinations plus the toggle')
   assert.ok(!collapsedHtml.includes('data-hm-rail-toggle-spacer'))
-  assert.equal(railGlyphKeys().length, 23, 'the six destinations + the toggle + search, the More entry\'s four, two chevrons, the scope pickers\' three (Building2, MapPin, Check) and the account menu\'s six')
+  assert.equal(railGlyphKeys().length, 24, 'the six destinations + the toggle + search, the More entry\'s four, two chevrons, the scope pickers\' three (Building2, MapPin, Check) and the account menu\'s seven (D23: LayoutDashboard for Studio -> Dashboard)')
 })
 
 test('Rail: every lit colour has a dark partner, buttons carry rounded-*, no hex colours, a focus ring on every control, the dark theme is carried by data-theme', () => {
@@ -1661,9 +1661,9 @@ test('header parts (pure): on a desktop layout the avatar, the search button and
 
 test('account model: without a published page it holds what needs no page (persona, Settings rows, Sites + Knowledge, Help, the notices); nothing is invented', () => {
   const model = railAccountModel({ published: null, hash: HASH })
-  assert.deepEqual(model.sections.map(section => section.id), ['persona', 'settings', 'modules', 'help', 'footer'])
+  assert.deepEqual(model.sections.map(section => section.id), ['persona', 'settings', 'studio', 'modules', 'help', 'footer'])
   assert.equal(model.label, RAIL_ACCOUNT_LABEL); assert.equal(model.initials, 'DJ'); assert.equal(RAIL_ACCOUNT_LABEL, `Account and settings, ${DEMO_USER.name}`)
-  assert.deepEqual(model.rows.filter(row => row.kind === 'navigate').map(row => row.key), ['personal-settings', 'platform-admin', 'account-settings', 'workspace-settings', 'sites', 'knowledge'])
+  assert.deepEqual(model.rows.filter(row => row.kind === 'navigate').map(row => row.key), ['personal-settings', 'platform-admin', 'account-settings', 'workspace-settings', 'dashboard', 'studio-settings', 'sites', 'knowledge'])
   assert.deepEqual(RAIL_ACCOUNT_MODULES.map(entry => entry.id), ['sites', 'knowledge'], 'Automation moved to the rail\'s More menu (the host\'s Automation tasks): no duplicate')
   assert.ok(!model.rows.some(row => row.key === 'automation'))
   const settings = model.rows.find(row => row.key === 'workspace-settings')
@@ -1680,7 +1680,7 @@ test('account model: without a published page it holds what needs no page (perso
 
 test('account model: with the shell\'s published props it adds identity, sign-in actions, workspace actions and Appearance, in the shell\'s order; a disabled row cannot be picked', () => {
   const model = railAccountModel({ published: published(), hash: HASH })
-  assert.deepEqual(model.sections.map(section => section.id), ['persona', 'identity', 'auth', 'settings', 'modules', 'workspace', 'appearance', 'help', 'footer'])
+  assert.deepEqual(model.sections.map(section => section.id), ['persona', 'identity', 'auth', 'settings', 'studio', 'modules', 'workspace', 'appearance', 'help', 'footer'])
   assert.equal(model.sections.find(section => section.id === 'identity').identity.toneLabel, 'Admin')
   assert.deepEqual(model.sections.find(section => section.id === 'auth').rows.map(row => [row.key, row.kind]), [['signout', 'action'], ['export', 'link']])
   const appearance = model.sections.find(section => section.id === 'appearance')
@@ -1714,10 +1714,10 @@ test('account menu renders the shell\'s account content as a role=menu popover: 
   const html = renderToStaticMarkup(h(views.RailAccountMenu, { model, theme: 'dark', placement: railMorePlacement({ kind: 'rail', anchor: { top: 820, bottom: 864 }, height: 600, viewport: { height: 900 } }), onPick: noop }))
   assert.match(html, /^<div data-dsh-studio="" data-theme="dark" data-hm-rail-root="account" style="display:contents">/)
   assert.match(html, /<div id="hm-rail-account-menu" role="menu" tabindex="-1" aria-label="Account and settings, Dr J" data-testid="global-rail-account-panel" data-hm-account-menu="rail" style="left:72px;top:\d+px;z-index:60;max-height:\d+px" class="fixed max-h-\[calc\(100svh-16px\)\] w-72 /)
-  assert.deepEqual([...html.matchAll(/data-hm-account-section="([^"]+)"/g)].map(match => match[1]), ['persona', 'identity', 'auth', 'settings', 'modules', 'workspace', 'appearance', 'help', 'footer'])
+  assert.deepEqual([...html.matchAll(/data-hm-account-section="([^"]+)"/g)].map(match => match[1]), ['persona', 'identity', 'auth', 'settings', 'studio', 'modules', 'workspace', 'appearance', 'help', 'footer'])
   assert.ok(html.includes('Demo persona (fixture)') && html.includes('Dr J') && html.includes('drj@example.test') && html.includes('Internal (No Billing)'))
   assert.ok(html.includes('dsh-admin') && html.includes('>Admin<'))
-  for (const label of ['Sign out', 'Download log', 'Personal Settings', 'Platform Admin', 'Account Settings', 'Workspace Settings', 'Sites', 'Knowledge', 'New workspace', 'Light', 'Dark', 'System']) assert.ok(html.includes(`>${label}<`), label)
+  for (const label of ['Sign out', 'Download log', 'Personal Settings', 'Platform Admin', 'Account Settings', 'Workspace Settings', 'Dashboard', 'Studio Settings', 'Sites', 'Knowledge', 'New workspace', 'Light', 'Dark', 'System']) assert.ok(html.includes(`>${label}<`), label)
   assert.ok(!html.includes('>Automation<'), 'Automation lives in More')
   assert.match(html, /<a [^>]*href="\/log\.txt"[^>]*download=""/, 'a link action is a real link')
   assert.equal((html.match(/role="menuitemradio"/g) ?? []).length, 3); assert.match(html, /role="menuitemradio" aria-checked="true"/)
@@ -1788,7 +1788,7 @@ test('account through the wrapper: the avatar is in the desktop rail, the open m
   runtime.account.toggle({ detail: 1 })
   const open = renderToStaticMarkup(h(Wrapper, { collapsed: false, width: 280, drawer: false }))
   assert.match(open, /data-hm-account-menu="rail"/); assert.match(open, /aria-expanded="true"/)
-  assert.deepEqual([...open.matchAll(/data-hm-account-section="([^"]+)"/g)].map(match => match[1]), ['persona', 'settings', 'modules', 'help', 'footer'], 'nothing published yet: no invented groups')
+  assert.deepEqual([...open.matchAll(/data-hm-account-section="([^"]+)"/g)].map(match => match[1]), ['persona', 'settings', 'studio', 'modules', 'help', 'footer'], 'nothing published yet: no invented groups')
   const collapsed = renderToStaticMarkup(h(Wrapper, { collapsed: true, width: 56, drawer: false }))
   assert.match(collapsed, /data-testid="global-rail-account"/, 'the avatar is on the rail whether the host column is open or collapsed')
   const phone = fakeEnv({ layout: { toggleSidebar: noop, selectPanel: noop }, width: 390 })

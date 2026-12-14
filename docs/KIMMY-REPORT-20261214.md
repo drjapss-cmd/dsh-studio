@@ -54,14 +54,22 @@ The owner asked that the DSH host shell be the foundation and that we stop recre
 - All work was committed as `0b0f480` and fast-forwarded into `v8-english-github`, the branch the live instance loads. No data migration: the changes are additive fields on the same store.
 - The owner added one styling commit (`ddbc22e`, light-purple host sidebar footer toolbar).
 
+## Correction (2026-12-14)
+
+The bundle diet (D22) was read as having removed the original Studio Dashboard and Settings. It did not, and the owner did not intend that (D23). The corrected facts:
+
+- **The original Studio Dashboard and Settings remain reachable.** Rail account menu -> **Studio -> Dashboard** and **Studio Settings** (two new rows); also Apps -> DSH Delivery -> Dashboard / Requirements / Test Cases / Releases / Insights, and the Workspace Settings rows. The Project header still has exactly its six product tabs; no platform function was moved into Board.
+- **A capability-preservation check now guards every original Studio destination**: the 8 top-level tabs and the 20 Settings sections are recorded in `web/src/studio/hm/capability-map.js` and proven mapped, parseable, rendered by the page dispatch and emitted by a real control in `tests/p03-capability-preservation.test.mjs`. The deferred list is empty.
+- **The next review treats missing Dashboard or Settings access as a P03 acceptance gap**, not as an approved scope reduction.
+
 ## Numbers
 
 | Measure | Value |
 |---|---|
-| Tests | 1757 total: 1756 pass, 0 fail, 1 old skip |
+| Tests | 1772 total: 1771 pass, 0 fail, 1 old skip (after the D22 diet and D23 capability-preservation work) |
 | Mutation checks | 66 P02/P03 mutants, 20 host-native mutants: 0 survivors (two equivalent ones documented) |
 | Host capability audit | 95/95 checks pass |
-| Bundle | 1842 kB, build cap raised to 1880 kB (see below) |
+| Bundle | 1805 kB after the D22 diet (was 1842 kB); build cap lowered to 1815 kB |
 
 ## Left undone (stated plainly)
 
@@ -84,7 +92,7 @@ The owner asked that the DSH host shell be the foundation and that we stop recre
 
 - `docs/HOST-NATIVE-COMPOSITION.md` — the architecture (rail, brand seats, column panel, workbench, fallbacks).
 - `docs/SITE-MAP-FROM-WEBSITE.md` — how the owner's website is built and what was ported.
-- `docs/DECISIONS.md` — D11–D21 (the decisions above, including the bundle cap raises).
+- `docs/DECISIONS.md` — D11–D23 (the decisions above, including the bundle cap raises, the bundle diet D22 and its capability-preservation correction D23).
 - `docs/P02-REPORT.md` — the P02 contract report.
 - Code: `web/src/studio/hm/` (the HeyMogul layer), `client.src.js`, `web/src/main.jsx`, `src/host/` (contracts and board logic), `tests/`.
 - Source export for a reader that cannot browse the repo: `/Users/mogulos/dev/heymogul-parity-export-20261214/` (`SOURCE-INDEX.md`, `heymogul-layer-0b0f480.tar.gz`, `dsh-studio-0b0f480-full.tar.gz`).

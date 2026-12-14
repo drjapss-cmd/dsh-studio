@@ -252,4 +252,43 @@ Removed in total: 42.1 kB raw. The four named rows are about 33 kB; the rest is 
 
 **Cap:** `web/scripts/guard.mjs` lowered from 1880 to **1815 kB** (measured 1804.1 kB, about 11 kB headroom). The ratchet binds again; a raise needs the same visible decision as D14-D21. D16's exit condition (pick one layout, delete the others, lower the cap) is met; the cap is not back at <= 1660 because the D21 Team / Command pages and the later rail work are real product, not layout duplicates.
 
+**Correction:** the owner did not intend this to remove the original Studio Dashboard or Settings; see **D23** (capability preservation). The diet removed no page.
+
 **Next candidates (not done):** the Settings panels (156 kB) and `drawer.js` (141 kB) dominate the legacy side; react-aria is 371 kB; the inlined CSS is 279 kB (the website tokens are used as literal Tailwind strings with `dark:` partners). None is a layout-removal task.
+
+
+## D23 - Capability preservation: owner correction of D22 (2026-12-14)
+
+The owner's correction to the bundle diet, in his intent: he did **not** intend to remove the original Studio Dashboard or Settings. The intended decisions were:
+
+1. **Keep the Project header to its six product-specific tabs** (Overview, Board, Work items, Runs & Handoffs, Artifacts, Decisions); do not put every platform function inside Board.
+2. **Reuse DSH's existing dashboard, settings and host chrome** instead of rebuilding duplicates.
+3. **Preserve the original Studio entry points until equivalent HeyMogul destinations are verified.**
+
+Missing Dashboard or Settings access is an **integration regression / P03 acceptance gap**, NOT an approved scope reduction.
+
+**What is true.** The diet removed layouts, never pages: every Classic page still exists (Dashboard, Board, Requirements, Test Cases, Releases, Projects, Insights, Settings and all 20 Settings sections) and renders through `renderHmContent` / `legacyTabFor`. What was weak was the *way in*: Dashboard sat only behind Apps -> DSH Delivery -> Dashboard, and Settings only behind the four rail account rows, so neither read as "Studio home" / "Studio Settings".
+
+**Change.** The rail account menu gets a **Studio** group (between the Settings rows and More modules, `rail-account.js` `RAIL_ACCOUNT_STUDIO`), ordinary `kind: 'navigate'` rows resolved through `accountRowPath` / `railPath` (which now also carries route params), same keyboard walk, 44px targets and dark partners as every other row:
+
+| Row | Opens | Same page as |
+|---|---|---|
+| Dashboard (Studio home) | `apps/dsh-delivery/dashboard` | Apps -> DSH Delivery -> Dashboard |
+| Studio Settings | `workspace-settings` | the Workspace Settings row; the page's own nav then lists the 20 sections |
+
+One glyph was added (`LayoutDashboard`, 24 glyphs now). Nothing is rebuilt; the Project header is untouched. The rail's More menu is deliberately unchanged (the entries live in the account menu only). Apps -> DSH Delivery keeps Dashboard, Requirements, Test Cases, Releases and Insights.
+
+**Where every original destination lives** (`web/src/studio/hm/capability-map.js`, the record of the original 8 tabs and 20 sections):
+
+| Original tab | via |
+|---|---|
+| Dashboard | account menu -> Studio -> Dashboard (also Apps -> DSH Delivery) |
+| Board | Projects -> project -> Board tab (the unified Board) |
+| Requirements, Test Cases, Releases, Insights | Apps -> DSH Delivery page buttons |
+| Projects | rail -> Projects |
+| Settings | account menu -> Studio -> Studio Settings (also Workspace Settings) |
+| 20 Settings sections (projects, experts, teams, skills, columns, github, alerts, regulated, v8registry, domains, docs, health, agents, testing, costs, environments, board, ldap, access, storage) | account menu -> Studio Settings -> the Settings page's own section nav (`?section=<id>`) |
+
+**Guard.** `tests/p03-capability-preservation.test.mjs` runs the pure checker `capabilityReachability` over the real models (Apps directory, account-menu rows, rail panels, Project header tabs, the Settings nav parsed from `client.src.js`). For each of the 28 original destinations it proves: mapped, the route parses, the dispatch renders its page, and a control emits it. The deferred list is asserted **empty**; the Project header is asserted to be exactly the six product tabs; mutations (remove an account row, the Apps pages, the rail item, the Board tab, a Settings nav entry) are shown to turn into named gaps. It proves reachability by model and source, not that each page works (the page behaviours have their own tests).
+
+**Process.** The next review treats a missing Dashboard or Settings access as a P03 acceptance gap. Adding or removing an original destination means changing the map and this record in the same commit.
