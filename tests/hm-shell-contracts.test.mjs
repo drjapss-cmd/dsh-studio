@@ -1,4 +1,4 @@
-// HeyMogul shell contracts (P01): demo scope, fixture-derived badges, canonical routes, rail / More / pin preferences, Root Type.
+// HeyMogul shell contracts (P01): demo scope, fixture-derived badges, canonical routes, the rail destinations / More / account menu (no pin preferences since D22), Root Type.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -7,15 +7,13 @@ import { CHAT_FIXTURE, IDS, INBOX_FIXTURE, chatUnreadCount, needsYouCount, railB
 import {
   DSH_APP_PAGES, DSH_APP_SLUG, PHASES, SURFACES, buildPath, cleanQuery, defaultRoute, dshTabFor, legacyTabFor, navigablePaths, parsePath, routeForTab, routeFromHash, toHash, withScope,
 } from '../web/src/studio/hm/routes.js'
+import * as nav from '../web/src/studio/hm/nav.js'
 import {
-  ACCOUNT_MENU, CORE_RAIL, OVERFLOW_MODULES, PREF_KEYS, activeRailId, loadPinned, loadShellMode, mobileItems, moreItems, railItems, savePinned, saveShellMode, togglePinned,
+  ACCOUNT_MENU, CORE_RAIL, OVERFLOW_MODULES, activeRailId, moreItems,
 } from '../web/src/studio/hm/nav.js'
+import { readFileSync } from 'node:fs'
 import { FROZEN_SLICE7_TYPES, ROOT_TYPES, filterByRootType, rootTypeCounts, rootTypeForSurface, rootTypeOf } from '../web/src/studio/hm/root-type.js'
 
-const memoryStorage = (seed = {}) => {
-  const map = new Map(Object.entries(seed))
-  return { getItem: key => (map.has(key) ? map.get(key) : null), setItem: (key, value) => { map.set(key, String(value)) }, map }
-}
 const SCOPE = DEFAULT_SCOPE
 
 /* ── scope ─────────────────────────────────────────────────────────────────── */
@@ -148,44 +146,42 @@ test('existing DSH pages stay reachable under Apps → DSH Delivery (no entry po
 
 /* ── navigation ────────────────────────────────────────────────────────────── */
 
-test('rail: Command, Chat, Projects, Processes, Team, Apps, then More; Projects and Processes are separate and never in More', () => {
-  assert.deepEqual(railItems().map(item => item.id), ['inbox', 'chat', 'projects', 'processes', 'team', 'apps'])
-  assert.deepEqual(OVERFLOW_MODULES.map(item => item.id), ['sites', 'knowledge', 'automation'], 'Automation (DSH) is its own pinnable More module, separate from Processes → Routines')
+test('rail destinations: Command, Chat, Projects, Processes, Team, Apps, then More; Projects and Processes are separate and never in More', () => {
+  assert.deepEqual(CORE_RAIL.map(item => item.id), ['inbox', 'chat', 'projects', 'processes', 'team', 'apps'])
+  assert.deepEqual(OVERFLOW_MODULES.map(item => item.id), ['sites', 'knowledge', 'automation'], 'Automation (DSH) is its own More module, separate from Processes → Routines')
+  assert.deepEqual(moreItems().map(item => item.id), ['sites', 'knowledge', 'automation'])
   assert.ok(!moreItems().some(item => ['projects', 'processes', 'inbox', 'chat', 'team', 'apps'].includes(item.id)))
-  assert.deepEqual(railItems().map(item => item.badge), [2, 3, 0, 0, 0, 0], 'only Command and Chat carry fixture-derived badges')
-  assert.deepEqual(railItems({ badges: { inbox: 9, chat: 0 } }).map(item => item.badge).slice(0, 2), [9, 0])
+  assert.deepEqual(CORE_RAIL.map(item => railBadges()[item.id] ?? 0), [2, 3, 0, 0, 0, 0], 'only Command and Chat carry fixture-derived badges')
   assert.equal(CORE_RAIL.every(item => parsePath(P(`/${item.surface}`)).ok), true, 'each rail item opens a real route')
 })
 
-test('pin to rail: Sites / Knowledge only, stable order, local preferences only, tolerant of bad storage', () => {
-  assert.deepEqual(togglePinned([], 'knowledge'), ['knowledge'])
-  assert.deepEqual(togglePinned(['knowledge'], 'sites'), ['sites', 'knowledge'], 'rail order follows the More menu, not pin order')
-  assert.deepEqual(togglePinned(['sites', 'knowledge'], 'sites'), ['knowledge'])
-  assert.deepEqual(togglePinned(['sites'], 'projects'), ['sites'], 'a core destination cannot be pinned or unpinned')
-  assert.deepEqual(togglePinned(['sites'], 'processes'), ['sites'])
-  assert.deepEqual(railItems({ pinned: ['knowledge'] }).map(item => item.id), ['inbox', 'chat', 'projects', 'processes', 'team', 'apps', 'knowledge'])
-  assert.equal(railItems({ pinned: ['knowledge'] }).at(-1).kind, 'pinned')
-  assert.deepEqual(moreItems({ pinned: ['sites'] }).map(item => [item.id, item.pinned]), [['sites', true], ['knowledge', false], ['automation', false]])
-  const storage = memoryStorage()
-  assert.equal(savePinned(storage, ['knowledge', 'projects', 'knowledge']), true)
-  assert.equal(storage.map.get(PREF_KEYS.pinned), '["knowledge"]', 'unknown and duplicate ids are not stored')
-  assert.deepEqual(loadPinned(storage), ['knowledge'])
-  assert.deepEqual(loadPinned(memoryStorage({ [PREF_KEYS.pinned]: '{not json' })), [])
-  assert.deepEqual(loadPinned(memoryStorage({ [PREF_KEYS.pinned]: '["sites","evil"]' })), ['sites'])
-  assert.deepEqual(loadPinned(null), [])
-  assert.equal(savePinned({ setItem() { throw new Error('quota') } }, ['sites']), false, 'private mode / quota: report, do not throw')
+test('phone bar: every core destination is kept (nothing is dropped at 390 px) and More holds the overflow', () => {
+  assert.equal(CORE_RAIL.length, 6)
+  assert.equal(CORE_RAIL.length + 1, 7, 'six destinations plus More fit 390 px at 44 px targets (7 × 44 = 308) on the rail phone bar')
+  assert.ok(OVERFLOW_MODULES.every(item => !CORE_RAIL.some(core => core.id === item.id)), 'More never repeats a destination')
 })
 
-test('active rail highlight: a pinned module lights its own button, an unpinned overflow module lights More', () => {
+test('no pin-to-rail preference exists any more (D22): More modules are never rail items, the API is gone, a stale argument is inert', () => {
+  for (const gone of ['sanitizePinned', 'loadPinned', 'savePinned', 'togglePinned', 'railItems', 'mobileItems']) {
+    assert.equal(nav[gone], undefined, `nav.js no longer exports ${gone}`)
+  }
+  assert.ok(moreItems().every(item => item.pinned === undefined), 'a More entry carries no pin state')
+  assert.deepEqual(moreItems({ pinned: ['sites'] }).map(item => item.id), ['sites', 'knowledge', 'automation'], 'a stale pinned argument changes nothing')
+  const page = readFileSync(new URL('../client.src.js', import.meta.url), 'utf8')
+  assert.ok(!/hm\.demo\.pinnedOverflow|loadPinned|savePinned/.test(page), 'the page never reads the old pin preference')
+})
+
+test('the classic shell-mode preference (hm.demo.shell) is gone (D22): nothing reads it, so an old stored "classic" cannot switch layouts', () => {
+  for (const gone of ['PREF_KEYS', 'SHELL_MODES', 'loadShellMode', 'saveShellMode']) assert.equal(nav[gone], undefined, `nav.js no longer exports ${gone}`)
+  const page = readFileSync(new URL('../client.src.js', import.meta.url), 'utf8')
+  assert.ok(!/hm\.demo\.shell|loadShellMode|saveShellMode|data-hm-dev-fallback|data-topbar/.test(page), 'the page has no classic top bar / development fallback')
+})
+
+test('active rail highlight: a core destination lights its own item, a More module lights More', () => {
   assert.equal(activeRailId('projects'), 'projects')
-  assert.equal(activeRailId('knowledge', []), 'more')
-  assert.equal(activeRailId('knowledge', ['knowledge']), 'knowledge')
+  assert.equal(activeRailId('knowledge'), 'more')
+  assert.equal(activeRailId('knowledge', ['knowledge']), 'more', 'a stale pinned argument is ignored')
   assert.equal(activeRailId(''), '', 'workspace settings highlights nothing')
-})
-
-test('mobile navigation keeps every core destination (nothing is dropped at 390 px) and More holds the overflow', () => {
-  assert.deepEqual(mobileItems().map(item => item.id), ['inbox', 'chat', 'projects', 'processes', 'team', 'apps'])
-  assert.equal(mobileItems().length + 1, 7, 'six destinations plus More fit 390 px at 44 px targets (7 × 44 = 308)')
 })
 
 test('account menu: every entry declares a local result or an explicit disabled reason', () => {
@@ -198,14 +194,6 @@ test('account menu: every entry declares a local result or an explicit disabled 
   assert.deepEqual(ACCOUNT_MENU.filter(entry => entry.result === 'disabled').map(entry => entry.id), [], 'no account row is a dead placeholder')
   assert.deepEqual(ACCOUNT_MENU.map(entry => entry.label), ['Personal Settings', 'Platform Admin', 'Account Settings', 'Workspace Settings'], 'the HeyMogul menu entries are all kept')
   assert.equal(parsePath(buildPath({ ...SCOPE, surfaceId: 'workspace-settings', query: { section: 'host', group: 'plugins' } })).query.group, 'plugins')
-})
-
-test('shell mode preference defaults to HeyMogul and tolerates junk', () => {
-  assert.equal(loadShellMode(memoryStorage()), 'heymogul')
-  assert.equal(loadShellMode(memoryStorage({ [PREF_KEYS.shell]: '"classic"' })), 'classic')
-  assert.equal(loadShellMode(memoryStorage({ [PREF_KEYS.shell]: '"weird"' })), 'heymogul')
-  assert.equal(saveShellMode(memoryStorage(), 'weird'), false)
-  assert.equal(saveShellMode(memoryStorage(), 'classic'), true)
 })
 
 /* ── root type ─────────────────────────────────────────────────────────────── */

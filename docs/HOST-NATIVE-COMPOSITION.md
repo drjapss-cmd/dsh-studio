@@ -2,14 +2,24 @@
 
 **Owner architecture correction, 2026-12-13.** Use the DSH host shell as the foundation. Do not recreate working DSH chrome inside Studio to imitate HeyMogul. Build only the HeyMogul-specific layer.
 
-Status: **implemented as an opt-in mode** (`?hmNav=native`, remembered in `localStorage` key `hm.nav`) in the isolated worktree. The reference P01 shell stays the default and stays working until the host-native replacement is verified, as instructed. Nothing here has run against the owner's real host; it was checked only in an isolated real DSH host preview with synthetic data.
+Status (D22, 2026-12-14): **the Rail composition is the ONLY layout.** The reference P01 shell (`?hmNav=shell`, with its own in-page rail, bottom bar and More sheet), the stand-alone native composition (`?hmNav=native`) and the Session composition (`?hmNav=session`) are no longer selectable. What survives of the native work is exactly what the rail needs: the six host panels (`main` keys), their row registration as the **fallback** when the rail's sidebar swap is impossible, the shared `HeyMogulShell` (header, pickers, outlet, workbench, account menu) and the pure panel / route helpers. Nothing here has run against the owner's real host; it was checked only in an isolated real DSH host preview with synthetic data. The sections below that describe the removed layouts are kept as history and say so.
+
+## Composition modes (D22): rail only, plus the fallback
+
+| Mode | Selectable? | What it is now |
+|---|---|---|
+| `rail` | **the only mode** (`NAV_MODES = ['rail']`; `resolveNavMode()` always answers `rail`) | the HeyMogul icon rail swapped into the host `sidebar` entry (`rail-*.js`), the pages registered as `main` keys, the brand seats and the scope seat |
+| fallback rows | automatic, never chosen | when the swap is impossible (`railDetect` fails, `runtime.start({ onUnavailable })`): one `console.warn`, the brand and scope seats are disposed and `registerNativeRows()` in `web/src/main.jsx` registers one `sidebar.panellist` row per destination (same ids as the `main` keys, `createNativeIcon` badges). The pages then say "Use the DSH sidebar rows" (`props.rail.active()` is false) and the header keeps its Host panel control, brand, pickers, search and avatar |
+| `shell` / `native` / `session` | **gone**. `?hmNav=<anything>` and an old `hm.nav` value in `localStorage` are ignored (nothing is read, written or cleared; they cannot break anything) | removed: the shell's in-page rail, mobile bottom nav and More sheet, pin-to-rail preferences (`hm.demo.pinnedOverflow`), the DSH-host group of account rows, the automatic host-sidebar collapse, the `composition` prop and its help text, the default "Studio" sidebar row and `StudioBridge`, the Classic development fallback (`hm.demo.shell = "classic"`: top bar and tab bar), the unreachable Classic Projects overview and Market pages |
+
+The session composition's source (`session-mode.js`, `session-runtime.js`, `session-views.js`) is kept on disk with its pure-logic tests but nothing imports it and no mode selects it; deleting it is a follow-up with no bundle effect.
 
 ## What the host provides, and what Studio now reuses
 
 | Concern | Host-native answer (verified in the installed 0.2.2-rc.5 sources) | What HeyMogul does |
 |---|---|---|
-| Left navigation | `sidebar.panellist` rows; collapsed = 56px icon rail with a tooltip; More menu + pin/unpin (`entry-customization`); drawer below 768px | **One host panel per destination**: Command (the former Inbox: the id, the panel id `hm-inbox` and the `/inbox` URL segment are unchanged), Chat, Projects, Processes, Team, Apps (`web/src/studio/hm/native-panels.js`). No second rail, no bottom bar, no More menu. |
-| Collapsing the host sidebar | public `ctx.layout.toggleSidebar()` | the header **Host panel** control and one automatic collapse per browser session (`host-panel.js`) |
+| Left navigation (the stand-alone native composition, now only the rail's fallback) | `sidebar.panellist` rows; collapsed = 56px icon rail with a tooltip; More menu + pin/unpin (`entry-customization`); drawer below 768px | **One host panel per destination**: Command (the former Inbox: the id, the panel id `hm-inbox` and the `/inbox` URL segment are unchanged), Chat, Projects, Processes, Team, Apps (`web/src/studio/hm/native-panels.js`). No second rail, no bottom bar, no More menu. |
+| Collapsing the host sidebar | public `ctx.layout.toggleSidebar()` | the header **Host panel** control (fallback only) and the rail's own toggle; the automatic collapse once per session was removed with the reference shell (D22) |
 | Workspaces and sessions | `ctx.workspaces`, `ctx.sessions`, `ctx.uiWorkspace.openSession/startSession`; the host's own session rows | reused: the host sidebar stays intact. Chat bridge cards call them (`host-bridge.js`). |
 | Settings | the host Settings dialog; `settings.section` / `settings.general.item` for plugin content | reused (the account menu reaches host settings through the existing bridge entries); a Studio `settings.section` is a follow-up |
 | Plugins and Plugin Market | `pluginNavigation.openList/openBundle`; the experimental market bundle (installed, off by default) | reused through the existing bridges; nothing re-implemented |
@@ -34,14 +44,14 @@ Status: **implemented as an opt-in mode** (`?hmNav=native`, remembered in `local
 
 ## Which P01 custom components become unnecessary, which stay
 
-Retire **only after the native mode is verified in the owner's host**, and only the duplicated chrome. Do not delete the reference shell prematurely.
+**D22 update:** the owner chose the rail, so the "Becomes unnecessary" rows below were executed; the Status column says what was deleted and what stays.
 
 | P01 component / feature | Becomes unnecessary in native mode? | Why |
 |---|---|---|
-| `shell.js` desktop rail (`desktopRail`) | **Yes**, replaced by host `sidebar.panellist` rows | host owns left navigation |
-| `shell.js` mobile bottom navigation + `moreSheet` | **Yes**, replaced by the host's drawer below 768px | host owns it |
-| `shell.js` More menu with pin-to-rail, `togglePinned`, `hm.demo.pinnedOverflow` | **Yes**: the host's More menu pins panels natively | duplicate |
-| rail footer Help button and the DSH-host group of bridge rows (`hostGroup`) | **Yes** (Help moves into the account menu; Plugins / Market / sessions are the host sidebar) | duplicate |
+| `shell.js` desktop rail (`desktopRail`) | **Removed (D22)**; the rail in the host sidebar (`rail-views.js`) and, as fallback, the host rows are the navigation | host owns left navigation |
+| `shell.js` mobile bottom navigation + `moreSheet` | **Removed (D22)**; the rail draws its own phone bar | host owns it |
+| `shell.js` More menu with pin-to-rail, `togglePinned`, `hm.demo.pinnedOverflow` | **Removed (D22)**: the rail's More menu and the account menu list Sites / Knowledge / Automation; nothing is pinned | duplicate |
+| rail footer Help button and the DSH-host group of bridge rows (`hostGroup`) | **Removed (D22)** (Help lives in the account menu; Plugins / Market / sessions are the host sidebar) | duplicate |
 | Desktop \| Phone preview toggle | **Keep for now**: a demonstration aid, not host chrome | reference tooling |
 | workspace / location dropdowns, scope notice, synthetic badge, Create menu, command palette | **Keep**: product-specific (scoped context, truthfulness label) | not provided by the host |
 | `host-bridge.js`, `host-capabilities.js` (inventory), `host-model.js`, `host-panels.js` | **Keep**: the useful inventory and bridges (audited 95/95 against the host sources) | the bridges are how panels reach host navigation |
@@ -49,14 +59,13 @@ Retire **only after the native mode is verified in the owner's host**, and only 
 | Projects, Board (projection, Move-to, Cancelled lane), card detail, import dialog, work-item fixtures, canonical card contract (P02) | **Keep**: the HeyMogul product surfaces | product-specific |
 | `project-frame.js` tabs, `ProjectionBar` | **Keep** | product-specific |
 | Command / Chat / Team / Apps / Processes scaffolds (`scaffolds.js`) | **Keep as placeholders** until their own phases | product-specific |
-| `classic` development fallback layout | **Remove before distribution** (carried from D11) | diagnostic only |
+| `classic` development fallback layout | **Removed (D22)**, with the Classic Projects overview and Market pages that only it could reach | diagnostic only |
 
 ## How to try it
 
-* Reference shell (default): open Studio as before.
-* Host-native mode: open the Studio host with `?hmNav=native` once; it is remembered (`localStorage hm.nav`). `?hmNav=shell` switches back.
+Open Studio in the DSH host: the rail is the layout. There is no flag (D22); `?hmNav=` is ignored. To see the fallback rows, make the sidebar swap fail (a host without a readable `sidebar` entry); the console then prints `[dsh-studio] rail mode unavailable: <reason>`.
 
-## Verified in an isolated REAL host (synthetic data, `?hmNav=native`)
+## Verified in an isolated REAL host (synthetic data, the former `?hmNav=native` composition; historical, now the rail's fallback rows)
 
 Six rows appear after the host's own rows (Plugins, Automation tasks); no `Studio` row; collapsed to the 56px rail each row is an icon with a tooltip and the Command/Chat counts drawn inside the icon are legible; each row opens the right destination in the SAME scope; a cold deep link to a project Board lands on the Projects row and shows the Board in about 0.4 s; cross-panel links (Chat → project, Overview → Command) move the host selection with no ping-pong; the header has no route pill, no second rail, bottom bar or More menu; Board, card detail and Move-to work under a native panel; no console errors, only `127.0.0.1` contacted. Reload with NO hash shows the host's own new-session page (the host forgets panels and the page has nothing to restore).
 
@@ -69,7 +78,9 @@ Found and fixed from that run: Help still said "use the rail"; the expanded-row 
 * Verifying the native mode in the owner's real host (only an isolated preview has been used).
 * Each panel is a separate `main` registration, so switching panels remounts the page and reloads Studio state (acceptable for the demonstration; a shared page instance would need a host-level store).
 
-## Session composition (?hmNav=session)
+## Session composition (retired, D22)
+
+**Retired.** `?hmNav=session` is no longer selectable and `main.jsx` no longer imports or registers any of it (it had been shelved from the bundle by D20 through `HM_SESSION_SHELVED`; the dead branch and that constant are gone). The text below is the record of what it was; its modules stay on disk with their pure tests.
 
 A third, **opt-in** composition (`?hmNav=session`, remembered in `localStorage hm.nav`; the default stays the reference shell, `?hmNav=native` is unchanged). It exists because the host right drawer and its toggle belong to a **Session**, not to a global panel (see the table above). Evidence: the throw-away spike (`dsh-preview-heymogul-20261213/spike/RESULT.md`, verdict GO WITH CAVEATS) and the host sources. The implementation here is **not yet run in a real host**; only pure logic, the host-facing sequence against fakes, and the structure of the registrations are tested (`tests/p03-session-mode.test.mjs`).
 
@@ -94,15 +105,15 @@ A third, **opt-in** composition (`?hmNav=session`, remembered in `localStorage h
 * Destinations without a row (Automation, Sites, Knowledge, Workspace settings) render inside whichever view is open.
 * Not verified: layout of the page inside the host's view area (height and scrolling), the guide entries of the three drawer tabs, a cold deep link opening the Session on its view, the DOM tab-click fallback, anything on the owner's real host.
 
-## Rail composition (?hmNav=rail)
+## Rail composition (the only layout, D20 / D22)
 
-A fourth, **opt-in** composition (`?hmNav=rail`, remembered in `localStorage hm.nav`; the default stays the reference shell; `native` and `session` are unchanged). It is the owner's layout: HeyMogul navigation is **primary and far left** as a slim, always-collapsed 64px icon rail (icon + 10px label, count badges, 44px targets, as the website's `PillarRail` / `GlobalRail`); the **DSH host sidebar is secondary**, to its right, contextual and collapsible by the host's own toggle; the centre is the HeyMogul page. Below 768px the rail becomes the website's fixed bottom bar (`ShellBottomBar` look) and the host drawer is untouched. Evidence: the rail spike (`dsh-preview-heymogul-20261213/spike/RAIL-RESULT.md`, approach A, "works with caveats") and the website source (`rollup-switcher/src/shared/workspace-shell`, ported near-verbatim with the owner's permission). **Not yet run in a real host**: pure logic, the swap against fakes, the structure of the registrations and server renders are tested (`tests/p03-rail-mode.test.mjs`).
+The **only** composition (it was the fourth opt-in one until D20 / D22; `?hmNav=rail` and every other value now mean the same thing). It is the owner's layout: HeyMogul navigation is **primary and far left** as a slim, always-collapsed 64px icon rail (icon + 10px label, count badges, 44px targets, as the website's `PillarRail` / `GlobalRail`); the **DSH host sidebar is secondary**, to its right, contextual and collapsible by the host's own toggle; the centre is the HeyMogul page. Below 768px the rail becomes the website's fixed bottom bar (`ShellBottomBar` look) and the host drawer is untouched. Evidence: the rail spike (`dsh-preview-heymogul-20261213/spike/RAIL-RESULT.md`, approach A, "works with caveats") and the website source (`rollup-switcher/src/shared/workspace-shell`, ported near-verbatim with the owner's permission). **Not yet run in a real host**: pure logic, the swap against fakes, the structure of the registrations and server renders are tested (`tests/p03-rail-mode.test.mjs`).
 
 ### How the rail gets to the left of the host sidebar
 
 No seat exists to the left of the host sidebar and a `sidebar` registration replaces the whole column. So, inside `apply(ctx)`, the **shipped** `sidebar` entry (`ctx.slots.entries('sidebar')`, the first entry whose component is not ours) has its `component` swapped for a Wrapper that renders `[our rail, 64px] + [the ORIGINAL component with the SAME props, width minus 64]`; as a drawer (phones) it renders the original untouched plus the bottom bar; collapsed it renders the rail only (the rail's top button is the host's own sidebar toggle, `ctx.layout.toggleSidebar()`). Pure logic: `rail-mode.js`; host-facing: `rail-runtime.js`; markup: `rail-views.js`, `rail-flyout.js`; model: `rail-model.js`; glyphs (lucide 0.475.0 data): `rail-icons.js`.
 
-**What is registered:** only the `main` keys (`hm-inbox` … `hm-apps` plus the row-less `studio` fallback, through the existing `nativeBridge` pages, so the pages and the route sync keep working). **No** `sidebar.panellist` rows for the six; **no** new registration in `sidebar`, `conversation.session.header.corner`, `rightbar`, `shell.leading`, `sidebar.workspaces`, `sidebar.settings` (a test pins it). **One sanctioned exception:** the two brand seats `sidebar.brand.mark` / `sidebar.brand.name`, registered at priority -1 by `rail-brand.js` from the rail branch only (see "Rail composition: brand" below; `main.jsx` itself names no seat).
+**What is registered:** only the `main` keys (`hm-inbox` … `hm-apps` plus the row-less `studio` fallback, through the one `railPage` bridge (the same pages, told their panel and the rail control), so the pages and the route sync keep working). **No** `sidebar.panellist` rows for the six; **no** new registration in `sidebar`, `conversation.session.header.corner`, `rightbar`, `shell.leading`, `sidebar.workspaces`, `sidebar.settings` (a test pins it). **One sanctioned exception:** the two brand seats `sidebar.brand.mark` / `sidebar.brand.name`, registered at priority -1 by `rail-brand.js` from the rail branch only (see "Rail composition: brand" below; `main.jsx` itself names no seat).
 
 **Robustness / fallback.** The swap is idempotent (our wrapper carries a marker; a second install finds it), watches `ctx.slots.subscribe('sidebar')` for an entry that appears later (up to 4 s), and restores the original component on dispose (only if the entry still holds our wrapper). Feature detection returns a result with a reason: no `entries()`, `entries` throws, not a list, entries not objects, no component, frozen / read-only entry, an entry that ignores the assignment, the swap throwing, or no entry within the wait. Any of these: the host is left alone, **one** `console.warn('[dsh-studio] rail mode unavailable: <reason>')`, and the native composition's rows are registered (`registerNativeRows`, the only `sidebar.panellist` registration the rail branch can reach). The pages learn of it (`props.rail.active()`) and then say "Use the DSH sidebar rows" instead of "Use the rail on the left".
 
@@ -113,7 +124,7 @@ No seat exists to the left of the host sidebar and a `sidebar` registration repl
 * **Pin decision.** *Apps* is a main panel of ours: a click pins (`pin-store`) a 240px left panel (Search, Views, Apps, Categories) **inside the Apps page region**; a second click while it is open closes it and stays (the website's toggle). *Chat*: the page is the **host Conversation**, i.e. `selectPanel(null)`, and our **Chat panel is pinned in the host column in place of the host's Workspaces / session browser** (see "Chat pinned in the host column" below); a second click on Chat keeps the panel (it never toggles it away). The rail highlights Chat through a one-address override (a later navigation drops it); the column follows the very same value.
 * **One sidebar toggle.** The rail's top toggle is drawn **only while the host column is collapsed** (then it is the way back in); expanded, the host's own toggle next to its logo is the single one and the rail row is an empty 44px spacer (the six items keep their place). `aria-label` / `aria-expanded` / click are unchanged.
 * Chat flyout: the Sessions | Roster switch is the website's pill (slate-100 track, white selected segment with a subtle shadow; dark partners) as a real `role=tablist` / `tab` with `aria-selected`, roving `tabindex`, Left / Right / Home / End moving and selecting, and a `tabpanel`. The rest of the panel is the owner's v2 layout (see "Chat panel" below): search box, compose menu, Inbox / DMs / Channels on Sessions, people then agents on Roster. Built from real host data when readable: `ctx.sessions` (agent = `projectionValues.agentPreset`, grouped by workspace from `ctx.workspaces`); otherwise truthful empty states ("No sessions yet", "No channels yet"; the Roster tab says "No agent roster is connected in this preview"). Groups and people do not exist in the host, so none are shown; no website sample person appears. Apps flyout: Search, Views (the Apps destination's own tabs), the one real app, Categories as the website's "All Categories" row plus the labelled stub "App directory preview".
-* Header: the shell runs as `composition: 'native'` + `railMode` (no rail or bottom bar of its own; no "Host panel" control (see "Header tidy" below); Help says "Use the rail on the left…"). The phone bar (six items, 56px + `env(safe-area-inset-bottom)`, 44px targets, labels, badges; `md:hidden` as well) is drawn **only when the host is in drawer mode AND the viewport is narrower than 768px** (live on resize); it sets `--hm-rail-bottom-bar` (56px + the safe-area inset) on `<html>` while shown and our own pages pad by it. The host drawer component is rendered with the host's props unchanged.
+* Header: the shell runs with `railMode` (no `composition` prop any more, D22) (no rail or bottom bar of its own; no "Host panel" control (see "Header tidy" below); Help says "Use the rail on the left…"). The phone bar (six items, 56px + `env(safe-area-inset-bottom)`, 44px targets, labels, badges; `md:hidden` as well) is drawn **only when the host is in drawer mode AND the viewport is narrower than 768px** (live on resize); it sets `--hm-rail-bottom-bar` (56px + the safe-area inset) on `<html>` while shown and our own pages pad by it. The host drawer component is rendered with the host's props unchanged.
 
 ### Chat panel (owner spec v2, 2026-12-13)
 

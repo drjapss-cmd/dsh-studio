@@ -1,5 +1,5 @@
-/* HeyMogul shell for the DSH panel: header (brand, workspace / location pickers, synthetic-data badge, Desktop | Phone preview, Create, ⌘K, optional extras),
-   desktop left rail, content outlet, mobile bottom navigation + sheets.
+/* HeyMogul shell for the DSH panel: header (brand, workspace / location pickers, synthetic-data badge, Desktop | Phone preview, Create, account, optional extras), the content outlet and the
+   right workbench. It draws NO navigation of its own (D22): the HeyMogul rail drawn in the host sidebar (rail-views.js), or, when that swap is impossible, the host's own sidebar rows, are the navigation.
 
    Visual authority: the HeyMogul prototype (slate / indigo palette, rounded-xl, text-[10px] labels, 16px lucide icons). The chrome uses literal Tailwind slate /
    indigo / amber / rose utilities, each with a `dark:` partner (`dark:` is keyed to [data-theme="dark"] by web/tailwind.config.js), so it follows the REAL Studio theme.
@@ -11,15 +11,15 @@
    The right workbench (workbench-views.js) is mounted ONLY when props.workbench === true: a flex sibling right of the outlet, a header toggle + tab-count badge next to Create, and the Ask MOGUL pill.
 
    Optional props (each renders nothing when absent): theme, headerExtras, identity, authActions, workspaceActions, appearance.
-   Every control either navigates, opens a menu / sheet, changes declared local state (pin, preview size), calls a handler it was given, or is aria-disabled WITH its reason visible as text. */
+   Every control either navigates, opens a menu / sheet, changes declared local state (preview size), calls a handler it was given, or is aria-disabled WITH its reason visible as text. */
 
-import { HostPanelControl, autoCollapseDone, hostPanelModel, hostPanelState, hostSidebarIsDrawer, markAutoCollapsed, shouldAutoCollapse } from './host-panel.js'
+import { HostPanelControl, hostPanelModel, hostPanelState, hostSidebarIsDrawer } from './host-panel.js'
 import {
-  AlertTriangle, BookOpen, Building2, Check, ChevronDown, Clock, Folder, Globe, HelpCircle, Inbox, LayoutGrid, MapPin, MessageSquare, Monitor,
-  MoreHorizontal, Pin, Plus, Search, Settings, ShieldCheck, Smartphone, UserCog, Users, Workflow, X,
+  AlertTriangle, BookOpen, Building2, Check, ChevronDown, Clock, Globe, LayoutGrid, MapPin, Monitor,
+  Plus, Search, Settings, ShieldCheck, Smartphone, UserCog, X,
 } from 'lucide-react'
 import { client } from '../context.js'
-import { moreItems, mobileItems, railItems, togglePinned } from './nav.js'
+import { moreItems } from './nav.js'
 import { DEMO_SCOPE_NOTICE, DEMO_USER, DEMO_WORKSPACES, findLocation, findWorkspace } from './scope.js'
 import { WorkbenchPanel, WorkbenchPill, WorkbenchToggle, workbenchEscapeCloses, workbenchPathFor, workbenchPresentation } from './workbench-views.js'
 import { workbenchParse } from './workbench-route.js'
@@ -28,13 +28,11 @@ import { railScopePickers } from './rail-scope.js'
 import { railAccountStore } from './rail-account.js'
 import { railHeaderBrand, railHeaderModel, railHeaderParts, railPickerRowClass, railPickerWrapperClass, railSyntheticBadge } from './rail-header.js'
 import {
-  HOST_GROUP_NOTE, HOST_GROUP_TITLE, PHONE_FRAME_WIDTH, accountModel, accountRowPath, badgeLabel, badgeText, closesMenu, closesOnFocusOut, colorSchemeFor, headerModel, layoutFor, menuMaxHeight, mobileNavNeedsScroll,
-  pinToggleModel, radioKeyTarget, railActiveState, railPath, scopeSwitchPath, syntheticBadgeText, viewportToggleVisible,
+  PHONE_FRAME_WIDTH, accountModel, accountRowPath, closesMenu, closesOnFocusOut, colorSchemeFor, headerModel, layoutFor,
+  radioKeyTarget, railActiveState, railPath, scopeSwitchPath, syntheticBadgeText, viewportToggleVisible,
 } from './shell-model.js'
 
-const ICONS = {
-  Inbox, MessageSquare, Folder, Workflow, Users, LayoutGrid, Globe, BookOpen, Clock,
-}
+const ICONS = { LayoutGrid, Globe, BookOpen, Clock } // the More modules (Sites, Knowledge, Automation); anything else falls back to LayoutGrid
 const ACCOUNT_ICONS = { 'personal-settings': UserCog, 'platform-admin': ShieldCheck, 'account-settings': Building2, 'workspace-settings': Settings }
 const iconFor = key => ICONS[key] ?? LayoutGrid
 
@@ -51,22 +49,18 @@ const SECTION_LABEL = 'text-[10px] font-bold uppercase tracking-wider text-slate
 export function HeyMogulShell(props) {
   const { h, React } = client()
   const {
-    route, navigate, badges = {}, pinned = [], onPinnedChange, createActions = [], onOpenPalette, children,
-    theme, headerExtras, identity, authActions, workspaceActions, appearance, hostActions, hostPanel,
-    railMode, railPanel, // rail composition (?hmNav=rail, with composition 'native'): the HeyMogul rail on the left is the navigation; railPanel is the pinned Apps panel drawn inside the page region
+    route, navigate, badges = {}, createActions = [], onOpenPalette, children,
+    theme, headerExtras, identity, authActions, workspaceActions, appearance, hostPanel,
+    railMode, railPanel, // railMode true = the HeyMogul rail on the left is the navigation (false = the sidebar swap was impossible and the host's own sidebar rows are); railPanel is the pinned Apps panel drawn inside the page region
     workbench, // true = the universal RIGHT WORKBENCH (workbench-views.js): header toggle + tab-count badge, a 380px column beside the page (a sheet below 1100px / on a phone), and the Ask MOGUL pill while it is closed. Anything but true mounts none of it (session composition, where the host right drawer is the workbench)
-    composition, // 'native' = the DSH host owns navigation (its sidebar rows are the rail, its drawer is the phone nav): no second rail, bottom bar, More menu or DSH-host group here
     initialWidth, initialViewport, initialOpen, initialHostLeft, // initial* are first-render hooks for server-render tests and previews; initialOpen is closed again by the client effect below
   } = props
 
   const [width, setWidth] = React.useState(Number.isFinite(initialWidth) ? initialWidth : 1280)
   const [viewport, setViewport] = React.useState(initialViewport === 'phone' ? 'phone' : 'desktop')
   const [openId, setOpenId] = React.useState(typeof initialOpen === 'string' ? initialOpen : null)
-  const [mobileHelp, setMobileHelp] = React.useState(false)
   const rootRef = React.useRef(null)
   const mainRef = React.useRef(null)
-  const bodyRef = React.useRef(null)
-  const [menuMax, setMenuMax] = React.useState(null)
   const [frameWidth, setFrameWidth] = React.useState(null) // the host frame (the window): below 768px the host sidebar is a drawer, not a column
   const [hostLeft, setHostLeft] = React.useState(Number.isFinite(initialHostLeft) ? initialHostLeft : null) // where the shell's own box starts: 280 with the host sidebar expanded, 56 as its rail
   const triggers = React.useRef({})
@@ -91,16 +85,10 @@ export function HeyMogulShell(props) {
 
   const layout = layoutFor(width, viewport)
   /* The DSH host sidebar as a contextual panel (host-panel.js): state from where this box starts, one automatic collapse per browser session, a header control for the rest. */
-  const native = composition === 'native'
   const hostState = hostPanelState(hostLeft)
   const hostAvailability = hostPanel?.availability ?? { available: false, reason: 'No host bridge is wired in this runtime.' }
   const hostDrawer = hostSidebarIsDrawer(frameWidth)
   const hostModel = hostPanelModel({ state: hostState, availability: hostAvailability, mobile: layout === 'mobile' || hostDrawer })
-  React.useEffect(() => {
-    if (!shouldAutoCollapse({ state: hostState, available: hostAvailability.available === true && layout !== 'mobile' && !hostDrawer, done: autoCollapseDone(), native })) return
-    markAutoCollapsed()
-    if (typeof hostPanel?.toggle === 'function') hostPanel.toggle()
-  }, [hostState, hostAvailability.available, layout, hostDrawer])
   const mobile = layout === 'mobile'
   const hasExtras = headerExtras !== undefined && headerExtras !== null && headerExtras !== false
   /* RAIL composition (railMode === true) tidies the header: no "Host panel" control (the host's own toggle by its logo, and the rail's while collapsed, already do that), the wordmark only
@@ -149,14 +137,6 @@ export function HeyMogulShell(props) {
     document.addEventListener('pointerdown', onPress)
     return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onPress) }
   }, [openId])
-  /* The rail menus hang off the always-visible footer and grow upward: cap them to the room above their anchor so a short panel scrolls them instead of clipping. */
-  useLayoutEffectSafe(() => {
-    if (openId !== 'more' && openId !== 'help' && openId !== 'account') return
-    const anchor = triggers.current[openId]
-    const body = bodyRef.current
-    if (anchor === undefined || anchor === null || body === null || typeof anchor.getBoundingClientRect !== 'function') return
-    setMenuMax(menuMaxHeight({ rootTop: body.getBoundingClientRect().top, anchorBottom: anchor.getBoundingClientRect().bottom }))
-  }, [openId, width])
   /* A sheet takes focus on open (the rest of the shell is inert while it is open). */
   React.useEffect(() => {
     if (openId === null || !openId.startsWith('sheet-') || rootRef.current === null) return
@@ -176,7 +156,7 @@ export function HeyMogulShell(props) {
     return () => document.removeEventListener('keydown', onKey)
   }, [wbOpen, wbPresentation, openId, route.path])
   /* A new route or layout makes any open menu stale. */
-  React.useEffect(() => { setOpenId(null); setMobileHelp(false) }, [route.path, layout])
+  React.useEffect(() => { setOpenId(null) }, [route.path, layout])
 
   const triggerProps = id => ({
     ref: node => { triggers.current[id] = node },
@@ -193,15 +173,12 @@ export function HeyMogulShell(props) {
       if (closesOnFocusOut({ hasRelatedTarget: next !== null && next !== undefined, relatedTargetInside: event.currentTarget.contains(next) })) setOpenId(null)
     },
   })
-  const go = path => { setOpenId(null); setMobileHelp(false); navigate(path) }
+  const go = path => { setOpenId(null); navigate(path) }
   const goSurface = surfaceId => go(railPath(route, surfaceId))
 
-  const rail = railItems({ pinned, badges })
-  const more = moreItems({ pinned })
-  const bottom = mobileItems({ badges })
-  const { activeId, moreActive } = railActiveState(route, pinned)
-  const account = accountModel({ identity, authActions, workspaceActions, appearance, hostActions })
-  const menuStyle = menuMax === null ? undefined : { maxHeight: `${menuMax}px` }
+  const more = moreItems()
+  const { activeId } = railActiveState(route)
+  const account = accountModel({ identity, authActions, workspaceActions, appearance })
   const scope = { workspace: findWorkspace(route.workspaceId), location: findLocation(route.workspaceId, route.locationId) }
   const scopeSummary = `${scope.workspace?.name ?? 'Unknown workspace'} · ${scope.location?.name ?? 'Unknown location'}`
 
@@ -210,22 +187,8 @@ export function HeyMogulShell(props) {
     if (path === null || path === route.path) { setOpenId(null); return }
     go(path)
   }
-  const pin = id => { if (typeof onPinnedChange === 'function') onPinnedChange(togglePinned(pinned, id)) }
 
   const icon = (Icon, size = 'h-4 w-4', extra = '') => h(Icon, { className: cx(size, 'shrink-0', extra), 'aria-hidden': 'true', focusable: 'false' })
-  const countBubble = (item, active, mobileBar) => {
-    const text = badgeText(item.badge)
-    if (text === '') return null
-    return h('span', {
-      'data-hm-badge': item.id, 'aria-hidden': 'true',
-      className: cx(
-        'absolute flex items-center justify-center rounded-full text-[9px] font-bold',
-        mobileBar ? 'right-0.5 top-0 h-3.5 min-w-[15px] bg-rose-600 px-1 text-white' : 'right-1.5 top-1 h-4 min-w-[16px] px-1',
-        !mobileBar && (active ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300' : 'bg-rose-600 text-white'),
-      ),
-    }, text)
-  }
-
   /* ── synthetic-data badge ─────────────────────────────────────────────────── */
   const syntheticBadge = strip => h('span', {
     'data-hm-synthetic-badge': '', role: 'note', 'aria-label': synthetic.sentence, title: synthetic.sentence,
@@ -317,37 +280,9 @@ export function HeyMogulShell(props) {
         viewportToggle(),
         createMenu(),
         wbOn ? h(WorkbenchToggle, { route, navigate, mobile }) : null,
-        native && headerParts.account ? nativeAccount() : null,
+        headerParts.account ? nativeAccount() : null,
         headerParts.palette ? paletteButton() : null)),
     mobile ? h('div', { className: cx('flex border-t border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 px-3 py-1', hasExtras ? 'items-center justify-between gap-2' : '') }, syntheticBadge(true), extrasNode(true)) : null)
-
-  /* ── desktop rail ─────────────────────────────────────────────────────────── */
-  const railButton = item => {
-    const active = activeId === item.id
-    return h('button', {
-      key: item.id, type: 'button', 'data-hm-rail-item': item.id, 'aria-current': active ? 'page' : undefined, 'aria-label': badgeLabel(item), title: item.hint ?? item.label,
-      onClick: () => goSurface(item.surface),
-      className: cx(BTN, FOCUS, MOTION, 'relative flex w-full flex-col items-center gap-1 rounded-xl border-0 px-0 py-2', active ? 'bg-indigo-600 text-white shadow-sm' : 'bg-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-700/70 hover:text-slate-900 dark:hover:text-slate-100'),
-    }, icon(iconFor(item.iconKey)), h('span', { className: 'text-[10px] font-semibold tracking-tight' }, item.label), countBubble(item, active, false))
-  }
-
-  const moreRows = sheet => more.map(item => {
-    const model = pinToggleModel(item)
-    const Icon = iconFor(item.iconKey)
-    return h('div', { key: item.id, className: cx('group flex items-center justify-between rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800', sheet ? 'gap-1' : 'px-2 py-1') },
-      h('button', {
-        type: 'button', 'data-hm-more-open': item.id, 'aria-current': activeId === item.id ? 'page' : undefined, onClick: () => goSurface(item.surface),
-        className: cx(BTN, FOCUS, MOTION, 'flex min-w-0 flex-1 items-center gap-2.5 rounded-xl border-0 bg-transparent px-2 text-left', sheet ? 'min-h-[44px]' : 'py-1'),
-      },
-      icon(Icon, 'h-4 w-4', 'text-slate-600 dark:text-slate-300'),
-      h('span', { className: 'min-w-0' },
-        h('span', { className: 'block text-xs font-semibold text-slate-900 dark:text-slate-100' }, item.label),
-        h('span', { className: 'block text-[10px] leading-snug text-slate-600 dark:text-slate-300' }, item.desc))),
-      h('button', {
-        type: 'button', 'data-hm-pin': item.id, 'aria-pressed': model.pressed, 'aria-label': model.ariaLabel, title: model.title, onClick: () => pin(item.id),
-        className: cx(BTN, FOCUS, MOTION, 'flex shrink-0 items-center justify-center rounded-lg border-0', sheet ? 'min-h-[44px] min-w-[44px] p-0' : 'p-1.5', model.pressed ? 'bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400' : 'bg-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'),
-      }, icon(Pin, 'h-3.5 w-3.5')))
-  })
 
   const accountRowButton = (row, sheet) => {
     const Icon = ACCOUNT_ICONS[row.id] ?? Settings
@@ -398,18 +333,6 @@ export function HeyMogulShell(props) {
 
   const authGroup = sheet => account.authActions.length === 0 ? null : groupBox('auth', '', account.authActions.map(action => actionRow(action, 'data-hm-auth-action', sheet)), sheet)
   const settingsGroup = sheet => groupBox('settings', sheet ? 'Account & Settings' : '', account.rows.map(row => accountRowButton(row, sheet)), sheet)
-  /* DSH host group: each row opens one of the host app's own pages through the bridge; a row the host cannot serve right now says why, as text. */
-  const hostGroup = sheet => account.hostActions.length === 0 ? null : groupBox('host', HOST_GROUP_TITLE, [
-    h('div', { key: 'note', 'data-hm-host-note': '', className: cx('text-[10px] leading-snug text-slate-500 dark:text-slate-400', sheet ? '' : 'px-2.5 pb-1') }, HOST_GROUP_NOTE),
-    ...account.hostActions.map(action => h('button', {
-      key: action.id, type: 'button', 'data-hm-host-menu-item': action.id, 'aria-disabled': action.disabled ? 'true' : undefined,
-      onClick: () => { if (action.disabled) return; setOpenId(null); if (typeof action.onSelect === 'function') action.onSelect() },
-      className: cx(BTN, FOCUS, MOTION, action.disabled ? `${ACTION_ROW_BASE} cursor-not-allowed text-slate-500 dark:text-slate-400` : ACTION_ROW, sheet ? 'min-h-[44px] justify-center' : ''),
-    },
-    h('span', { className: 'block' }, action.label),
-    action.hint ? h('span', { className: 'block text-[10px] font-normal text-slate-500 dark:text-slate-400' }, action.hint) : null,
-    action.disabled ? h('span', { className: 'block text-[10px] font-medium text-amber-800 dark:text-amber-200' }, `Unavailable: ${action.disabledReason}`) : null)),
-  ], sheet)
   const workspaceGroup = sheet => account.workspaceActions.length === 0 ? null : groupBox('workspace', 'Workspace', account.workspaceActions.map(action => actionRow(action, 'data-hm-workspace-action', sheet)), sheet)
   const appearanceGroup = sheet => {
     const model = account.appearance
@@ -441,19 +364,14 @@ export function HeyMogulShell(props) {
 
   const helpBody = () => [
     h('p', { key: 'a' }, 'Help in this demonstration is local: nothing here opens documentation, contacts support or calls an outside service.'),
-    composition === 'native' && railMode === true
+    railMode === true
       ? h('p', { key: 'b' }, 'Use the rail on the left to move between Command, Chat, Projects, Processes, Team and Apps; the avatar menu holds Sites, Knowledge and Automation. Every screen runs on synthetic data.')
-      : composition === 'native'
-      ? h('p', { key: 'b' }, 'Use the DSH sidebar rows to move between Command, Chat, Projects, Processes, Team and Apps; the avatar menu holds Sites, Knowledge and Automation. Every screen runs on synthetic data.')
-      : h('p', { key: 'b' }, 'Use the rail to move between Command, Chat, Projects, Processes, Team and Apps. More holds Sites and Knowledge, which you can pin to the rail. Every screen runs on synthetic data.'),
+      : h('p', { key: 'b' }, 'Use the DSH sidebar rows to move between Command, Chat, Projects, Processes, Team and Apps; the avatar menu holds Sites, Knowledge and Automation. Every screen runs on synthetic data.'),
   ]
 
-  /* The rail is two regions: the item list scrolls (hidden scrollbar; focusing an item scrolls it into view), the footer (More, Help, account) never scrolls and is
-     always visible. Footer menus anchor to the footer and grow upward, capped to the room above them (menuStyle) and scrollable, so nothing is clipped. */
-  const footerMenu = (id, panelClass, extra) => ({ id: `hm-${id}-panel`, className: cx('absolute bottom-0 left-full ml-2 w-64 overflow-y-auto overscroll-contain max-h-[calc(100vh-16px)]', PANEL, panelClass), style: menuStyle, ...extra })
   const topMenu = (id, panelClass, extra) => ({ id: `hm-${id}-panel`, className: cx('absolute right-0 top-full z-50 mt-1.5 w-64 overflow-y-auto overscroll-contain max-h-[calc(100vh-96px)]', PANEL, panelClass), ...extra })
-  /* Native mode keeps only what the host cannot give a panel: the account / settings / appearance rows, the HeyMogul-specific modules (Sites, Knowledge, Automation) and Help.
-     Plugins, Plugin Market, sessions and workspaces are the host's own sidebar, so the DSH-host group of bridge rows is not repeated here. */
+  /* The account menu keeps only what the host cannot give a panel: the account / settings / appearance rows, the HeyMogul-specific modules (Sites, Knowledge, Automation) and Help.
+     Plugins, Plugin Market, sessions and workspaces are the host's own sidebar, so no DSH-host group of bridge rows is repeated here. */
   const nativeModules = () => groupBox('modules', 'More modules', more.map(item => h('button', {
     key: item.id, type: 'button', 'data-hm-more-open': item.id, 'aria-current': activeId === item.id ? 'page' : undefined, onClick: () => goSurface(item.surface),
     className: cx(BTN, FOCUS, MOTION, 'flex min-h-[44px] w-full items-center gap-2.5 rounded-xl border-0 bg-white dark:bg-slate-900 px-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800'),
@@ -473,34 +391,7 @@ export function HeyMogulShell(props) {
         h('div', { className: SECTION_LABEL }, 'Help · this demonstration'), ...helpBody()),
       h('div', { className: 'border-t border-slate-100 dark:border-slate-800 px-3.5 py-2 text-[10px] leading-snug text-slate-500 dark:text-slate-400' }, DEMO_SCOPE_NOTICE)) : null)
 
-  const desktopRail = () => h('nav', { 'aria-label': 'Primary', 'data-hm-rail': '', className: 'relative z-30 flex w-[72px] shrink-0 flex-col items-center border-r border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 py-2.5' },
-    h('div', { 'data-hm-rail-list': '', className: 'flex min-h-0 w-full flex-1 flex-col gap-1 overflow-y-auto px-1 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' }, ...rail.map(railButton)),
-    h('div', { 'data-hm-rail-footer': '', className: 'flex w-full shrink-0 flex-col items-center gap-1 border-t border-slate-200 dark:border-slate-700 px-1 pt-2' },
-      h('div', wrapperProps('more', 'relative w-full'),
-        h('button', {
-          ...triggerProps('more'), type: 'button', 'data-hm-more-trigger': '', 'aria-current': moreActive ? 'page' : undefined, title: 'More modules (Sites, Knowledge)',
-          className: cx(BTN, FOCUS, MOTION, 'flex w-full flex-col items-center gap-1 rounded-xl border-0 px-0 py-2', openId === 'more' || moreActive ? 'bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-slate-100' : 'bg-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-700/70 hover:text-slate-900 dark:hover:text-slate-100'),
-        }, icon(MoreHorizontal), h('span', { className: 'text-[10px] font-semibold' }, 'More')),
-        openId === 'more' ? h('div', footerMenu('more', 'space-y-1 p-2', { 'data-hm-more-menu': '' }),
-          h('div', { className: cx('px-2.5 py-1', SECTION_LABEL) }, 'More · Pin to Rail'),
-          ...moreRows(false)) : null),
-      h('div', wrapperProps('help', 'relative w-full'),
-        h('button', {
-          ...triggerProps('help'), type: 'button', 'data-hm-help': '', title: 'Help',
-          className: cx(BTN, FOCUS, MOTION, 'flex w-full flex-col items-center gap-0.5 rounded-lg border-0 bg-transparent px-0 py-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-700/60 hover:text-slate-800 dark:hover:text-slate-200'),
-        }, icon(HelpCircle), h('span', { className: 'text-[9px] font-medium' }, 'Help')),
-        openId === 'help' ? h('div', footerMenu('help', 'space-y-2 p-3.5 text-xs leading-snug text-slate-700 dark:text-slate-300', { role: 'region', 'aria-label': 'Help' }),
-          h('div', { className: SECTION_LABEL }, 'Help · this demonstration'), ...helpBody()) : null),
-      h('div', wrapperProps('account', 'relative'),
-        h('button', {
-          ...triggerProps('account'), type: 'button', 'data-hm-account-trigger': '', title: `${DEMO_USER.name} · Account & Settings`, 'aria-label': `Account and settings, ${DEMO_USER.name}`,
-          className: cx(BTN, FOCUS, 'flex h-9 w-9 items-center justify-center rounded-full border-0 bg-slate-900 p-0 text-xs font-bold text-white shadow-sm dark:bg-slate-100 dark:text-slate-900 motion-safe:transition-transform motion-safe:hover:scale-105', openId === 'account' ? 'ring-2 ring-indigo-500 ring-offset-2' : ''),
-        }, DEMO_USER.initials),
-        openId === 'account' ? h('div', footerMenu('account', '', { 'data-hm-account-menu': '' }),
-          personaBlock(), dshIdentity(), authGroup(false), settingsGroup(false), hostGroup(false), workspaceGroup(false), appearanceGroup(false),
-          h('div', { className: 'border-t border-slate-100 dark:border-slate-800 px-3.5 py-2 text-[10px] leading-snug text-slate-500 dark:text-slate-400' }, DEMO_SCOPE_NOTICE)) : null)))
-
-  /* ── mobile bottom navigation + sheets ────────────────────────────────────── */
+  /* ── sheets (the mobile scope sheet) ───────────────────────────────────────── */
   const sheet = (id, label, content) => h('div', {
     'data-hm-mobile-sheet': id.replace('sheet-', ''), className: 'absolute inset-0 z-50 flex items-end bg-slate-900/40',
     onClick: event => { if (event.target === event.currentTarget) closeMenu(true) },
@@ -513,34 +404,6 @@ export function HeyMogulShell(props) {
         className: cx(BTN, FOCUS, MOTION, 'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border-0 bg-white dark:bg-slate-900 p-0 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'),
       }, icon(X))),
     content))
-
-  const moreSheet = () => sheet('sheet-more', 'More', h('div', { className: 'space-y-3' },
-    h('div', { className: 'flex items-center gap-3 rounded-xl bg-slate-50 dark:bg-slate-800 p-2.5' },
-      h('span', { 'aria-hidden': 'true', className: 'flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white dark:bg-slate-100 dark:text-slate-900' }, DEMO_USER.initials),
-      h('span', { className: 'min-w-0' },
-        h('span', { className: cx('block', SECTION_LABEL) }, 'Demo persona (fixture)'),
-        h('span', { className: 'block text-xs font-bold text-slate-900 dark:text-slate-100' }, `${DEMO_USER.name} · ${DEMO_USER.email}`),
-        h('span', { className: 'block text-[10px] font-semibold text-amber-800 dark:text-amber-200' }, DEMO_USER.note))),
-    dshIdentity(),
-    authGroup(true),
-    h('div', { className: 'space-y-1 border-t border-slate-100 dark:border-slate-800 pt-2' }, h('div', { className: SECTION_LABEL }, 'More Modules · Pin to Rail'), ...moreRows(true)),
-    h('div', { className: 'space-y-1 border-t border-slate-100 dark:border-slate-800 pt-2' },
-      h('div', { className: SECTION_LABEL }, 'Workspace & Location'),
-      h('button', {
-        type: 'button', 'data-hm-scope-open': '', onClick: () => { setOpenId('sheet-scope') },
-        className: cx(BTN, FOCUS, MOTION, 'flex min-h-[44px] w-full items-center gap-2.5 rounded-xl border-0 bg-white dark:bg-slate-900 px-3 py-2 text-left text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'),
-      }, icon(MapPin, 'h-4 w-4', 'text-rose-500'), h('span', { className: 'min-w-0 flex-1 truncate' }, scopeSummary), icon(ChevronDown, 'h-3.5 w-3.5', '-rotate-90 text-slate-400 dark:text-slate-500'))),
-    h('div', { 'data-hm-account-menu': '' }, settingsGroup(true)),
-    hostGroup(true),
-    workspaceGroup(true),
-    appearanceGroup(true),
-    h('div', { className: 'space-y-1 border-t border-slate-100 dark:border-slate-800 pt-2' },
-      h('button', {
-        type: 'button', 'data-hm-help': '', 'aria-expanded': mobileHelp, 'aria-controls': 'hm-mobile-help', onClick: () => setMobileHelp(value => !value),
-        className: cx(BTN, FOCUS, MOTION, 'flex min-h-[44px] w-full items-center gap-2.5 rounded-xl border-0 bg-white dark:bg-slate-900 px-3 py-2 text-left text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'),
-      }, icon(HelpCircle, 'h-4 w-4', 'text-slate-500 dark:text-slate-400'), 'Help'),
-      mobileHelp ? h('div', { id: 'hm-mobile-help', className: 'space-y-2 rounded-xl bg-slate-50 dark:bg-slate-800 p-3 text-xs leading-snug text-slate-700 dark:text-slate-300' }, ...helpBody()) : null),
-    h('div', { className: 'border-t border-slate-100 dark:border-slate-800 pt-2 text-[10px] leading-snug text-slate-500 dark:text-slate-400' }, DEMO_SCOPE_NOTICE)))
 
   const scopeSheet = () => sheet('sheet-scope', 'Businesses & Locations', h('div', { className: 'space-y-3' },
     ...DEMO_WORKSPACES.map(workspace => h('div', { key: workspace.id, className: 'space-y-1' },
@@ -556,34 +419,17 @@ export function HeyMogulShell(props) {
     h('div', { className: 'border-t border-slate-100 dark:border-slate-800 pt-2 text-[10px] leading-snug text-slate-500 dark:text-slate-400' },
       'One workspace and one location at a time. Multi-workspace rollup is not part of this demonstration. ', DEMO_SCOPE_NOTICE)))
 
-  /* Seven 44px targets need 316px; a narrower panel scrolls the bar sideways (snap) instead of shrinking them. */
-  const mobileNav = () => h('nav', { 'aria-label': 'Primary', 'data-hm-mobile-nav': '', 'data-hm-nav-scroll': mobileNavNeedsScroll(width, bottom.length + 1) ? 'true' : 'false', className: 'z-30 flex h-14 shrink-0 snap-x snap-mandatory items-center overflow-x-auto border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' },
-    ...bottom.map(item => {
-      const active = activeId === item.id
-      return h('button', {
-        key: item.id, type: 'button', 'data-hm-mobile-item': item.id, 'aria-current': active ? 'page' : undefined, 'aria-label': badgeLabel(item), onClick: () => goSurface(item.surface),
-        className: cx(BTN, FOCUS, MOTION, 'relative flex min-h-[44px] min-w-[44px] flex-1 snap-center flex-col items-center justify-center gap-0.5 rounded-lg border-0 bg-transparent px-0 py-1', active ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500 dark:text-slate-400'),
-      }, active ? h('span', { 'aria-hidden': 'true', 'data-hm-nav-active-bar': '', className: 'absolute inset-x-3 top-0 h-0.5 rounded-full bg-indigo-600 dark:bg-indigo-400' }) : null,
-        icon(iconFor(item.iconKey)), h('span', { className: 'max-w-full truncate text-[10px] tracking-[-0.04em]' }, item.label), countBubble(item, active, true))
-    }),
-    h('button', {
-      ...triggerProps('sheet-more'), type: 'button', 'data-hm-mobile-more': '', 'aria-current': moreActive ? 'page' : undefined,
-      className: cx(BTN, FOCUS, MOTION, 'relative flex min-h-[44px] min-w-[44px] flex-1 snap-center flex-col items-center justify-center gap-0.5 rounded-lg border-0 bg-transparent px-0 py-1', moreActive || openId === 'sheet-more' ? 'font-bold text-indigo-600 dark:text-indigo-400' : 'text-slate-500 dark:text-slate-400'),
-    }, moreActive || openId === 'sheet-more' ? h('span', { 'aria-hidden': 'true', 'data-hm-nav-active-bar': '', className: 'absolute inset-x-3 top-0 h-0.5 rounded-full bg-indigo-600 dark:bg-indigo-400' }) : null,
-      icon(MoreHorizontal), h('span', { className: 'text-[10px] tracking-[-0.04em]' }, 'More')))
-
   /* ── frame ────────────────────────────────────────────────────────────────── */
   const phone = mobile && viewport === 'phone' && toggleVisible
-  const sheetOpen = openId === 'sheet-more' || openId === 'sheet-scope'
+  const sheetOpen = openId === 'sheet-scope'
   const chrome = h('div', { 'data-hm-chrome': '', inert: sheetOpen ? '' : undefined, className: 'flex min-h-0 flex-1 flex-col' },
     headerEl(),
-    h('div', { ref: bodyRef, className: 'relative flex min-h-0 flex-1 overflow-clip' },
-      mobile || native ? null : desktopRail(),
+    h('div', { className: 'relative flex min-h-0 flex-1 overflow-clip' },
       railMode === true && railPanel !== undefined ? railPanel : null,
       h('main', { id: 'hm-outlet', ref: mainRef, tabIndex: -1, 'data-hm-outlet': '', className: 'relative min-w-0 flex-1 overflow-auto bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 outline-none' }, children),
       wbOn ? h(WorkbenchPanel, { route, navigate, presentation: wbPresentation }) : null,
       wbOn ? h(WorkbenchPill, { route, navigate, count: badges.chat }) : null),
-    mobile && !native ? mobileNav() : null)
+    null)
 
   return h('div', {
     ref: rootRef, 'data-hm-shell': '', 'data-hm-layout': layout, 'data-hm-surface': route.surfaceId, 'data-hm-scope': `${route.workspaceId}/${route.locationId}`,
@@ -603,6 +449,5 @@ export function HeyMogulShell(props) {
       className: cx('sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[60] focus:rounded-lg focus:bg-slate-900 focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-white', FOCUS),
     }, 'Skip to content'),
     chrome,
-    openId === 'sheet-more' && !native ? moreSheet() : null,
     openId === 'sheet-scope' ? scopeSheet() : null)))
 }

@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 
-import { EXPANDED_FROM, HOST_DRAWER_BELOW, autoCollapseDone, hostPanelModel, hostPanelState, hostSidebarIsDrawer, markAutoCollapsed, shouldAutoCollapse } from '../web/src/studio/hm/host-panel.js'
+import * as hostPanel from '../web/src/studio/hm/host-panel.js'
+import { EXPANDED_FROM, HOST_DRAWER_BELOW, hostPanelModel, hostPanelState, hostSidebarIsDrawer } from '../web/src/studio/hm/host-panel.js'
 import { entryById } from '../web/src/studio/hm/host-capabilities.js'
 
 const require = createRequire(new URL('../web/package.json', import.meta.url))
@@ -24,15 +25,10 @@ test('state comes from where the shell\'s OWN box starts: 280 (host sidebar expa
   for (const bad of [null, undefined, NaN, 'x']) assert.equal(hostPanelState(bad), 'unknown', String(bad))
 })
 
-test('the automatic collapse happens at most once, only when expanded, and only if the host really offers the toggle', () => {
-  assert.equal(shouldAutoCollapse({ state: 'expanded', available: true, done: false }), true)
-  assert.equal(shouldAutoCollapse({ state: 'expanded', available: true, done: true }), false, 'already done this session: the person may have re-expanded it on purpose')
-  assert.equal(shouldAutoCollapse({ state: 'collapsed', available: true, done: false }), false, 'already collapsed')
-  assert.equal(shouldAutoCollapse({ state: 'unknown', available: true, done: false }), false, 'never act on a state it could not measure')
-  assert.equal(shouldAutoCollapse({ state: 'expanded', available: false, done: false }), false, 'no toggle, no attempt')
-  // owner report 2026-12-13: in host-native composition the host sidebar IS the navigation; collapsing it left a bare icon strip with no labels
-  assert.equal(shouldAutoCollapse({ state: 'expanded', available: true, done: false, native: true }), false, 'never in native composition')
-  assert.equal(shouldAutoCollapse({ state: 'expanded', available: true, done: false, native: false }), true, 'the reference shell still does')
+test('there is no automatic collapse any more (D22): the host sidebar is left alone on open; only the explicit header control (fallback) and the rail\'s own toggle collapse it', () => {
+  for (const gone of ['shouldAutoCollapse', 'autoCollapseDone', 'markAutoCollapsed', 'AUTO_COLLAPSE_KEY']) assert.equal(hostPanel[gone], undefined, `${gone} is gone`)
+  const shell = readFileSync(new URL('../web/src/studio/hm/shell.js', import.meta.url), 'utf8')
+  assert.ok(!/AutoCollapse|autoCollapse/.test(shell), 'the shell never toggles the host sidebar on mount')
 })
 
 test('the model: hidden on a phone (the host sidebar is a drawer there), disabled WITH the reason when the service is missing, otherwise names what the next click does', () => {
@@ -62,19 +58,6 @@ test('the control: a real button with a stable hook, aria-pressed, a title that 
   assert.ok(!/aria-pressed/.test(blocked), 'a disabled control does not claim a pressed state')
   assert.equal(html({ visible: false }), '', 'hidden on a phone')
   assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(readFileSync(new URL('../web/src/studio/hm/host-panel.js', import.meta.url), 'utf8').replace(/&#\d+;/g, '')), 'no hex colours')
-})
-
-test('the session flag is storage-safe: absent or throwing storage never throws and never blocks', () => {
-  assert.equal(autoCollapseDone(), false, 'no window in Node')
-  assert.doesNotThrow(() => markAutoCollapsed())
-  globalThis.window = { sessionStorage: { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('denied') } } }
-  try {
-    assert.equal(autoCollapseDone(), false)
-    assert.doesNotThrow(() => markAutoCollapsed())
-  } finally { delete globalThis.window }
-  const store = new Map()
-  globalThis.window = { sessionStorage: { getItem: key => store.get(key) ?? null, setItem: (key, value) => { store.set(key, value) } } }
-  try { assert.equal(autoCollapseDone(), false); markAutoCollapsed(); assert.equal(autoCollapseDone(), true) } finally { delete globalThis.window }
 })
 
 test('wiring: the inventory entry is the documented public ctx.layout.toggleSidebar, the shell uses the module (and still does no storage I/O itself), the page passes the bridge', () => {

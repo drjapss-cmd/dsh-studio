@@ -194,16 +194,16 @@ test('theme rule: an explicit choice wins, then the host colours, then the OS', 
   assert.equal(railThemeFor({}), 'light')
 })
 
-test('the mode is remembered, and RAIL is the default layout (owner decision 2026-12-13); the other compositions stay reachable on request', () => {
-  assert.deepEqual([...NAV_MODES], ['shell', 'native', 'session', 'rail'])
-  const map = new Map()
+test('RAIL is the ONLY layout (D22): there is no flag to remember, and ?hmNav=native|shell|session or an old stored value neither selects another layout nor breaks anything', () => {
+  assert.deepEqual([...NAV_MODES], ['rail'])
+  const map = new Map([[NAV_KEY, 'native']])
   const storage = { getItem: key => map.get(key) ?? null, setItem: (key, value) => map.set(key, value) }
-  assert.equal(resolveNavMode({ search: '', storage }), 'rail', 'the Rail composition is what opens with no flag')
+  assert.equal(resolveNavMode({ search: '', storage }), 'rail', 'the Rail composition is what opens with no flag, even over an old stored "native"')
   assert.equal(resolveNavMode({ search: '?hmNav=rail', storage }), 'rail')
-  assert.equal(map.get(NAV_KEY), 'rail')
-  assert.equal(resolveNavMode({ search: '', storage }), 'rail', 'remembered')
-  assert.equal(resolveNavMode({ search: '?hmNav=native', storage }), 'native')
-  assert.equal(resolveNavMode({ search: '?hmNav=shell', storage }), 'shell')
+  assert.equal(map.get(NAV_KEY), 'native', 'nothing is written: the old value is left alone and inert')
+  assert.equal(resolveNavMode({ search: '?hmNav=native', storage }), 'rail')
+  assert.equal(resolveNavMode({ search: '?hmNav=shell', storage }), 'rail')
+  assert.equal(resolveNavMode({ search: '?hmNav=session', storage }), 'rail')
   assert.equal(RAIL_WIDTH, 64)
 })
 
@@ -758,11 +758,11 @@ test('runtime: start swaps the sidebar, the status says so, dispose restores; an
 
 /* ── 6. structure of the registrations ───────────────────────────────────────────────────────────────────────────────────────────────────────────── */
 const main = readFileSync(new URL('../web/src/main.jsx', import.meta.url), 'utf8')
-const railBranch = main.slice(main.indexOf('} else if (hmIsRailMode(navMode)) {'), main.indexOf("} else if (navMode === 'native') {"))
+const railBranch = main.slice(main.indexOf('/* RAIL composition (the ONLY layout'), main.indexOf("// Bridge to the host's own navigation"))
 
 test('main.jsx: the rail branch registers only `main` keys and the sidebar swap, never sidebar.panellist rows for the six, and never a NEW registration in a single-occupant seat', () => {
-  assert.ok(railBranch.length > 500, 'the rail branch exists, between the session and native branches')
-  assert.ok(main.indexOf('hmIsSessionMode(navMode)') < main.indexOf('hmIsRailMode(navMode)'))
+  assert.ok(railBranch.length > 500, 'the rail section exists and is unconditional (no mode branch around it)')
+  assert.ok(main.indexOf('registerNativeRows = () =>') < main.indexOf('/* RAIL composition (the ONLY layout'), 'the fallback helper is defined before the rail section')
   assert.match(railBranch, /ctx\.slots\.register\(\{ name: 'main', key: 'studio' \}, railPage\(FALLBACK_PANEL_ID, railControl\)\)/)
   assert.match(railBranch, /for \(const panel of NATIVE_PANELS\) \{[^]*?ctx\.slots\.register\(\{ name: 'main', key: panel\.id \}, Panel\)/)
   assert.match(railBranch, /runtime\.start\(\{ slots: ctx\.slots, onUnavailable: \(\) => \{ brand\.dispose\(\); scopeSeat\.dispose\(\); registerNativeRows\(\) \} \}\)/, 'the fallback also takes the brand and the scope seat away: without the rail the header keeps its own logo and pickers')
@@ -770,20 +770,22 @@ test('main.jsx: the rail branch registers only `main` keys and the sidebar swap,
   for (const seat of ['sidebar', 'conversation.session.header.corner', 'rightbar', 'shell.leading', 'sidebar.workspaces', 'sidebar.brand.mark', 'sidebar.brand', 'sidebar.settings', 'shell.bottom', 'shell.overlay']) {
     assert.ok(!new RegExp(`register\\(\\s*\\{\\s*name:\\s*'${seat.replace(/\./g, '\\.')}'`).test(main), `no registration into ${seat}, anywhere in main.jsx`)
   }
-  assert.equal([...main.matchAll(/name: 'sidebar\.panellist'/g)].length, 4, 'session rows, native rows, the reference row and the rail FALLBACK helper: nothing else')
+  assert.equal([...main.matchAll(/name: 'sidebar\.panellist'/g)].length, 1, 'the rail FALLBACK helper is the ONLY host-row registration (session rows, native rows and the reference row are gone)')
   assert.match(main, /const registerNativeRows = \(\) => \{[^]*?name: 'sidebar\.panellist'[^]*?\n        \}/, 'the only panellist registration the rail can reach is the labelled fallback')
-  assert.match(main, /if \(hmIsRailMode\(navMode\) && typeof window !== 'undefined' && String\(window\.location\.hash\)\.startsWith\(HASH_PREFIX\)\)[^]*?attempts >= 25\) clearInterval\(timer\)/, 'a deep link selects its panel in rail mode too, bounded')
+  assert.match(main, /if \(typeof window !== 'undefined' && String\(window\.location\.hash\)\.startsWith\(HASH_PREFIX\)\)[^]*?attempts >= 25\) clearInterval\(timer\)/, 'a deep link selects its panel, bounded')
+  assert.equal([...main.matchAll(/setInterval\(/g)].length, 1, 'one deep-link selection, not one per (removed) mode')
 })
 
-test('the native and session branches and the reference registration are untouched by the rail work', () => {
-  assert.match(main, /\} else if \(navMode === 'native'\) \{\s*const badges = railBadges\(\)\s*disposers\.push\(ctx\.slots\.inject\('main', \(\) => ctx\.slots\.register\(\{ name: 'main', key: 'studio' \}, nativeBridge\(FALLBACK_PANEL_ID\)\)\)\)/)
-  assert.match(main, /if \(!HM_SESSION_SHELVED && hmIsSessionMode\(navMode\)\) \{/, 'the session branch is retained but shelved from the bundle (D20)')
-  assert.match(main, /\} else \{\s*disposers\.push\(ctx\.slots\.inject\('main', \(\) => ctx\.slots\.register\(\s*\{ name: 'main', key: 'studio' \}, StudioBridge,/)
+test('the native, session and reference branches are GONE (D22): no mode switch, no nativeBridge / StudioBridge, no session imports; the native ROWS survive only as the labelled fallback', () => {
+  assert.ok(!/navMode|hmIsRailMode|hmIsSessionMode|HM_SESSION|nativeBridge|StudioBridge|resolveNavMode/.test(main))
+  assert.ok(!/from '\.\/studio\/hm\/session-/.test(main), 'rollup never had to drop them: nothing imports the session modules')
+  assert.match(main, /const registerNativeRows = \(\) => \{\s*const badges = railBadges\(\)\s*for \(const panel of NATIVE_PANELS\) \{\s*const Icon = createNativeIcon\(h, panel, badges\[panel\.rail\] \?\? 0\)/)
+  assert.match(main, /const railPage = \(panelId, rail\) => createBridge\(studio, hostReact, \{ pageProps: \{ loginGate: ShadcnLoginGate, ui: uiKit, nativePanel: panelId, rail, railLeftPanel: RailPinnedPanel \} \}\)/, 'every page, rail or fallback, is the same bridge told its panel and the rail control')
 })
 
-test('the page and the shell: the rail flag turns the shell into composition "native" + railMode (no rail of its own), says "Use the rail on the left", and pads the phone bar on OUR pages only', () => {
+test('the page and the shell: the page passes railMode (the shell has no rail of its own and no composition prop), says "Use the rail on the left", and pads the phone bar on OUR pages only', () => {
   const page = readFileSync(new URL('../client.src.js', import.meta.url), 'utf8')
-  assert.match(page, /composition: nativePanel !== '' \? 'native' : undefined/)
+  assert.ok(!/composition:/.test(page))
   assert.match(page, /railMode: railOn/)
   assert.match(page, /props\?\.rail\?\.subscribe/)
   const shell = readFileSync(new URL('../web/src/studio/hm/shell.js', import.meta.url), 'utf8')
@@ -1224,7 +1226,7 @@ test('rail header pickers: they SHARE the remaining space (equal basis, a 150px 
   assert.match(scope, /locationAria: `Location: \$\{location\?\.name \?\? 'Unknown'\}\. Change location`/)
 })
 
-test('structural pin: rail composition does not render the "Host panel" header control; shell and native composition still do', () => {
+test('structural pin: rail composition does not render the "Host panel" header control; the fallback (host sidebar rows) still does', () => {
   const shell = readFileSync(new URL('../web/src/studio/hm/shell.js', import.meta.url), 'utf8')
   assert.equal([...shell.matchAll(/h\(HostPanelControl,/g)].length, 1, 'exactly one place draws the control')
   assert.match(shell, /railComp \? null : h\(HostPanelControl, \{ model: hostModel/)
@@ -1355,7 +1357,7 @@ test('brand registration structure: only the RAIL branch of main.jsx installs it
   assert.equal([...main.matchAll(/railBrandInstall\(/g)].length, 1)
   assert.ok(railBranch.includes('railBrandInstall('), 'inside the rail branch')
   const outside = main.replace(railBranch, '')
-  assert.ok(!outside.includes('railBrandInstall(') && !outside.includes('railBrandComponents('), 'no other branch (shell, native, session, reference) installs it')
+  assert.ok(!outside.includes('railBrandInstall(') && !outside.includes('railBrandComponents('), 'no other section installs it')
   assert.match(railBranch, /disposers\.push\(\(\) => brand\.dispose\(\)\)/, 'disposed with the plugin')
   assert.match(railBranch, /onUnavailable: \(\) => \{ brand\.dispose\(\); scopeSeat\.dispose\(\); registerNativeRows\(\) \}/)
   assert.ok(!/name:\s*'sidebar\.brand/.test(main), 'main.jsx registers no brand seat itself (comments may mention them)')
@@ -1796,10 +1798,10 @@ test('account through the wrapper: the avatar is in the desktop rail, the open m
   assert.ok(!bar.includes('global-rail-account') && !bar.includes('data-hm-account-menu'))
 })
 
-test('account structure pins: the shell publishes only in rail composition; the runtime closes the menu on Escape / Tab (focus back), an outside press, a hash change; header sources lose nothing for native', () => {
+test('account structure pins: the shell publishes only in rail composition; the runtime closes the menu on Escape / Tab (focus back), an outside press, a hash change; header sources lose nothing for the fallback', () => {
   const shell = readFileSync(new URL('../web/src/studio/hm/shell.js', import.meta.url), 'utf8')
   assert.match(shell, /if \(!railComp\) return\s*\n\s*railAccountStore\.set\(\{ identity, authActions, workspaceActions, appearance, navigate \}\)/)
-  assert.match(shell, /native && headerParts\.account \? nativeAccount\(\) : null/); assert.match(shell, /headerParts\.palette \? paletteButton\(\) : null/); assert.match(shell, /mobile \|\| !headerParts\.badge \? null : syntheticBadge\(false\)/)
+  assert.match(shell, /headerParts\.account \? nativeAccount\(\) : null/); assert.match(shell, /headerParts\.palette \? paletteButton\(\) : null/); assert.match(shell, /mobile \|\| !headerParts\.badge \? null : syntheticBadge\(false\)/)
   assert.match(shell, /const headerParts = railComp \? railHeaderParts\(\{ layout \}\) : \{ account: true, palette: true, badge: true \}/, 'not rail: every part, as before')
   const runtime = readFileSync(new URL('../web/src/studio/hm/rail-runtime.js', import.meta.url), 'utf8')
   assert.match(runtime, /data-hm-account-trigger="rail"/); assert.match(runtime, /closest\('\[data-hm-account-menu\]'\)/); assert.match(runtime, /moreCell\.set\(MORE_CLOSED\); accountCell\.set\(ACCOUNT_CLOSED\)/)

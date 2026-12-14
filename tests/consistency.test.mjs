@@ -159,7 +159,8 @@ test('the project "view these cards" opens the board with the filter', () => {
   const client = source('client.src.js')
   const board = source('web/src/studio/board.js')
   assert.match(client, /initialProject: (opts\.project \?\? )?boardProject/, 'the Board still receives boardProject (a project taken from a HeyMogul route may take precedence)')
-  assert.match(client, /onOpenBoard: \(project, issue\) => \{ setBoardProject/)
+  assert.match(client, /onOpenBoard: filter => \{ setBoardIssue\(String\(filter\?\.issue \?\? ''\)\); setBoardProject\(''\); setTab\('board'\) \}/, 'the dashboard still opens the Board with its risk filter')
+  assert.ok(!/ProjectsOverview|createProjectsPage/.test(client), 'the Classic projects overview is gone: Projects is the HeyMogul ProjectsPage (D22)')
   assert.match(board, /initialProject = ''/)
 })
 

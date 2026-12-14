@@ -8,9 +8,9 @@ import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 
 import {
-  MOBILE_MAX_WIDTH, SYNTHETIC_FULL, SYNTHETIC_SHORT, WIDE_MIN_WIDTH, WIDE_WITH_EXTRAS_MIN_WIDTH, accountMenuModel, accountModel, appearanceModel, badgeLabel, badgeText,
-  closesMenu, closesOnFocusOut, colorSchemeFor, headerModel, identityModel, layoutFor, menuMaxHeight, mobileNavNeedsScroll, pinToggleModel, radioKeyTarget,
-  accountRowPath, railActiveState, railPath, safeHref, sanitizeActions, sanitizeHostActions, HOST_GROUP_NOTE, HOST_GROUP_TITLE, scopeSwitchPath, shellSurfaceIds, syntheticBadgeText, viewportToggleVisible,
+  MOBILE_MAX_WIDTH, SYNTHETIC_FULL, SYNTHETIC_SHORT, WIDE_MIN_WIDTH, WIDE_WITH_EXTRAS_MIN_WIDTH, accountMenuModel, accountModel, appearanceModel, badgeText,
+  closesMenu, closesOnFocusOut, colorSchemeFor, headerModel, identityModel, layoutFor, radioKeyTarget,
+  accountRowPath, railActiveState, railPath, safeHref, sanitizeActions, scopeSwitchPath, shellSurfaceIds, syntheticBadgeText, viewportToggleVisible,
 } from '../web/src/studio/hm/shell-model.js'
 import { DEFAULT_SCOPE } from '../web/src/studio/hm/scope.js'
 import { buildPath, parsePath } from '../web/src/studio/hm/routes.js'
@@ -63,16 +63,12 @@ test('headerModel: wordmark / tier chip only on wide desktop; nothing wide on mo
   for (const width of [390, 700, 950, 1300, 2000]) for (const layout of ['desktop', 'mobile']) assert.equal('routePath' in headerModel(width, layout), false, `${layout} ${width}`)
 })
 
-test('badge text and accessible names: only positive counts, spoken with words', () => {
+test('badge text: only positive counts, capped at 99+', () => {
   assert.equal(badgeText(0), '')
   assert.equal(badgeText(-3), '')
   assert.equal(badgeText(undefined), '')
   assert.equal(badgeText(2), '2')
   assert.equal(badgeText(250), '99+')
-  assert.equal(badgeLabel({ id: 'inbox', label: 'Inbox', badge: 2 }), 'Inbox, 2 need you')
-  assert.equal(badgeLabel({ id: 'chat', label: 'Chat', badge: 3 }), 'Chat, 3 unread')
-  assert.equal(badgeLabel({ id: 'team', label: 'Team', badge: 4 }), 'Team, 4 new')
-  assert.equal(badgeLabel({ id: 'inbox', label: 'Inbox', badge: 0 }), 'Inbox')
 })
 
 test('railPath keeps the scope; scopeSwitchPath keeps the surface, lands on a workspace\'s first location, and refuses invalid scopes', () => {
@@ -87,14 +83,14 @@ test('railPath keeps the scope; scopeSwitchPath keeps the surface, lands on a wo
   assert.ok(parsePath(scopeSwitchPath(route, 'ws-factory')).ok, 'every switch path parses')
 })
 
-test('railActiveState: core and pinned modules light their own item, unpinned More modules light More, settings light nothing', () => {
-  assert.deepEqual(railActiveState(routeFor('inbox'), []), { activeId: 'inbox', moreActive: false })
-  assert.deepEqual(railActiveState(routeFor('projects'), []), { activeId: 'projects', moreActive: false })
-  assert.deepEqual(railActiveState(routeFor('processes'), []), { activeId: 'processes', moreActive: false })
-  assert.deepEqual(railActiveState(routeFor('sites'), []), { activeId: 'more', moreActive: true })
-  assert.deepEqual(railActiveState(routeFor('sites'), ['sites']), { activeId: 'sites', moreActive: false })
-  assert.deepEqual(railActiveState(routeFor('workspace-settings'), []), { activeId: '', moreActive: false })
-  assert.deepEqual(railActiveState(routeFor('app', DEFAULT_SCOPE, { params: { appSlug: 'dsh-delivery' } }), []), { activeId: 'apps', moreActive: false })
+test('railActiveState: core destinations light their own item, every More module lights More (no pin preference since D22), settings light nothing', () => {
+  assert.deepEqual(railActiveState(routeFor('inbox')), { activeId: 'inbox', moreActive: false })
+  assert.deepEqual(railActiveState(routeFor('projects')), { activeId: 'projects', moreActive: false })
+  assert.deepEqual(railActiveState(routeFor('processes')), { activeId: 'processes', moreActive: false })
+  assert.deepEqual(railActiveState(routeFor('sites')), { activeId: 'more', moreActive: true })
+  assert.deepEqual(railActiveState(routeFor('sites'), ['sites']), { activeId: 'more', moreActive: true }, 'a stale pinned argument is ignored')
+  assert.deepEqual(railActiveState(routeFor('workspace-settings')), { activeId: '', moreActive: false })
+  assert.deepEqual(railActiveState(routeFor('app', DEFAULT_SCOPE, { params: { appSlug: 'dsh-delivery' } })), { activeId: 'apps', moreActive: false })
 })
 
 test('accountMenuModel: the declared rows, disabled ones carry their reason; Classic is not a user-facing row any more', () => {
@@ -167,7 +163,7 @@ test('appearanceModel: roving tabindex (checked, else first); radioKeyTarget mov
   assert.equal(radioKeyTarget(0, 0, 'ArrowRight'), null)
 })
 
-test('theme, header extras, nav scroll and menu height helpers', () => {
+test('theme and header extras helpers', () => {
   assert.equal(colorSchemeFor('dark'), 'dark')
   assert.equal(colorSchemeFor('light'), 'light')
   assert.equal(colorSchemeFor(undefined), 'light')
@@ -177,19 +173,13 @@ test('theme, header extras, nav scroll and menu height helpers', () => {
   assert.equal(headerModel(1200, 'desktop', { hasExtras: true }).badgeFull, false)
   // owner decision 2026-12-13: no long route pill in the header; the route and scope ids stay internal (routing, data isolation, authorization)
   assert.equal('routePath' in headerModel(1200, 'desktop', { hasExtras: true }), false, 'the header model no longer offers a route pill')
-  assert.equal(mobileNavNeedsScroll(390), false)
-  assert.equal(mobileNavNeedsScroll(316), false)
-  assert.equal(mobileNavNeedsScroll(315), true)
-  assert.equal(mobileNavNeedsScroll(320, 8), true)
-  assert.equal(mobileNavNeedsScroll(undefined), false)
-  assert.equal(menuMaxHeight({ rootTop: 100, anchorBottom: 700 }), 592)
-  assert.equal(menuMaxHeight({ rootTop: 100, anchorBottom: 150 }), 120, 'never smaller than the floor')
-  assert.equal(menuMaxHeight({ rootTop: undefined, anchorBottom: 150 }), null)
 })
 
-test('pin toggle labelling: the name is constant (aria-pressed carries the state), the title is the prototype wording', () => {
-  assert.deepEqual(pinToggleModel({ label: 'Sites', pinned: false }), { pressed: false, title: 'Pin to rail', ariaLabel: 'Pin Sites to rail' })
-  assert.deepEqual(pinToggleModel({ label: 'Sites', pinned: true }), { pressed: true, title: 'Unpin from rail', ariaLabel: 'Pin Sites to rail' })
+test('the shell model no longer carries the in-page navigation helpers (D22): no pin toggle, no bottom-nav scroll rule, no menu-height cap, no badge label, no DSH host group', async () => {
+  const model = await import('../web/src/studio/hm/shell-model.js')
+  for (const gone of ['pinToggleModel', 'mobileNavNeedsScroll', 'menuMaxHeight', 'badgeLabel', 'sanitizeHostActions', 'HOST_GROUP_TITLE', 'HOST_GROUP_NOTE']) assert.equal(model[gone], undefined, `${gone} is gone`)
+  assert.deepEqual(accountModel({ hostActions: [{ id: 'plugins', label: 'Plugins' }] }).groups, ['persona', 'settings'], 'a stray hostActions list creates no group')
+  assert.equal('hostActions' in accountModel({}), false)
 })
 
 test('escape / focus-out helpers', () => {
@@ -214,15 +204,24 @@ test('shell.js carries every data hook the tests and the browser checks depend o
   const hooks = [
     'data-hm-shell', 'data-hm-layout', 'data-hm-surface', 'data-hm-scope', 'data-hm-header', 'data-hm-brand', 'data-hm-workspace-trigger', 'data-hm-workspace-option',
     'data-hm-location-trigger', 'data-hm-location-option', 'data-hm-synthetic-badge', 'data-hm-viewport-toggle', 'data-hm-viewport', 'data-hm-create', 'data-hm-create-item',
-    'data-hm-rail', 'data-hm-rail-item', 'data-hm-badge', 'data-hm-more-trigger', 'data-hm-more-menu', 'data-hm-more-open', 'data-hm-pin', 'data-hm-help',
+    'data-hm-more-open',
     'data-hm-account-trigger', 'data-hm-account-menu', 'data-hm-account-item', 'data-hm-header-extras', 'data-hm-identity', 'data-hm-auth-action',
-    'data-hm-workspace-action', 'data-hm-appearance', 'data-hm-appearance-option', 'data-hm-rail-list', 'data-hm-rail-footer', 'data-hm-mobile-nav', 'data-hm-mobile-item', 'data-hm-mobile-more',
+    'data-hm-workspace-action', 'data-hm-appearance', 'data-hm-appearance-option',
     'data-hm-mobile-sheet', 'data-hm-outlet',
   ]
   // the two pickers' hooks moved with the standalone view (rail-scope.js, drawn by the shell AND the host Conversation header); the shell draws that view
   const rendered = shellSource + read('web/src/studio/hm/rail-scope.js')
   assert.match(shellSource, /railScopePickers\(h, /)
   for (const hook of hooks) assert.ok(rendered.includes(`'${hook}'`), `${hook} is rendered`)
+})
+
+test('shell.js draws NO navigation of its own (D22): no in-page rail, bottom bar, More menu / sheet, pin toggle, Help button or DSH-host group, and no composition / pinned props', () => {
+  for (const gone of ['data-hm-rail', 'data-hm-rail-item', 'data-hm-rail-list', 'data-hm-rail-footer', 'data-hm-badge', 'data-hm-more-trigger', 'data-hm-more-menu', 'data-hm-pin', 'data-hm-help',
+    'data-hm-mobile-nav', 'data-hm-mobile-item', 'data-hm-mobile-more', 'data-hm-nav-active-bar', 'data-hm-host-menu-item', 'data-hm-host-note', 'sheet-more', 'togglePinned', 'onPinnedChange', 'hostActions']) {
+    assert.ok(!shellSource.includes(gone), `shell.js no longer mentions ${gone}`)
+  }
+  assert.ok(!/composition\s*===/.test(shellSource), 'no composition prop: the shell is always the rail / fallback-rows shell')
+  assert.ok(!shellSource.includes("'aria-label': 'Primary'"), 'the only "Primary" navigation is the rail in the host sidebar (rail-views.js)')
 })
 
 test('Classic is gone from the shell: no prop, no row, no hook', () => {
@@ -238,7 +237,6 @@ test('shell.js only imports allowed modules (no BoardUI, no window.location, no 
 })
 
 test('shell.js: accessibility and motion contracts', () => {
-  assert.ok(shellSource.includes("'aria-label': 'Primary'"))
   assert.ok(shellSource.includes("'aria-expanded'") && shellSource.includes("'aria-controls'"))
   assert.ok(shellSource.includes('focus-visible:ring-2') && shellSource.includes('ring-indigo-500'))
   assert.ok(shellSource.includes('motion-reduce:') || shellSource.includes('motion-safe:'))
@@ -285,36 +283,22 @@ async function render(props) {
   provideClient({ h: React.createElement, React })
   const { HeyMogulShell } = await loadShell()
   return renderToStaticMarkup(React.createElement(HeyMogulShell, {
-    navigate: noop, badges: { inbox: 2, chat: 3 }, pinned: [], onPinnedChange: noop, createActions: [], ...props,
+    navigate: noop, badges: { inbox: 2, chat: 3 }, createActions: [], ...props,
   }, React.createElement('div', { 'data-probe': 'child' }, 'child content')))
 }
 
 const tagWith = (html, attr) => [...html.matchAll(new RegExp(`<(button|a|div|nav|header|main|span)\\b[^>]*${attr}[^>]*>`, 'g'))].map(match => match[0])
 const attrOf = (tag, name) => tag.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1]
 
-test('desktop render: layout, scope hooks, rail order, badges only where > 0, active item, no Routines', async () => {
+test('desktop render: layout, scope hooks, NO in-page navigation, the account menu in the header', async () => {
   const html = await render({ route: routeFor('inbox'), initialWidth: 1280 })
   const shell = tagWith(html, 'data-hm-shell=')[0]
   assert.equal(attrOf(shell, 'data-hm-layout'), 'desktop')
   assert.equal(attrOf(shell, 'data-hm-surface'), 'inbox')
   assert.equal(attrOf(shell, 'data-hm-scope'), 'ws-heymogul/loc-qa-sandbox')
   assert.equal(attrOf(shell, 'data-theme'), undefined, 'the shell does not force a theme')
-  assert.match(html, /<nav[^>]*aria-label="Primary"[^>]*data-hm-rail=/)
-  assert.ok(!html.includes('data-hm-mobile-nav'))
-
-  const items = tagWith(html, 'data-hm-rail-item=').map(tag => attrOf(tag, 'data-hm-rail-item'))
-  assert.deepEqual(items, ['inbox', 'chat', 'projects', 'processes', 'team', 'apps'])
-  assert.ok(!items.includes('routines'))
-  assert.ok(html.indexOf('data-hm-more-trigger') > html.indexOf('data-hm-rail-item="apps"'), 'More comes after the last rail item')
-
-  assert.deepEqual(tagWith(html, 'data-hm-badge=').map(tag => attrOf(tag, 'data-hm-badge')), ['inbox', 'chat'])
-  const inbox = tagWith(html, 'data-hm-rail-item="inbox"')[0]
-  assert.equal(attrOf(inbox, 'aria-label'), 'Command, 2 need you')
-  assert.equal(attrOf(inbox, 'aria-current'), 'page')
-  assert.equal(attrOf(tagWith(html, 'data-hm-rail-item="chat"')[0], 'aria-label'), 'Chat, 3 unread')
-  for (const id of ['projects', 'processes', 'team', 'apps']) assert.equal(attrOf(tagWith(html, `data-hm-rail-item="${id}"`)[0], 'aria-current'), undefined, id)
-  assert.equal(attrOf(tagWith(html, 'data-hm-more-trigger')[0], 'aria-current'), undefined)
-  assert.ok(/class="[^"]*bg-indigo-600 text-white/.test(inbox), 'prototype active styling')
+  for (const hook of ['data-hm-rail', 'data-hm-rail-item', 'data-hm-mobile-nav', 'data-hm-more-trigger', 'data-hm-badge', 'data-hm-help=']) assert.ok(!html.includes(hook), `no ${hook}: the rail lives in the host sidebar`)
+  assert.ok(!/<nav[^>]*aria-label="Primary"/.test(html))
 
   assert.ok(html.includes('data-hm-brand') && html.includes('HeyMogul!'))
   assert.match(html, /<span[^>]*text-sm font-bold[^>]*>HeyMogul!<\/span>/, 'wordmark visible on a wide shell')
@@ -325,7 +309,7 @@ test('desktop render: layout, scope hooks, rail order, badges only where > 0, ac
   assert.equal(attrOf(badge, 'aria-label'), SYNTHETIC_FULL)
   assert.ok(html.includes(`>${SYNTHETIC_FULL}</span>`), 'full sentence at >= 1100px')
   assert.ok(html.includes('data-hm-workspace-trigger') && html.includes('data-hm-location-trigger'))
-  assert.ok(html.includes('data-hm-help') && html.includes('data-hm-account-trigger'))
+  assert.ok(html.includes('data-hm-account-trigger'))
   assert.match(html, /<main[^>]*id="hm-outlet"[^>]*data-hm-outlet=[^>]*><div data-probe="child">child content<\/div><\/main>/)
   assert.ok(html.indexOf('Skip to content') < html.indexOf('data-hm-header'), 'the skip link is the first focusable element')
   assert.match(html, /<a[^>]*href="#hm-outlet"/)
@@ -344,19 +328,10 @@ test('medium desktop width: short badge text, still the full sentence in aria-la
   assert.ok(html.includes('data-hm-palette'))
 })
 
-test('mobile render (narrow shell): bottom nav replaces the rail, 44px targets, visible short badge with the full sentence as its name', async () => {
+test('mobile render (narrow shell): no bottom nav (the rail draws its own phone bar), one scope button, visible short badge with the full sentence as its name', async () => {
   const html = await render({ route: routeFor('inbox'), initialWidth: 480 })
   assert.equal(attrOf(tagWith(html, 'data-hm-shell=')[0], 'data-hm-layout'), 'mobile')
-  assert.ok(html.includes('data-hm-mobile-nav'))
-  assert.ok(!html.includes('data-hm-rail'))
-  assert.deepEqual(tagWith(html, 'data-hm-mobile-item=').map(tag => attrOf(tag, 'data-hm-mobile-item')), ['inbox', 'chat', 'projects', 'processes', 'team', 'apps'])
-  assert.ok(html.includes('data-hm-mobile-more'))
-  for (const tag of [...tagWith(html, 'data-hm-mobile-item='), ...tagWith(html, 'data-hm-mobile-more')]) {
-    assert.match(attrOf(tag, 'class') ?? '', /min-h-\[44px\]/)
-    assert.match(attrOf(tag, 'class') ?? '', /min-w-\[44px\]/)
-  }
-  assert.equal(attrOf(tagWith(html, 'data-hm-mobile-item="inbox"')[0], 'aria-current'), 'page')
-  assert.equal(attrOf(tagWith(html, 'data-hm-mobile-item="inbox"')[0], 'aria-label'), 'Command, 2 need you')
+  for (const hook of ['data-hm-mobile-nav', 'data-hm-mobile-item', 'data-hm-mobile-more', 'data-hm-rail']) assert.ok(!html.includes(hook), `no ${hook}`)
   assert.ok(html.includes(`>${SYNTHETIC_SHORT}</span>`))
   assert.equal(attrOf(tagWith(html, 'data-hm-synthetic-badge')[0], 'aria-label'), SYNTHETIC_FULL)
   assert.ok(!html.includes('data-hm-viewport-toggle'), 'a narrow panel is already mobile: no toggle that does nothing')
@@ -372,37 +347,26 @@ test('Phone preview in a wide panel: 390px mobile frame, toggle shows Phone pres
   assert.equal(attrOf(frame, 'data-hm-frame'), 'phone')
   assert.match(attrOf(frame, 'style'), /width:390px/)
   assert.deepEqual(tagWith(html, 'data-hm-viewport=').map(tag => [attrOf(tag, 'data-hm-viewport'), attrOf(tag, 'aria-pressed')]), [['desktop', 'false'], ['phone', 'true']])
-  assert.ok(html.includes('data-hm-mobile-nav'))
+  assert.ok(!html.includes('data-hm-mobile-nav'))
   assert.ok(html.includes(`>${SYNTHETIC_SHORT}</span>`))
 })
 
-test('pinning adds a rail item; More is active only for an unpinned More surface; Projects is active and More is not', async () => {
-  const pinned = await render({ route: routeFor('inbox'), initialWidth: 1280, pinned: ['knowledge'] })
-  assert.deepEqual(tagWith(pinned, 'data-hm-rail-item=').map(tag => attrOf(tag, 'data-hm-rail-item')), ['inbox', 'chat', 'projects', 'processes', 'team', 'apps', 'knowledge'])
-
-  const projects = await render({ route: routeFor('projects'), initialWidth: 1280 })
-  assert.equal(attrOf(tagWith(projects, 'data-hm-rail-item="projects"')[0], 'aria-current'), 'page')
-  assert.equal(attrOf(tagWith(projects, 'data-hm-more-trigger')[0], 'aria-current'), undefined)
-
-  const sites = await render({ route: routeFor('sites'), initialWidth: 1280 })
-  assert.equal(attrOf(tagWith(sites, 'data-hm-more-trigger')[0], 'aria-current'), 'page')
-  for (const id of ['inbox', 'chat', 'projects', 'processes', 'team', 'apps']) assert.equal(attrOf(tagWith(sites, `data-hm-rail-item="${id}"`)[0], 'aria-current'), undefined, id)
-
-  const sitesPinned = await render({ route: routeFor('sites'), initialWidth: 1280, pinned: ['sites'] })
-  assert.equal(attrOf(tagWith(sitesPinned, 'data-hm-rail-item="sites"')[0], 'aria-current'), 'page')
-  assert.equal(attrOf(tagWith(sitesPinned, 'data-hm-more-trigger')[0], 'aria-current'), undefined)
+test('a stale `pinned` prop changes nothing and the shell has no More button: the render is identical with or without it (D22)', async () => {
+  const plain = await render({ route: routeFor('inbox'), initialWidth: 1280 })
+  assert.equal(await render({ route: routeFor('inbox'), initialWidth: 1280, pinned: ['knowledge'], onPinnedChange: noop }), plain)
+  assert.ok(!plain.includes('data-hm-more-trigger') && !plain.includes('data-hm-pin='))
 })
 
-test('More menu: an open button and a pin toggle per module; aria-pressed follows the pinned list', async () => {
-  const html = await render({ route: routeFor('inbox'), initialWidth: 1280, pinned: ['sites'], initialOpen: 'more' })
-  const trigger = tagWith(html, 'data-hm-more-trigger')[0]
-  assert.equal(attrOf(trigger, 'aria-expanded'), 'true')
-  assert.equal(attrOf(trigger, 'aria-controls'), 'hm-more-panel')
-  assert.match(html, /<div[^>]*id="hm-more-panel"[^>]*data-hm-more-menu=/)
-  assert.deepEqual(tagWith(html, 'data-hm-more-open=').map(tag => attrOf(tag, 'data-hm-more-open')), ['sites', 'knowledge', 'automation'])
-  const pins = tagWith(html, 'data-hm-pin=')
-  assert.deepEqual(pins.map(tag => [attrOf(tag, 'data-hm-pin'), attrOf(tag, 'aria-pressed'), attrOf(tag, 'title')]), [['sites', 'true', 'Unpin from rail'], ['knowledge', 'false', 'Pin to rail'], ['automation', 'false', 'Pin to rail']])
-  assert.ok(html.includes('More · Pin to Rail'))
+test('More modules live in the account menu: Sites, Knowledge, Automation (Clock icon) with their descriptions, no pin control, for the desktop and the mobile layout', async () => {
+  for (const width of [1280, 480]) {
+    const html = await render({ route: routeFor('inbox'), initialWidth: width, initialOpen: 'account' })
+    assert.deepEqual(tagWith(html, 'data-hm-more-open=').map(tag => attrOf(tag, 'data-hm-more-open')), ['sites', 'knowledge', 'automation'], String(width))
+    assert.ok(html.includes('DSH Automation tasks: scheduled messages to conversations'))
+    assert.match(html, /data-hm-more-open="automation"[\s\S]*?data-icon="Clock"/)
+    assert.ok(!html.includes('data-hm-pin=') && !html.includes('Pin to Rail'), 'nothing can be pinned any more')
+    assert.ok(html.includes('Help · this demonstration'), 'Help lives in the account menu')
+  }
+  assert.match(shellSource, /Clock,/)
 })
 
 test('account menu: disabled rows are aria-disabled with their reason as visible text; navigate row is enabled; no Classic row', async () => {
@@ -450,20 +414,15 @@ test('Create menu: items with hints; a disabled action is aria-disabled and stat
   assert.ok(empty.includes('Nothing can be created from this screen'))
 })
 
-test('mobile More sheet: modules with pin toggles, scope row, account rows (with reasons), help; background is inert; every target is 44px', async () => {
-  const html = await render({ route: routeFor('sites'), initialWidth: 480, initialOpen: 'sheet-more', pinned: ['knowledge'], onClassic: noop })
-  assert.match(html, /<div[^>]*data-hm-mobile-sheet="more"/)
-  assert.match(html, /<div[^>]*role="dialog"[^>]*aria-modal="true"/)
-  assert.match(html, /data-hm-chrome="" inert=""/, 'the shell behind the sheet is inert so focus cannot wander behind it')
-  assert.equal(attrOf(tagWith(html, 'data-hm-mobile-more')[0], 'aria-current'), 'page', 'Sites (unpinned) lights More')
-  assert.equal(attrOf(tagWith(html, 'data-hm-mobile-more')[0], 'aria-expanded'), 'true')
-  assert.deepEqual(tagWith(html, 'data-hm-pin=').map(tag => [attrOf(tag, 'data-hm-pin'), attrOf(tag, 'aria-pressed')]), [['sites', 'false'], ['knowledge', 'true'], ['automation', 'false']])
-  for (const tag of [...tagWith(html, 'data-hm-pin='), ...tagWith(html, 'data-hm-more-open='), ...tagWith(html, 'data-hm-account-item='), ...tagWith(html, 'data-hm-sheet-close=')]) {
-    assert.match(attrOf(tag, 'class') ?? '', /min-h-\[44px\]/, tag.slice(0, 80))
-  }
-  for (const entry of ACCOUNT_MENU) assert.ok(html.includes(entry.hint), `${entry.id} hint is visible in the sheet`)
-  assert.ok(html.includes('data-hm-scope-open'))
-  assert.ok(html.includes('data-hm-help'))
+test('mobile account menu (the header avatar): persona, account rows with their hints, More modules, Help and the scope notice; there is no More sheet', async () => {
+  const html = await render({ route: routeFor('sites'), initialWidth: 480, initialOpen: 'account' })
+  assert.ok(!html.includes('data-hm-mobile-sheet="more"') && !html.includes('data-hm-pin='))
+  assert.equal(attrOf(tagWith(html, 'data-hm-account-trigger')[0], 'aria-expanded'), 'true')
+  assert.match(html, /<div[^>]*data-hm-account-menu/)
+  assert.deepEqual(tagWith(html, 'data-hm-account-item=').map(tag => attrOf(tag, 'data-hm-account-item')), ['personal-settings', 'platform-admin', 'account-settings', 'workspace-settings'])
+  for (const entry of ACCOUNT_MENU) assert.ok(html.includes(entry.hint), `${entry.id} hint is visible in the menu`)
+  assert.deepEqual(tagWith(html, 'data-hm-more-open=').map(tag => attrOf(tag, 'data-hm-more-open')), ['sites', 'knowledge', 'automation'])
+  assert.ok(html.includes('Help · this demonstration'))
   assert.ok(!html.includes('Classic DSH layout'))
   assert.ok(html.includes('Internal (No Billing)'))
 })
@@ -481,7 +440,7 @@ test('mobile scope sheet lists every location, one tap each, current marked', as
 
 test('every literal slate / indigo / amber / rose surface class has a dark: partner; no hard-coded hex colours', () => {
   const strings = [...shellSource.matchAll(/'([^'\n]*)'/g)].map(match => match[1])
-  const surfaces = ['bg-white', 'bg-slate-50', 'bg-slate-100', 'bg-amber-50', 'border-slate-200', 'text-slate-900', 'text-slate-700', 'text-slate-500', 'text-amber-900', 'text-amber-800', 'bg-indigo-50']
+  const surfaces = ['bg-white', 'bg-slate-100', 'bg-amber-50', 'border-slate-200', 'text-slate-900', 'text-slate-700', 'text-slate-500', 'text-amber-900', 'text-amber-800', 'bg-indigo-50']
   for (const cls of surfaces) {
     const uses = strings.filter(value => value.split(/\s+/).includes(cls))
     assert.ok(uses.length > 0, `${cls} is used`)
@@ -556,7 +515,7 @@ test('account menu with every optional prop: order, DSH identity, auth action, W
     ['system', 'radio', 'false', '-1'], ['light', 'radio', 'true', '0'], ['dark', 'radio', 'false', '-1'],
   ])
   assert.match(tagWith(html, 'data-hm-account-menu')[0], /overflow-y-auto/, 'the menu scrolls on a short panel')
-  assert.match(tagWith(html, 'data-hm-account-menu')[0], /max-h-\[calc\(100vh-16px\)\]/)
+  assert.match(tagWith(html, 'data-hm-account-menu')[0], /max-h-\[calc\(100vh-96px\)\]/)
 })
 
 test('each optional group renders on its own (and only that one)', async () => {
@@ -600,51 +559,17 @@ test('headerExtras on mobile live in the synthetic strip under the header (badge
   assert.ok(headerHtml.indexOf('data-hm-header-extras') > headerHtml.indexOf('data-hm-create'), 'not in the top row')
 })
 
-test('mobile More sheet with every optional prop: identity, auth, Workspace, Appearance (44px), existing sections kept', async () => {
-  const html = await render({ route: routeFor('inbox'), initialWidth: 480, initialOpen: 'sheet-more', ...optional })
+test('mobile account menu with every optional prop: identity, auth, Workspace, Appearance, existing sections kept', async () => {
+  const html = await render({ route: routeFor('inbox'), initialWidth: 480, initialOpen: 'account', ...optional })
   assert.ok(html.includes('Demo persona (fixture)') && html.includes('DSH session'))
   assert.ok(html.indexOf('Demo persona (fixture)') < html.indexOf('data-hm-identity') && html.indexOf('data-hm-identity') < html.indexOf('data-hm-auth-action'))
   assert.ok(html.indexOf('data-hm-more-open') > html.indexOf('data-hm-auth-action'))
   assert.ok(html.indexOf('data-hm-workspace-action') > html.indexOf('data-hm-account-item'))
   assert.ok(html.indexOf('data-hm-appearance=') > html.indexOf('data-hm-workspace-action'))
-  for (const hook of ['data-hm-auth-action=', 'data-hm-workspace-action=', 'data-hm-appearance-option=']) {
-    for (const tag of tagWith(html, hook)) assert.match(attrOf(tag, 'class') ?? '', /min-h-\[44px\]/, tag.slice(0, 90))
-  }
   assert.equal(tagWith(html, 'data-hm-workspace-action=').filter(tag => tag.startsWith('<a')).length, 2)
   assert.deepEqual(tagWith(html, 'data-hm-account-item=').map(tag => attrOf(tag, 'data-hm-account-item')), ['personal-settings', 'platform-admin', 'account-settings', 'workspace-settings'])
   assert.ok(html.includes('Plugins, Plugin Market, models (DSH host)'))
   assert.ok(!html.includes('data-hm-classic'))
-})
-
-test('rail: the item list scrolls, the footer (More, Help, account) never does; menus hang off the footer and scroll', async () => {
-  const html = await render({ route: routeFor('inbox'), initialWidth: 1280, pinned: ['sites', 'knowledge'], initialOpen: 'more' })
-  const list = html.match(/<div[^>]*data-hm-rail-list[^>]*>/)[0]
-  assert.match(list, /min-h-0/); assert.match(list, /flex-1/); assert.match(list, /overflow-y-auto/)
-  const footer = html.match(/<div[^>]*data-hm-rail-footer[^>]*>/)[0]
-  assert.match(footer, /shrink-0/); assert.doesNotMatch(footer, /overflow-y-auto/)
-  const inList = html.slice(html.indexOf('data-hm-rail-list'), html.indexOf('data-hm-rail-footer'))
-  assert.deepEqual(tagWith(inList, 'data-hm-rail-item=').map(tag => attrOf(tag, 'data-hm-rail-item')), ['inbox', 'chat', 'projects', 'processes', 'team', 'apps', 'sites', 'knowledge'])
-  const inFooter = html.slice(html.indexOf('data-hm-rail-footer'))
-  assert.ok(inFooter.includes('data-hm-more-trigger') && inFooter.includes('data-hm-help') && inFooter.includes('data-hm-account-trigger'))
-  assert.ok(!inList.includes('data-hm-more-trigger'))
-  const menu = tagWith(html, 'data-hm-more-menu')[0]
-  assert.match(menu, /absolute bottom-0 left-full ml-2/)
-  assert.match(menu, /overflow-y-auto/)
-  assert.match(menu, /max-h-\[calc\(100vh-16px\)\]/)
-  assert.doesNotMatch(menu, /\btop-\d|top-\[/, 'no fixed top offset copied from the prototype')
-  const help = await render({ route: routeFor('inbox'), initialWidth: 1280, initialOpen: 'help' })
-  assert.match(help.match(/<div[^>]*id="hm-help-panel"[^>]*>/)[0], /bottom-0 left-full/)
-})
-
-test('mobile bottom nav: scrolls with snap below 316px, keeps 44px targets, never justify-around', async () => {
-  const narrow = await render({ route: routeFor('inbox'), initialWidth: 300 })
-  const nav = tagWith(narrow, 'data-hm-mobile-nav')[0]
-  assert.equal(attrOf(nav, 'data-hm-nav-scroll'), 'true')
-  assert.match(nav, /overflow-x-auto/); assert.match(nav, /snap-x/)
-  assert.doesNotMatch(nav, /justify-around/)
-  for (const tag of tagWith(narrow, 'data-hm-mobile-item=')) { assert.match(tag, /min-w-\[44px\]/); assert.match(tag, /snap-center/) }
-  const wide = await render({ route: routeFor('inbox'), initialWidth: 480 })
-  assert.equal(attrOf(tagWith(wide, 'data-hm-mobile-nav')[0], 'data-hm-nav-scroll'), 'false')
 })
 
 /* ── host capabilities in the shell ── */
@@ -670,83 +595,20 @@ const hostActions = [
   { id: 'plugin-market', label: 'Plugin Market', hint: 'Discover and install plugins', disabledReason: 'The DSH host did not expose the market in this session.', onSelect: noop },
 ]
 
-test('sanitizeHostActions: id + label required, duplicates dropped, a reason disables the row', () => {
-  const list = sanitizeHostActions([...hostActions, { id: 'plugins', label: 'dup' }, { id: '', label: 'x' }, null])
-  assert.deepEqual(list.map(entry => [entry.id, entry.disabled]), [['conversations', false], ['plugins', false], ['plugin-market', true]])
-  assert.deepEqual(sanitizeHostActions(undefined), [])
-  assert.equal(HOST_GROUP_TITLE, 'DSH host')
-  assert.equal(HOST_GROUP_NOTE, 'Opens the DSH app\'s own pages')
-  assert.deepEqual(accountModel({ hostActions }).groups, ['persona', 'settings', 'host'])
-  assert.deepEqual(accountModel({ hostActions, workspaceActions: [{ id: 'refresh', label: 'R' }] }).groups, ['persona', 'settings', 'host', 'workspace'])
-})
-
-test('DSH host group in the account menu: heading + note, every row, disabled row aria-disabled with a visible reason, between the account rows and Workspace', async () => {
-  const html = await render({ route: routeFor('inbox'), initialWidth: 1280, initialOpen: 'account', hostActions, ...{ workspaceActions: optional.workspaceActions, appearance: optional.appearance } })
-  assert.ok(html.includes('>DSH host<') && html.includes(`>${HOST_GROUP_NOTE.replace("'", '&#x27;')}<`))
-  const items = tagWith(html, 'data-hm-host-menu-item=')
-  assert.deepEqual(items.map(tag => attrOf(tag, 'data-hm-host-menu-item')), ['conversations', 'plugins', 'plugin-market'])
-  assert.deepEqual(items.map(tag => attrOf(tag, 'aria-disabled')), [undefined, undefined, 'true'])
-  for (const action of hostActions) assert.ok(html.includes(action.hint), `${action.id} hint visible`)
-  assert.ok(html.includes('Unavailable: The DSH host did not expose the market in this session.'), 'the reason is text, not only a tooltip')
-  assert.ok(html.indexOf('data-hm-account-item="workspace-settings"') < html.indexOf('data-hm-host-menu-item="conversations"'))
-  assert.ok(html.indexOf('data-hm-host-menu-item="plugin-market"') < html.indexOf('data-hm-workspace-action="refresh"'))
-  assert.ok(html.indexOf('data-hm-workspace-action="refresh"') < html.indexOf('data-hm-appearance='))
-})
-
-test('DSH host group in the mobile More sheet: same rows, 44px targets, between account rows and Workspace', async () => {
-  const html = await render({ route: routeFor('inbox'), initialWidth: 480, initialOpen: 'sheet-more', hostActions, workspaceActions: optional.workspaceActions })
-  const items = tagWith(html, 'data-hm-host-menu-item=')
-  assert.deepEqual(items.map(tag => attrOf(tag, 'data-hm-host-menu-item')), ['conversations', 'plugins', 'plugin-market'])
-  assert.equal(attrOf(items[2], 'aria-disabled'), 'true')
-  for (const tag of items) assert.match(attrOf(tag, 'class') ?? '', /min-h-\[44px\]/)
-  assert.ok(html.includes('Unavailable: The DSH host did not expose the market in this session.'))
-  assert.ok(html.includes('>DSH host<'))
-  assert.ok(html.indexOf('data-hm-account-item="workspace-settings"') < html.indexOf('data-hm-host-menu-item="conversations"'))
-  assert.ok(html.indexOf('data-hm-host-menu-item="plugin-market"') < html.indexOf('data-hm-workspace-action="refresh"'))
-})
-
-test('the DSH host group is absent without hostActions (or with an empty list) in both layouts', async () => {
-  for (const props of [{ initialWidth: 1280, initialOpen: 'account' }, { initialWidth: 480, initialOpen: 'sheet-more' }, { initialWidth: 1280, initialOpen: 'account', hostActions: [] }]) {
-    const html = await render({ route: routeFor('inbox'), ...props })
-    assert.ok(!html.includes('data-hm-host-menu-item') && !html.includes('data-hm-host-note') && !html.includes('>DSH host<'), JSON.stringify(props))
+test('the DSH host group is gone from the shell (D22): a hostActions prop renders no group in the account menu, on either layout', async () => {
+  for (const props of [{ initialWidth: 1280, initialOpen: 'account' }, { initialWidth: 480, initialOpen: 'account' }, { initialWidth: 1280, initialOpen: 'account', hostActions: [] }]) {
+    for (const extra of [{}, { hostActions }]) {
+      const html = await render({ route: routeFor('inbox'), ...props, ...extra })
+      assert.ok(!html.includes('data-hm-host-menu-item') && !html.includes('data-hm-host-note') && !html.includes('>DSH host<'), JSON.stringify([props, Object.keys(extra)]))
+    }
   }
-})
-
-test('Automation: a pinnable More module (Clock icon), a rail item after Knowledge when pinned, present in the mobile sheet', async () => {
-  const menu = await render({ route: routeFor('inbox'), initialWidth: 1280, initialOpen: 'more' })
-  assert.ok(menu.includes('data-hm-more-open="automation"') && menu.includes('data-hm-pin="automation"'))
-  assert.ok(menu.includes('DSH Automation tasks: scheduled messages to conversations'))
-  assert.match(menu, /data-hm-more-open="automation"[\s\S]*?data-icon="Clock"/)
-  const pinned = await render({ route: routeFor('inbox'), initialWidth: 1280, pinned: ['automation', 'knowledge'] })
-  const items = tagWith(pinned, 'data-hm-rail-item=').map(tag => attrOf(tag, 'data-hm-rail-item'))
-  assert.deepEqual(items.slice(-2), ['knowledge', 'automation'], 'ordered after knowledge')
-  assert.match(pinned, /data-hm-rail-item="automation"[\s\S]*?data-icon="Clock"/)
-  const active = await render({ route: routeFor('automation'), initialWidth: 1280, pinned: ['automation'] })
-  assert.equal(attrOf(tagWith(active, 'data-hm-rail-item="automation"')[0], 'aria-current'), 'page')
-  assert.equal(attrOf(tagWith(active, 'data-hm-more-trigger')[0], 'aria-current'), undefined)
-  const unpinned = await render({ route: routeFor('automation'), initialWidth: 1280 })
-  assert.equal(attrOf(tagWith(unpinned, 'data-hm-more-trigger')[0], 'aria-current'), 'page')
-  const sheet = await render({ route: routeFor('inbox'), initialWidth: 480, initialOpen: 'sheet-more' })
-  assert.ok(sheet.includes('data-hm-more-open="automation"') && sheet.includes('data-hm-pin="automation"'))
-  assert.match(shellSource, /Clock,/)
-})
-
-/* ── regression: the active phone-nav item used to be BOLD, which made "Processes" 2-3px wider than its cell ─────────────────────────────────── */
-test('phone nav: the active item is marked by a non-colour bar, not by a wider (bold) label, so no label can outgrow its 55px cell', () => {
-  const source = readFileSync(new URL('../web/src/studio/hm/shell.js', import.meta.url), 'utf8')
-  const mobile = source.slice(source.indexOf("'data-hm-mobile-item': item.id"), source.indexOf("'data-hm-mobile-more'"))
-  assert.ok(!/font-bold/.test(mobile), 'no bold state on mobile nav items')
-  assert.match(mobile, /data-hm-nav-active-bar/)
-  assert.match(mobile, /text-\[10px\] tracking-\[-0\.04em\]/, 'one fixed label weight and spacing for every state')
-  assert.ok(!/font-(semi)?bold/.test(mobile), 'regular weight: semibold made "Processes" 48px in a 55px cell, below the 4px clearance')
-  assert.ok(!/tracking-tighter/.test(source), 'tracking-tighter is not generated by the Studio theme (only tight/normal/wide/wider exist), so it silently does nothing')
 })
 
 /* ── host-native composition (owner architecture correction 2026-12-13) ────────────────────────────────────────────────────────────────────────────────── */
 
-test('native composition: the host sidebar rows are the navigation, so the shell draws NO second rail, bottom bar, More menu or DSH-host group; scope dropdowns, Create, the badge and the account menu stay', async () => {
+test('the host sidebar rows (fallback) or the rail (default) are the navigation, so the shell draws NO rail, bottom bar, More menu or DSH-host group; scope dropdowns, Create, the badge and the account menu stay', async () => {
   for (const [width, viewport] of [[1280, 'desktop'], [480, 'desktop'], [1280, 'phone']]) {
-    const html = await render({ route: routeFor('projects'), initialWidth: width, initialViewport: viewport, composition: 'native', hostActions: [{ id: 'plugins', label: 'Plugins', hint: 'x' }] })
+    const html = await render({ route: routeFor('projects'), initialWidth: width, initialViewport: viewport, hostActions: [{ id: 'plugins', label: 'Plugins', hint: 'x' }] })
     const label = `${width}/${viewport}`
     for (const hook of ['data-hm-rail', 'data-hm-rail-item', 'data-hm-mobile-nav', 'data-hm-more-trigger', 'data-hm-help=']) assert.ok(!html.includes(hook), `${label}: no ${hook}`)
     const phoneLayout = width < 768 || viewport === 'phone'
@@ -758,8 +620,8 @@ test('native composition: the host sidebar rows are the navigation, so the shell
   }
 })
 
-test('native composition: the account menu carries Settings, the HeyMogul-only modules (Sites, Knowledge, Automation) and Help, and NOT a repeat of the host\'s own Plugins / Market group', async () => {
-  const html = await render({ route: routeFor('projects'), initialWidth: 1280, composition: 'native', initialOpen: 'account', hostActions: [{ id: 'plugins', label: 'Plugins', hint: 'Open the host Plugins page' }] })
+test('the account menu carries Settings, the HeyMogul-only modules (Sites, Knowledge, Automation) and Help, and NOT a repeat of the host\'s own Plugins / Market group', async () => {
+  const html = await render({ route: routeFor('projects'), initialWidth: 1280, initialOpen: 'account', hostActions: [{ id: 'plugins', label: 'Plugins', hint: 'Open the host Plugins page' }] })
   const menu = html.slice(html.indexOf('data-hm-account-menu'))
   for (const id of ['sites', 'knowledge', 'automation']) assert.ok(menu.includes(`data-hm-more-open="${id}"`), `${id} reachable`)
   assert.ok(menu.includes('Help · this demonstration'), 'Help moved into the menu')
@@ -768,40 +630,20 @@ test('native composition: the account menu carries Settings, the HeyMogul-only m
   assert.ok(menu.indexOf('absolute right-0 top-full') !== -1 || /absolute right-0 top-full/.test(html), 'the menu opens downward from the header')
 })
 
-test('native composition is a MODE: without it the reference shell (rail, mobile nav, More, DSH-host group) is byte-for-byte what it was', async () => {
-  const reference = await render({ route: routeFor('projects'), initialWidth: 1280 })
-  assert.ok(reference.includes('data-hm-rail=') && reference.includes('data-hm-more-trigger'))
-  const mobile = await render({ route: routeFor('projects'), initialWidth: 480 })
-  assert.ok(mobile.includes('data-hm-mobile-nav'))
-  const explicit = await render({ route: routeFor('projects'), initialWidth: 1280, composition: undefined })
-  assert.equal(explicit, reference)
-})
-
-test('native composition: the Help text no longer sends the person to a rail that is not there (found in the real host); the reference shell keeps its rail wording', async () => {
-  const native = await render({ route: routeFor('projects'), initialWidth: 1280, composition: 'native', initialOpen: 'account' })
-  const help = native.slice(native.indexOf('Help · this demonstration'))
-  assert.match(help, /Use the DSH sidebar rows to move between Command, Chat, Projects, Processes, Team and Apps/)
-  assert.ok(!/Use the rail/.test(help))
-  const reference = await render({ route: routeFor('projects'), initialWidth: 1280, initialOpen: 'help' })
-  assert.match(reference, /Use the rail to move between/)
-})
-
-/* ── rail composition header (?hmNav=rail: composition 'native' + railMode) ──────────────────────────────────────────────────────────────────────────── */
+/* ── rail composition header (railMode; without it = the fallback rows, which keep the older header) ──────────────────────────────────────────────────────────────────────────── */
 import { railBrandStore } from '../web/src/studio/hm/rail-brand.js'
 
-const railProps = (over = {}) => ({ route: routeFor('projects'), composition: 'native', railMode: true, ...over })
+const railProps = (over = {}) => ({ route: routeFor('projects'), railMode: true, ...over })
 
-test('rail composition: NO "Host panel" header control; shell and native composition keep it unchanged', async () => {
+test('rail composition: NO "Host panel" header control; the fallback (host sidebar rows, no railMode) keeps it', async () => {
   const rail = await render(railProps({ initialWidth: 1280 }))
   assert.ok(!rail.includes('data-hm-host-panel'), 'the host\'s own toggle by its logo (and the rail\'s while collapsed) already does this')
   assert.ok(!/Host panel/.test(rail))
-  const shell = await render({ route: routeFor('projects'), initialWidth: 1280 })
-  assert.ok(shell.includes('data-hm-host-panel') && /Host panel/.test(shell), 'reference shell unchanged')
-  const native = await render({ route: routeFor('projects'), initialWidth: 1280, composition: 'native' })
-  assert.ok(native.includes('data-hm-host-panel') && /Host panel/.test(native), 'native composition unchanged')
+  const fallback = await render({ route: routeFor('projects'), initialWidth: 1280 })
+  assert.ok(fallback.includes('data-hm-host-panel') && /Host panel/.test(fallback), 'the fallback keeps the control')
 })
 
-test('rail composition header: wordmark only from 1500px, the tier chip from 1300px, NO synthetic badge / search button / avatar on a desktop layout (the sentence lives in the account menu); native keeps all of them', async () => {
+test('rail composition header: wordmark only from 1500px, the tier chip from 1300px, NO synthetic badge / search button / avatar on a desktop layout (the sentence lives in the account menu); the fallback keeps all of them', async () => {
   const brandless = widthOf => render(railProps({ initialWidth: widthOf }))
   railBrandStore.set(false) // the HeyMogul brand is NOT in the host row: the header keeps its logo, so the wordmark rule is observable
   const wordmark = html => /<span class="mr-1 whitespace-nowrap text-sm font-bold[^"]*">HeyMogul!<\/span>/.test(html)
@@ -819,21 +661,20 @@ test('rail composition header: wordmark only from 1500px, the tier chip from 130
   const withPalette = await render(railProps({ initialWidth: 1280, onOpenPalette: noop }))
   assert.ok(!withPalette.includes('data-hm-palette'), 'no ⌘K button in the rail composition header (the shortcut is the page\'s and stays)')
   assert.ok(!withPalette.includes('data-hm-account-trigger'), 'no account avatar in the rail composition header')
-  // native / shell: all three stay exactly as before
-  for (const props of [{ composition: 'native' }, {}]) {
-    const html = await render({ route: routeFor('projects'), initialWidth: 1280, onOpenPalette: noop, ...props })
-    assert.ok(html.includes('data-hm-synthetic-badge') && html.includes('data-hm-palette'), JSON.stringify(props))
-    if (props.composition === 'native') assert.ok(html.includes('data-hm-account-trigger'))
+  // the fallback (no railMode): all three stay
+  {
+    const html = await render({ route: routeFor('projects'), initialWidth: 1280, onOpenPalette: noop })
+    assert.ok(html.includes('data-hm-synthetic-badge') && html.includes('data-hm-palette') && html.includes('data-hm-account-trigger'))
   }
   // the MOBILE layout keeps all three (no rail avatar there, a phone has no bottom-of-rail): header avatar, palette, the badge strip with the SHORT badge
   const phone = await render(railProps({ initialWidth: 480, onOpenPalette: noop }))
   assert.ok(phone.includes('data-hm-synthetic-badge') && phone.includes('data-hm-palette') && phone.includes('data-hm-account-trigger'))
   assert.match(/data-hm-synthetic-badge=""[^>]*>([^<]+)</.exec(phone)[1], /^Synthetic prototype$/)
-  // native: its own (older) thresholds for the wordmark
-  assert.ok(wordmark(await render({ route: routeFor('projects'), initialWidth: 1200, composition: 'native' })))
+  // the fallback: its own (older) thresholds for the wordmark
+  assert.ok(wordmark(await render({ route: routeFor('projects'), initialWidth: 1200 })))
 })
 
-test('rail composition header: the two pickers share the space (floor 150px, cap 340px) and keep their scoped accessible names; no raw ids; shell / native keep the old box', async () => {
+test('rail composition header: the two pickers share the space (floor 150px, cap 340px) and keep their scoped accessible names; no raw ids; the fallback keeps the old box', async () => {
   const rail = await render(railProps({ initialWidth: 1280 }))
   const trigger = attr => tagWith(rail, attr)[0]
   assert.equal(attrOf(trigger('data-hm-workspace-trigger'), 'aria-label'), 'Workspace: HeyMogul Inc.. Change workspace')
@@ -842,12 +683,12 @@ test('rail composition header: the two pickers share the space (floor 150px, cap
   assert.ok(!rail.includes('flex-[0_1_auto]'))
   assert.match(rail, /flex flex-1 items-center gap-2 min-w-\[360px\]/)
   assert.ok(!/ws-heymogul|loc-qa-sandbox/.test(rail.replace(/data-hm-scope="[^"]*"/, '').replace(/data-hm-(workspace|location)-option="[^"]*"/g, '')), 'no raw id in anything a person reads')
-  const shell = await render({ route: routeFor('projects'), initialWidth: 1280 })
-  assert.equal((shell.match(/relative min-w-\[120px\] max-w-\[260px\] flex-\[0_1_auto\]/g) ?? []).length, 2)
-  assert.match(shell, /flex flex-1 items-center gap-2 min-w-\[480px\]/)
+  const fallback = await render({ route: routeFor('projects'), initialWidth: 1280 })
+  assert.equal((fallback.match(/relative min-w-\[120px\] max-w-\[260px\] flex-\[0_1_auto\]/g) ?? []).length, 2)
+  assert.match(fallback, /flex flex-1 items-center gap-2 min-w-\[480px\]/)
 })
 
-test('rail composition brand: once the HeyMogul brand sits in the host\'s brand row the header draws NO logo and NO wordmark (desktop); the mobile layout and an uninstalled brand keep it; shell / native always keep it', async () => {
+test('rail composition brand: once the HeyMogul brand sits in the host\'s brand row the header draws NO logo and NO wordmark (desktop); the mobile layout, an uninstalled brand and the fallback keep it', async () => {
   try {
     railBrandStore.set(true)
     const rail = await render(railProps({ initialWidth: 1600 }))
@@ -856,17 +697,15 @@ test('rail composition brand: once the HeyMogul brand sits in the host\'s brand 
     assert.ok(rail.includes('data-hm-workspace-trigger') && rail.includes('data-hm-location-trigger'), 'the pickers are still there')
     const phone = await render(railProps({ initialWidth: 480 }))
     assert.ok(phone.includes('data-hm-brand'), 'phone: no rail, no open host sidebar: the brand must not disappear')
-    const native = await render({ route: routeFor('projects'), initialWidth: 1600, composition: 'native' })
-    assert.ok(native.includes('data-hm-brand'), 'native composition unchanged')
-    const shell = await render({ route: routeFor('projects'), initialWidth: 1600 })
-    assert.ok(shell.includes('data-hm-brand') && shell.includes('>HeyMogul!<'), 'reference shell unchanged')
+    const fallback = await render({ route: routeFor('projects'), initialWidth: 1600 })
+    assert.ok(fallback.includes('data-hm-brand') && fallback.includes('>HeyMogul!<'), 'the fallback (no railMode) keeps the brand whatever the store says')
     railBrandStore.set(false)
     const refused = await render(railProps({ initialWidth: 1600 }))
     assert.ok(refused.includes('data-hm-brand'), 'brand registration refused / not live: the header keeps the logo, so the brand never disappears')
   } finally { railBrandStore.set(false) }
 })
 
-test('rail composition brand POSITION: brand live + host column open -> no header brand; brand live + host column COLLAPSED -> the HM square AND "HeyMogul!" at the header\'s left; not live / phone layout / native keep the usual brand()', async () => {
+test('rail composition brand POSITION: brand live + host column open -> no header brand; brand live + host column COLLAPSED -> the HM square AND "HeyMogul!" at the header\'s left; not live / phone layout / the fallback keep the usual brand()', async () => {
   const brandOf = html => ({ mark: />HM</.test(html), name: html.includes('>HeyMogul!<'), nameVisible: /<span class="mr-1 whitespace-nowrap text-sm font-bold[^"]*">HeyMogul!<\/span>/.test(html), tag: tagWith(html, 'data-hm-brand=')[0] })
   try {
     railBrandStore.set(true)
@@ -888,11 +727,21 @@ test('rail composition brand POSITION: brand live + host column open -> no heade
     // not live (refused / unsupported): the header keeps brand() as in native, collapsed or not
     railBrandStore.set(false)
     for (const left of [280, 56]) assert.equal(brandOf(await render(railProps({ initialWidth: 1280, initialHostLeft: left }))).mark, true, `not live, host left ${left}`)
-    // native / shell: unchanged, with or without the store
+    // the fallback (no railMode): unchanged, with or without the store
     railBrandStore.set(true)
-    for (const props of [{ composition: 'native' }, {}]) for (const left of [280, 56]) {
-      const html = await render({ route: routeFor('projects'), initialWidth: 1280, initialHostLeft: left, ...props })
-      assert.deepEqual([brandOf(html).mark, attrOf(brandOf(html).tag, 'data-hm-brand')], [true, ''], JSON.stringify(props) + left)
+    for (const left of [280, 56]) {
+      const html = await render({ route: routeFor('projects'), initialWidth: 1280, initialHostLeft: left })
+      assert.deepEqual([brandOf(html).mark, attrOf(brandOf(html).tag, 'data-hm-brand')], [true, ''], String(left))
     }
   } finally { railBrandStore.set(false) }
+})
+
+test('Help text: the fallback (no rail) sends the person to the DSH sidebar rows, the rail layout to the rail on the left; neither names a bar that is not there', async () => {
+  const fallback = await render({ route: routeFor('projects'), initialWidth: 1280, initialOpen: 'account' })
+  const help = fallback.slice(fallback.indexOf('Help · this demonstration'))
+  assert.match(help, /Use the DSH sidebar rows to move between Command, Chat, Projects, Processes, Team and Apps/)
+  assert.ok(!/Use the rail/.test(help))
+  const rail = await render({ route: routeFor('projects'), initialWidth: 480, initialOpen: 'account', railMode: true }) // a phone layout: the rail layout keeps the account menu in the header there
+  assert.match(rail, /Use the rail on the left to move between Command, Chat, Projects, Processes, Team and Apps/)
+  assert.ok(!/Use the DSH sidebar rows/.test(rail))
 })

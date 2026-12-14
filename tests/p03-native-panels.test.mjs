@@ -1,4 +1,4 @@
-// Host-native composition: the destinations are HOST PANELS (sidebar.panellist + main), derived from the rail so the two cannot drift. Pure rules.
+// Host panels of the destinations (the `main` keys the rail selects; the sidebar.panellist rows only as the rail's fallback), derived from the rail so the two cannot drift. Pure rules.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -6,7 +6,7 @@ import { CORE_RAIL } from '../web/src/studio/hm/nav.js'
 import { SURFACES, parsePath } from '../web/src/studio/hm/routes.js'
 import { DEFAULT_SCOPE } from '../web/src/studio/hm/scope.js'
 import {
-  FALLBACK_PANEL_ID, NATIVE_PANELS, NAV_KEY, PANEL_ORDER_BASE, defaultPathFor, panelById, panelIdForRoute, panelIdForSurface, resolveNavMode, shouldClaimRoute, targetPanelForRoute,
+  FALLBACK_PANEL_ID, NATIVE_PANELS, NAV_KEY, NAV_MODES, PANEL_ORDER_BASE, defaultPathFor, panelById, panelIdForRoute, panelIdForSurface, resolveNavMode, shouldClaimRoute, targetPanelForRoute,
 } from '../web/src/studio/hm/native-panels.js'
 
 test('one host panel per core rail destination, in rail order, ids prefixed so they never collide with a host or plugin panel, order right after the host rows', () => {
@@ -57,44 +57,48 @@ test('route and panel stay in step WITHOUT a fight: a deep link into this panel 
   }
 })
 
-test('the mode is OPT-IN: ?hmNav=native (remembered) or a stored preference; anything else is the reference shell, and a bad value never switches anything', () => {
-  const store = () => { const map = new Map(); return { getItem: key => map.get(key) ?? null, setItem: (key, value) => { map.set(key, value) }, map } }
-  assert.equal(resolveNavMode({ search: '', storage: store() }), 'rail', 'the Rail composition is the default (owner decision 2026-12-13)')
-  const kept = store()
-  assert.equal(resolveNavMode({ search: '?hmNav=native', storage: kept }), 'native')
-  assert.equal(kept.map.get(NAV_KEY), 'native', 'remembered for the next load')
-  assert.equal(resolveNavMode({ search: '', storage: kept }), 'native')
-  assert.equal(resolveNavMode({ search: '?hmNav=shell', storage: kept }), 'shell', 'and it can be switched back')
-  assert.equal(resolveNavMode({ search: '', storage: kept }), 'shell')
-  assert.equal(resolveNavMode({ search: '?hmNav=weird', storage: store() }), 'rail')
-  assert.equal(resolveNavMode({ search: '?hmNav=native', storage: { getItem() { throw new Error('denied') }, setItem() { throw new Error('denied') } } }), 'native', 'private mode: still honoured for this load')
+test('the Rail is the ONLY layout (D22): NAV_MODES is [rail]; resolveNavMode always answers rail, ignores ?hmNav=native|shell|session and any stored old value, and writes nothing', () => {
+  const store = seed => { const map = new Map(Object.entries(seed ?? {})); return { getItem: key => map.get(key) ?? null, setItem: (key, value) => { map.set(key, value) }, map } }
+  assert.deepEqual([...NAV_MODES], ['rail'])
+  assert.equal(NAV_KEY, 'hm.nav', 'the old storage key is still named so stale values can be recognised')
+  assert.equal(resolveNavMode({ search: '', storage: store() }), 'rail')
+  for (const asked of ['native', 'shell', 'session', 'rail', 'weird', '']) {
+    const kept = store()
+    assert.equal(resolveNavMode({ search: `?hmNav=${asked}`, storage: kept }), 'rail', asked)
+    assert.equal(kept.map.size, 0, `${asked}: nothing is remembered`)
+  }
+  for (const old of ['native', 'shell', 'session', 'garbage']) assert.equal(resolveNavMode({ search: '', storage: store({ [NAV_KEY]: old }) }), 'rail', `a stored "${old}" cannot switch the layout`)
+  const denied = { getItem() { throw new Error('denied') }, setItem() { throw new Error('denied') } }
+  assert.equal(resolveNavMode({ search: '?hmNav=native', storage: denied }), 'rail', 'private mode never breaks it')
   assert.equal(resolveNavMode({}), 'rail')
+  assert.equal(resolveNavMode(), 'rail')
   assert.equal(panelById('hm-team').rail, 'team')
 })
 
 /* ── the registrations themselves (the host audit does not know the per-destination panels) ───────────────────────────────────────────────────────────── */
 import { readFileSync } from 'node:fs'
 
-test('main.jsx registers EVERY destination as a host panel through the two documented seats with the SAME id (row + main), plus the row-less fallback; the reference registration is intact', () => {
+test('main.jsx registers EVERY destination as a `main` key with the SAME id as its (fallback) row, plus the row-less `studio` fallback; the only sidebar.panellist registration is the rail\'s fallback; no shell / native / session branch is left', () => {
   const source = readFileSync(new URL('../web/src/main.jsx', import.meta.url), 'utf8')
-  assert.match(source, /if \(navMode === 'native'\) \{/)
+  assert.ok(!/navMode|resolveNavMode|hmIsRailMode|hmIsSessionMode|HM_SESSION|StudioBridge|nativeBridge|session-(mode|runtime|views)/.test(source), 'no mode switch, no session branch, no default-shell registration')
   assert.match(source, /for \(const panel of NATIVE_PANELS\) \{/, 'one registration per destination, from the single list')
   assert.match(source, /ctx\.slots\.register\(\{ name: 'main', key: panel\.id \}, Panel\)/, 'the main panel is keyed by the panel id')
-  assert.match(source, /ctx\.slots\.register\(\{ name: 'sidebar\.panellist', id: panel\.id, order: panel\.order, label: \(\) => panel\.label \}, Icon\)/, 'the row has the SAME id, the declared order and the label')
-  assert.match(source, /ctx\.slots\.register\(\{ name: 'main', key: 'studio' \}, nativeBridge\(FALLBACK_PANEL_ID\)\)/, 'the fallback panel is registered WITHOUT a row')
-  assert.ok(!/name: 'sidebar\.panellist', id: 'studio'[^]*?nativeBridge/.test(source), 'and the fallback never gets a row of its own')
-  // the reference branch is still exactly one `studio` row + one `studio` main
-  assert.match(source, /\} else \{\s*disposers\.push\(ctx\.slots\.inject\('main', \(\) => ctx\.slots\.register\(\s*\{ name: 'main', key: 'studio' \}, StudioBridge,/)
-  assert.match(source, /\{ name: 'sidebar\.panellist', id: 'studio', order: 12, label: \(\) => 'Studio' \}, studio\.StudioIcon/)
+  assert.match(source, /ctx\.slots\.register\(\{ name: 'sidebar\.panellist', id: panel\.id, order: panel\.order, label: \(\) => panel\.label \}, Icon\)/, 'the fallback row has the SAME id, the declared order and the label')
+  assert.equal((source.match(/name: 'sidebar\.panellist'/g) ?? []).length, 1, 'ONE sidebar.panellist registration, inside registerNativeRows')
+  assert.match(source, /const registerNativeRows = \(\) => \{[^]*?name: 'sidebar\.panellist'[^]*?\n        \}\n/, 'and it is the fallback function')
+  assert.match(source, /onUnavailable: \(\) => \{ brand\.dispose\(\); scopeSeat\.dispose\(\); registerNativeRows\(\) \}/, 'called only when the sidebar swap is impossible')
+  assert.match(source, /ctx\.slots\.register\(\{ name: 'main', key: 'studio' \}, railPage\(FALLBACK_PANEL_ID, railControl\)\)/, 'the fallback panel is registered WITHOUT a row')
+  assert.ok(!/name: 'sidebar\.panellist', id: 'studio'/.test(source), 'and the fallback never gets a row of its own')
+  assert.ok(!/order: 12, label: \(\) => 'Studio'/.test(source), 'the old default "Studio" row is gone')
   // no destination may collide with a host or reference id
   for (const panel of NATIVE_PANELS) assert.ok(!['studio', 'plugins', 'schedule', 'scheduleTask'].includes(panel.id), panel.id)
 })
 
-test('the page is told which panel it is (props.nativePanel) and only then switches panels: the reference shell never touches ctx.layout.selectPanel on its own', () => {
+test('the page is told which panel it is (props.nativePanel) and only then switches panels; the shell is always the rail / fallback-rows shell (no composition prop)', () => {
   const page = readFileSync(new URL('../client.src.js', import.meta.url), 'utf8')
   assert.match(page, /const nativePanel = String\(props\?\.nativePanel \?\? ''\)/)
-  assert.match(page, /if \(nativePanel === '' \|\| !hmActive\) return/, 'no native panel -> the effect does nothing')
-  assert.match(page, /composition: nativePanel !== '' \? 'native' : undefined/)
+  assert.match(page, /if \(nativePanel === ''\) return/, 'no native panel -> the effect does nothing')
+  assert.ok(!/composition:/.test(page) && !/hmActive/.test(page), 'no composition prop and no classic / HeyMogul switch any more')
   const main = readFileSync(new URL('../web/src/main.jsx', import.meta.url), 'utf8')
   assert.match(main, /setInterval\([^]*?attempts >= 25\) clearInterval\(timer\)/, 'the deep-link selection retries a bounded number of times, never an open loop')
 })
@@ -121,11 +125,11 @@ test('route memory: selecting a row again returns to where that destination was 
   assert.equal(createRouteMemory().size(), 0, 'each memory is its own')
 })
 
-test('the page restores from the memory and records only while a native panel is active; the help text matches the composition', async () => {
+test('the page restores from the memory and records only while a native panel is active; the help text matches the rail / fallback', async () => {
   const page = readFileSync(new URL('../client.src.js', import.meta.url), 'utf8')
   assert.match(page, /const front = hmRouteMemory\.restore\(nativePanel, hmScope\)/)
   assert.match(page, /hmRouteMemory\.remember\(nativePanel, hmRoute\)/)
   assert.match(page, /const hmNativeMemory = createRouteMemory\(\)\n    function StudioPage/, 'one memory per bundle load, outside the component, so it survives the remount')
   const shell = readFileSync(new URL('../web/src/studio/hm/shell.js', import.meta.url), 'utf8')
-  assert.match(shell, /composition === 'native'\s*\? h\('p', \{ key: 'b' \}, 'Use the DSH sidebar rows/)
+  assert.match(shell, /railMode === true\s*\? h\('p', \{ key: 'b' \}, 'Use the rail on the left[^]*?: h\('p', \{ key: 'b' \}, 'Use the DSH sidebar rows/)
 })

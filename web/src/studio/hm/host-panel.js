@@ -3,7 +3,8 @@
    What the host allows (read from its own slot documentation, not assumed): a plugin cannot put a column to the LEFT of the host sidebar, and registering into the
    `sidebar` slot replaces the whole column (New Session, Plugins, Workspaces, Settings and Studio's own entry disappear with it). What it DOES allow is the
    public `ctx.layout.toggleSidebar()` (the host's own 56px-rail collapse). So the HeyMogul shell keeps the host sidebar intact and makes it collapsible from
-   its own header, and collapses it ONCE when the shell opens so two full navigation shells never compete for the same screen.
+   its own header. (The one automatic collapse on open belonged to the reference shell with its own in-page rail and is gone with it, D22: with the HeyMogul rail the host sidebar is
+   the secondary column and is left alone.)
 
    The shell cannot read the host's sidebar state (ILayout has no getter and the host DOM is not ours to read), so the state is derived from the one thing the
    shell may measure: where ITS OWN box starts. Pure functions here; the component is a thin button. */
@@ -12,7 +13,6 @@ import { client } from '../context.js'
 
 /** The host sidebar is 264-420px wide expanded and 56px as a rail: any left edge beyond this is "expanded". */
 export const EXPANDED_FROM = 150
-export const AUTO_COLLAPSE_KEY = 'hm.hostPanel.autoCollapsed'
 
 /** Below this FRAME width (the window) the host's sidebar is a modal drawer, not a column (dsh-client-ui-layout README), so there is nothing to collapse. */
 export const HOST_DRAWER_BELOW = 768
@@ -25,24 +25,6 @@ export function hostPanelState(left) {
   const edge = Number(left)
   if (!Number.isFinite(edge)) return 'unknown'
   return edge > EXPANDED_FROM ? 'expanded' : 'collapsed'
-}
-
-/** Has the automatic collapse already run in this browser session? Storage is read here, never in the shell (the shell does no I/O of its own). */
-export function autoCollapseDone() {
-  try { return typeof window !== 'undefined' && window.sessionStorage.getItem(AUTO_COLLAPSE_KEY) === '1' } catch { return false }
-}
-export function markAutoCollapsed() {
-  try { window.sessionStorage.setItem(AUTO_COLLAPSE_KEY, '1') } catch { /* private mode: it may collapse again on the next load, which is harmless */ }
-}
-
-/**
- * Collapse once per browser session, only when it is expanded, the host really offers the toggle, and the person has not already been through it.
- * NEVER in host-native composition: there the host sidebar IS the HeyMogul navigation (its rows, workspaces and sessions), and collapsing it leaves a bare icon
- * strip with no labels (reported by the owner, 2026-12-13). The header control still lets a person collapse it on purpose.
- */
-export function shouldAutoCollapse({ state, available, done, native = false }) {
-  if (native === true) return false
-  return state === 'expanded' && available === true && done !== true
 }
 
 /** Everything the control says, as text. `mobile` hides it: below 768px the host sidebar is a drawer, not a column. */

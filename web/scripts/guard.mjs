@@ -179,6 +179,8 @@ if (mode === 'post') {
     // 模块表里的东西（DSH 自带插件都长这样），没有相对路径、也没有 import() 分片。
     // 所以真正的出路只有「拆成第二个插件包」或「减重」，不是分片加载；这一档仍是硬顶，
     // 再超就先做减重（doc: docs/ui.md 的包体一节记了体积归因方法）。
+    // 2026-12-14 (D22) LOWERED 1880 -> 1815 kB. The bundle diet removed the shell / native / session layouts, the in-page rail and bottom nav, the pin preferences, the classic development
+    //   fallback (top bar), the unreachable Classic Projects overview and Market pages: 1846.2 kB -> 1804.1 kB measured (about 11 kB of headroom left). A raise needs the same visible decision as D14-D21.
     // 2026-12-13 (D19) raised to 1820 kB (1800.5 kB measured) for the Chat panel v2 (search, compose menu, Inbox / DMs / Channels) + the Command rename.
     //   The ratchet no longer binds: FOUR compositions still coexist. The owner must choose; shelving the opt-in Session composition alone frees ~13 kB (its modules stop being bundled).
     // 2026-12-13 (D18) raised to 1800 kB (1781 kB measured): Rail composition additions (account avatar in the rail, More submenu, scope seat in the host Conversation header).
@@ -191,8 +193,8 @@ if (mode === 'post') {
     // (Kanban + Cancelled lane + Move-to menu) and the progressive card detail. That is ~250 kB of source (card detail + its pure model ~108 kB, the project tabs and models
     // ~100 kB, the Kanban ~20 kB) and no new component library or font. It is a DELIBERATE, owner-visible raise with ~1.4% headroom, not an allowance: the reduction pass
     // (shared copy between the model and the component, fewer duplicated Tailwind strings, lazier dark partners) is carried to P06. See docs/DECISIONS.md D14.
-    if (sizeKb > 1880) {
-      failures.push(`dist/client.js is ${sizeKb.toFixed(1)} kB — over the 1880 kB hard cap; run the size attribution in docs/ui.md before adding more`)
+    if (sizeKb > 1815) {
+      failures.push(`dist/client.js is ${sizeKb.toFixed(1)} kB — over the 1815 kB hard cap; run the size attribution in docs/ui.md before adding more`)
     }
   }
 }

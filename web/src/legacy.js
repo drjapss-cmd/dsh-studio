@@ -36,11 +36,9 @@ import { DashboardPage } from './studio/pages/insights.js'
 import { CasesPage } from './studio/pages/cases.js'
 import { BurnChart, ProgressField } from './studio/charts.js'
 import { RequirementsPage } from './studio/pages/requirements.js'
-import { createProjectsPage } from './studio/pages/projects.js'
 import { ReleasesPage } from './studio/pages/releases.js'
 import { AnalyticsPage } from './studio/pages/analytics.js'
 import { HASH_PREFIX, defaultRoute, legacyTabFor, parsePath, routeForTab, toHash } from './studio/hm/routes.js'
-import { loadPinned, loadShellMode, sanitizePinned, savePinned, saveShellMode } from './studio/hm/nav.js'
 import { railBadges } from './studio/hm/fixtures.js'
 import { HeyMogulShell } from './studio/hm/shell.js'
 import { AppsDirectory, RouteProblem, SurfaceScaffold } from './studio/hm/scaffolds.js'
@@ -50,8 +48,7 @@ import { TeamPage } from './studio/hm/panel-team.js'
 import { CommandPage } from './studio/hm/panel-inbox.js'
 import { createRouteMemory, defaultPathFor, shouldClaimRoute, targetPanelForRoute } from './studio/hm/native-panels.js'
 import { hostBridge } from './studio/hm/host-bridge.js'
-import { hostMenuModel } from './studio/hm/host-model.js'
-import { AutomationPage, HostCapabilitiesPane, runHostEntry, useHostBridgeVersion } from './studio/hm/host-panels.js'
+import { AutomationPage, HostCapabilitiesPane, useHostBridgeVersion } from './studio/hm/host-panels.js'
 
 /**
  * dsh-studio — browser half.
@@ -902,129 +899,8 @@ html[data-dsh-theme="light"] [class*="rightbarCol"] { background: #fafafa !impor
     const Drawer = createDrawer({ h, React, api, kit, currentUser, renderMarkdown, tipOf, tipLabel, confirmDialog, promptDialog, TextField, TextAreaField, ChipField, CheckField, SelectField, MdField, MentionPicker, toast })
     const Palette = createPalette({ h, React, TextField })
     const RunTray = createRunTray({ h, React, api })
-    const ProjectsOverview = createProjectsPage({ h, React, api })
     provideClient({ h, React, Editor, api, apiBase: API, kit, toast, sessionToken, currentUser, confirmDialog, promptDialog, tipOf, tipLabel, renderMarkdown, SideDrawer, MentionPicker, Card, TextField, TextAreaField, ChipField, CheckField, SelectField, SwitchToggle, DateField, MdField })
 
-
-    // -------------------------------------------------------------- market
-
-    function Market({ state, onChanged }) {
-      const [data, setData] = React.useState(null)
-      const [busy, setBusy] = React.useState(null)
-      const [error, setError] = React.useState(null)
-      const [notice, setNotice] = React.useState(null)
-      const [form, setForm] = React.useState({ name: '', spec: '', description: '' })
-      const [adding, setAdding] = React.useState(false)
-      const [saving, setSaving] = React.useState(false)
-
-      const load = React.useCallback(async () => {
-        try { setData(await api('/market')) } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
-      }, [])
-      React.useEffect(() => { void load() }, [load])
-
-      const installed = new Set(data?.installed ?? [])
-      const packageOf = spec => spec.replace(/^link:/, '').split('/').pop().replace(/^dsh-/, 'dsh-')
-
-      const act = async (item, action) => {
-        setBusy(item.id); setError(null); setNotice(null)
-        try {
-          const result = await api(`/market/${action}`, { id: item.id })
-          if (result.ok === false) throw new Error((result.result?.output ?? '').slice(-300) || 'Install failed')
-          setNotice(action === 'install' ? 'Installed; takes effect after restarting the workspace' : 'Removed; takes effect after restarting the workspace')
-          await load()
-        } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(null) }
-      }
-
-      const addItem = async () => {
-        if (form.name.trim() === '' || form.spec.trim() === '') return
-        setSaving(true); setError(null)
-        try {
-          const items = [...(state.config.market.items ?? []), {
-            id: `m-${Math.random().toString(16).slice(2, 10)}`,
-            name: form.name.trim(), spec: form.spec.trim(), description: form.description.trim(),
-          }]
-          await api('/config', { market: { items } })
-          setForm({ name: '', spec: '', description: '' })
-          setAdding(false)
-          await onChanged(); await load()
-        } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setSaving(false) }
-      }
-
-      const removeItem = async (item) => {
-        if (!(await confirmDialog(`Remove "${item.name}" from the marketplace list? The installed plugin is not uninstalled.`, { title: 'Remove plugin', danger: true, okText: 'Remove' }))) return
-        const items = (state.config.market.items ?? []).filter(entry => entry.id !== item.id)
-        await api('/config', { market: { items } }).catch(() => undefined)
-        await onChanged(); await load()
-      }
-
-      const list = data?.items ?? state.config.market.items ?? []
-
-      /* 市场卡片：分区 = 卡片（rounded-xl + 描边 + 白底），动作走 BoardUI Button，
-         状态用 Chip；空态用 boardui/empty-state。 */
-      const CARD = 'flex min-w-0 flex-col gap-2 rounded-xl border border-separator-border bg-background-primary-default p-4'
-      const FIELD = 'flex min-w-0 flex-col gap-1'
-      const LABEL = 'text-caption-2-medium text-text-secondary'
-      const HINT = C1
-      return h('div', { className: 'flex min-w-0 flex-col gap-3', 'data-market-list': '' },
-        h('div', { className: 'flex flex-wrap items-center gap-3' },
-          h('div', { className: 'text-body-2-semibold text-text-primary' }, data?.title ?? state.config.market.title),
-          h('span', { className: C1 }, `${list.length} entries · profile ${state.profile ?? '—'}`),
-          h('div', { className: 'flex-1' }),
-          h(Button, { variant: 'secondary', size: 'sm', 'data-action': 'toggle-add', onClick: () => setAdding(!adding) }, adding ? 'Collapse' : '+ Add entry'),
-        ),
-        error !== null ? h('div', { className: 'text-caption-1-regular text-text-error-primary' }, error) : null,
-        notice !== null ? h('div', { className: 'text-caption-1-regular text-state-success-text' }, notice) : null,
-        list.length === 0
-          ? h(EmptyState, { title: data?.hint || 'No entries yet. Add your company internal plugin packages so colleagues can install them in one click.' })
-          : h('div', { className: 'grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3' },
-            list.map(item => {
-              const name = packageOf(item.spec)
-              const isInstalled = installed.has(name) || installed.has(item.name)
-              return h('div', { key: item.id, className: CARD },
-                h('div', { className: 'flex items-center gap-2' },
-                  h('span', { className: 'min-w-0 flex-1 truncate text-body-2-semibold text-text-primary' }, item.name),
-                  h(ChipField, { variant: isInstalled ? 'lime' : 'gray', 'data-on': isInstalled ? '1' : '0' }, isInstalled ? 'Installed' : 'Not installed'),
-                ),
-                item.description !== '' ? h('div', { className: HINT }, item.description) : null,
-                h('code', { className: 'break-all rounded-md border border-separator-border bg-background-secondary-default px-1 font-mono text-caption-2-regular text-text-tertiary' }, item.spec),
-                h('div', { className: 'mt-auto flex flex-wrap items-center gap-2' },
-                  h(Button, {
-                    variant: isInstalled ? 'secondary' : 'primary',
-                    size: 'sm',
-                    'data-action': isInstalled ? 'uninstall' : 'install',
-                    disabled: busy === item.id,
-                    onClick: async () => {
-                      const ok = await confirmDialog(isInstalled ? `Remove "${name}" from the profile?` : `Install "${name}" into the workspace?`, { title: isInstalled ? 'Remove plugin' : 'Install plugin', danger: isInstalled, okText: isInstalled ? 'Remove' : 'Install' })
-                      if (ok) void act(item, isInstalled ? 'uninstall' : 'install')
-                    },
-                  }, busy === item.id ? 'Working…' : isInstalled ? 'Remove' : 'Install'),
-                  h(Button, { variant: 'ghost', size: 'sm', className: 'ml-auto', 'data-action': 'remove-item', onClick: () => void removeItem(item) }, 'Delete entry'),
-                ),
-              )
-            }),
-          ),
-        adding
-          ? h('div', { className: CARD, 'data-market-add': '' },
-            h('div', { className: 'text-title-2-semibold text-text-primary' }, 'Add entry'),
-            h('div', { className: FIELD },
-              h('div', { className: LABEL }, 'Display name'),
-              h(TextField, { 'aria-label': 'Display name', value: form.name, placeholder: 'Code review assistant', onChange: e => setForm({ ...form, name: e.target.value }) }),
-            ),
-            h('div', { className: FIELD },
-              h('div', { className: LABEL }, 'Package name or path'),
-              h(TextField, { 'aria-label': 'Package name or path', value: form.spec, placeholder: '@company/dsh-reviewer or link:~/pkgs/reviewer', onChange: e => setForm({ ...form, spec: e.target.value }) }),
-            ),
-            h('div', { className: FIELD },
-              h('div', { className: LABEL }, 'One-line description'),
-              h(TextField, { 'aria-label': 'One-line description', value: form.description, placeholder: 'Automatically runs the review checklist on GitLab MRs', onChange: e => setForm({ ...form, description: e.target.value }) }),
-            ),
-            h('div', null,
-              h(Button, { variant: 'primary', size: 'sm', 'data-action': 'add-item', disabled: saving || form.name.trim() === '' || form.spec.trim() === '', onClick: () => void addItem() }, saving ? 'Adding…' : 'Add to marketplace'),
-            ),
-          )
-          : null,
-      )
-    }
 
     // -------------------------------------------------------------- settings
 
@@ -1603,30 +1479,9 @@ function installKeyboardActivation() {
       return h('div', { 'data-dsh-studio': '', 'data-theme': theme }, h('style', null, CSS), wrap)
     }
 
-    /* 顶栏与页签：外观全部由 BoardUI token + Tailwind 工具类负责（4px 档位）。
-       定位只认 data-* 钩子（data-brand / data-head-actions / data-head-tabs / data-tab），
-       旧的手写类名已经删掉，探针与 800px 换行回归都按钩子走。 */
-    const TOPBAR = 'flex min-h-0 flex-none flex-col gap-3 border-b border-separator-border bg-background-primary-default px-5 pb-2 pt-4 max-[760px]:px-3'
-    const TOPBAR_ROW = 'flex flex-wrap items-start gap-4 max-[920px]:gap-2'
-    const BRAND = 'flex min-w-0 items-center gap-3 max-[920px]:basis-full'
-    const BRAND_MARK = 'flex size-7 shrink-0 items-center justify-center rounded-lg bg-background-tertiary-default text-body-2-semibold text-text-secondary'
-    const TOPBAR_TITLE = 'truncate text-title-3-semibold text-text-primary'
-    const TOPBAR_SUB = 'truncate text-caption-1-regular tabular-nums text-text-tertiary'
-    const TOPBAR_ACTIONS = 'ml-auto flex flex-none flex-wrap items-center gap-2 max-[920px]:ml-0'
-    const HEAD_TABS = 'flex flex-wrap items-center gap-3 pb-1 max-[760px]:gap-2'
     /* 设置页以前是 p-6 撑满：2560 下内容宽 2025px、底色停在 #fafafa，切页签时左基线跳 8px。
        现在与其它页同一套外壳：限宽 1440 居中、页面底色 secondary、padding 16。 */
     const BODY = 'flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-4 [&>*]:w-full'
-    const HEAD_STAT = 'text-caption-1-regular text-text-tertiary max-[760px]:hidden'
-    const SEG_GROUP = 'inline-flex items-center gap-1 rounded-lg border border-separator-border bg-background-secondary-default p-1'
-    const MENU_SHELL = 'absolute right-0 top-[calc(100%+6px)] z-[80] min-w-[232px] rounded-xl border border-separator-border bg-background-primary-default p-1 shadow-lg'
-    const MENU_ROW = 'block w-full rounded-md px-3 py-2 text-left text-body-2-regular text-text-primary hover:bg-background-secondary-default'
-    const MENU_BLOCK = 'flex w-full flex-col items-start gap-1 rounded-md px-3 py-2 text-left hover:bg-background-secondary-default'
-    const MENU_BLOCK_TITLE = 'text-body-2-medium text-text-primary'
-    const TAB_BASE = 'inline-flex shrink-0 items-center rounded-t-lg px-3 py-2 text-body-2-regular transition-colors'
-    const TAB_ON = TAB_BASE + ' bg-background-primary-default font-semibold text-text-primary shadow-sm'
-    const TAB_OFF = TAB_BASE + ' text-text-secondary hover:text-text-primary'
-
     const hmRailNoSubscribe = () => () => {}
     const hmRailInactive = () => false
     const hmNativeMemory = createRouteMemory()
@@ -1640,10 +1495,6 @@ function installKeyboardActivation() {
          `tab` / `setTab` keep their names and meaning: in the HeyMogul layout `tab` is DERIVED from the route (the existing DSH page the route
          renders, or '' for a HeyMogul surface) and `setTab(x)` NAVIGATES to the route that opens that page, so every existing
          call site (palette, dashboard links, board links) keeps working without being rewritten. */
-      const hmStorage = (() => { try { return window.localStorage } catch { return null } })()
-      const [shellMode, setShellModeState] = React.useState(() => loadShellMode(hmStorage))
-      const hmActive = shellMode === 'heymogul'
-      const setShellMode = next => { setShellModeState(next); saveShellMode(hmStorage, next) }
       const [hmHash, setHmHash] = React.useState(() => { try { return window.location.hash } catch { return '' } })
       React.useEffect(() => {
         const sync = () => setHmHash(window.location.hash)
@@ -1653,16 +1504,15 @@ function installKeyboardActivation() {
       const hmOurs = String(hmHash).startsWith(HASH_PREFIX)
       const hmParsed = React.useMemo(() => (hmOurs ? parsePath(hmHash) : { ...defaultRoute(), fallback: 'no_hash' }), [hmHash, hmOurs])
       const hmRoute = hmParsed.ok ? hmParsed : defaultRoute()
-      /* Host-native composition: this page is ONE host panel (props.nativePanel = its id). The host's sidebar row selected it; keep the #hm: route in step with that
+      /* This page is ONE host panel (props.nativePanel = its id), selected by the HeyMogul rail (or, in the fallback, by the host's sidebar row); keep the #hm: route in step with that
          (claim the destination's front door once if the route is left over from another panel; afterwards, a link to another destination switches the host panel). */
       const nativePanel = String(props?.nativePanel ?? '')
-      /* Rail composition (?hmNav=rail): props.rail = { active(), subscribe() } says whether the HeyMogul rail (not the host rows) is the navigation; it turns false when the host refused
+      /* props.rail = { active(), subscribe() } says whether the HeyMogul rail (not the host rows) is the navigation; it turns false when the host refused
          the sidebar swap and main.jsx fell back to host rows. props.railLeftPanel is the pinned Apps panel, drawn inside THIS page's own region. */
       const railOn = React.useSyncExternalStore(props?.rail?.subscribe ?? hmRailNoSubscribe, props?.rail?.active ?? hmRailInactive, props?.rail?.active ?? hmRailInactive) === true
       const hmNativeClaimed = React.useRef(false)
-      /* How a page link to another destination switches destination: a host PANEL in native composition (the default below), the host's own `openView` in Session composition
-         (props.switchPanel, set by session-views.js: there the destinations are tabs of one Session, not panels). */
-      const nativeSwitch = typeof props?.switchPanel === 'function' ? props.switchPanel : target => { hostBridge().get('layout')?.selectPanel(target) }
+      /* How a page link to another destination switches destination: it selects the host PANEL of that destination. */
+      const nativeSwitch = target => { hostBridge().get('layout')?.selectPanel(target) }
       const hmRouteMemory = hmNativeMemory // one per browser tab (module scope below the factory): survives the panel remount a host row switch causes
       const hmScope = { workspaceId: hmRoute.workspaceId, locationId: hmRoute.locationId }
       const hmNavigate = path => {
@@ -1670,7 +1520,7 @@ function installKeyboardActivation() {
         try { if (window.location.hash === next) setHmHash(next); else window.location.hash = next } catch { setHmHash(next) }
       }
       React.useEffect(() => {
-        if (nativePanel === '' || !hmActive) return
+        if (nativePanel === '') return
         if (!hmNativeClaimed.current) {
           hmNativeClaimed.current = true
           // a deep link into this panel wins; otherwise return to where this destination was LAST left (same scope), else its front door
@@ -1681,19 +1531,13 @@ function installKeyboardActivation() {
         hmRouteMemory.remember(nativePanel, hmRoute)
         const target = targetPanelForRoute(nativePanel, hmRoute)
         if (target !== '') { try { nativeSwitch(target) } catch { /* the host refused (panel not registered): stay where we are */ } }
-      }, [nativePanel, hmActive, hmRoute.surfaceId, hmRoute.workspaceId, hmRoute.locationId])
-      const [hmPinned, setHmPinnedState] = React.useState(() => loadPinned(hmStorage))
-      const setHmPinned = next => { const clean = sanitizePinned(next); setHmPinnedState(clean); savePinned(hmStorage, clean) }
+      }, [nativePanel, hmRoute.surfaceId, hmRoute.workspaceId, hmRoute.locationId])
       useHostBridgeVersion()
       /* authUser() is read from storage on every render, so a sign-out that changes nothing in React state would leave the old identity on screen
          (the state signature is unchanged, so reload() does not re-render either). Bump this counter after any sign-out to repaint. */
       const [, bumpAuth] = React.useReducer(count => count + 1, 0)
-      const [tabRaw, setTabRaw] = React.useState('dashboard')
-      const tab = hmActive ? legacyTabFor(hmRoute) : tabRaw
-      const setTab = next => {
-        if (hmActive) hmNavigate(routeForTab(next, hmRoute))
-        else setTabRaw(next)
-      }
+      const tab = legacyTabFor(hmRoute)
+      const setTab = next => { hmNavigate(routeForTab(next, hmRoute)) }
       const [settingsSection, setSettingsSection] = React.useState('experts')
       /** 效能页点「补价目」带过来的模型名：跳到设置的成本面板并预填成空价目行。 */
       const [costSuggest, setCostSuggest] = React.useState([])
@@ -1842,7 +1686,7 @@ function installKeyboardActivation() {
       const renderLegacyPage = (tab, opts = {}) => (
         tab === 'board'
                   ? h('div', { className: 'flex min-h-0 flex-1 flex-col', 'data-board-page': '' },
-                      h(Board, { state, initialProject: opts.project ?? boardProject, initialIssue: boardIssue, rootType: opts.rootType ?? '', projection: hmActive, onWip: async (status, current) => { const raw = await promptDialog(`WIP limit for this column (0 = unlimited, max 50)`, { title: 'WIP limit', defaultValue: String(current) }); if (raw === null) return; const value = Math.min(50, Math.max(0, Math.trunc(Number(String(raw).trim()) || 0))); try { await api('/columns/wip', { status, wip: value }); toast(value === 0 ? 'WIP limit removed' : `WIP limit set to ${value}`); await reload() } catch (cause) { toast(cause instanceof Error ? cause.message : String(cause), 'error') } }, onCreate: () => setCreating(true), onChanged: reload, onMove: moveTask, onOpen: setOpenId }),
+                      h(Board, { state, initialProject: opts.project ?? boardProject, initialIssue: boardIssue, rootType: opts.rootType ?? '', projection: true, onWip: async (status, current) => { const raw = await promptDialog(`WIP limit for this column (0 = unlimited, max 50)`, { title: 'WIP limit', defaultValue: String(current) }); if (raw === null) return; const value = Math.min(50, Math.max(0, Math.trunc(Number(String(raw).trim()) || 0))); try { await api('/columns/wip', { status, wip: value }); toast(value === 0 ? 'WIP limit removed' : `WIP limit set to ${value}`); await reload() } catch (cause) { toast(cause instanceof Error ? cause.message : String(cause), 'error') } }, onCreate: () => setCreating(true), onChanged: reload, onMove: moveTask, onOpen: setOpenId }),
                     )
                   : tab === 'dashboard'
                     ? h(DashboardPage, { state, onOpenRequirement: () => setTab('requirements'), onOpenRelease: () => setTab('releases'), onOpenTask: setOpenId, onOpenBoard: filter => { setBoardIssue(String(filter?.issue ?? '')); setBoardProject(''); setTab('board') }, onOpenTarget: target => { if (target?.tab === 'settings') { setSettingsSection(String(target.section ?? 'health')); setTab('settings'); return } switchTab(String(target?.tab ?? 'board')) }, onOpenCases: () => setTab('cases') })
@@ -1852,13 +1696,9 @@ function installKeyboardActivation() {
                       ? h(CasesPage, { state, onOpenTask: setOpenId, onOpenBoard: () => switchTab('board') })
                     : tab === 'releases'
                       ? h(ReleasesPage, { state, focusRelease, onOpenTask: setOpenId })
-                    : tab === 'projects'
-                      ? h(ProjectsOverview, { state, focusProject, onOpenTask: setOpenId, onOpenBoard: (project, issue) => { setBoardProject(String(project ?? '')); setBoardIssue(String(issue ?? '')); setTab('board') }, onOpenSettings: () => { setSettingsSection('projects'); setTab('settings') } })
-                      : tab === 'analytics'
+                    : tab === 'analytics'
                         ? h(AnalyticsPage, { state, onOpenTask: setOpenId, onFixPrices: models => { setCostSuggest(Array.isArray(models) ? models : []); setSettingsSection('costs'); setTab('settings') } })
-                      : tab === 'market'
-                        ? h('div', { className: BODY, 'data-market-page': '' }, h(Market, { state, onChanged: reload }))
-                        : h('div', { className: BODY, 'data-settings-page': '' }, h(Settings, { key: hmActive ? `${hmRoute.query.section ?? ''}|${hmRoute.query.group ?? ''}` : 'classic', state, onChanged: reload, initialSection: hmActive && hmRoute.surfaceId === 'workspace-settings' && hmRoute.query.section ? hmRoute.query.section : settingsSection, onSection: setSettingsSection, suggestCosts: costSuggest, hostScope: hmScope, hostGroup: hmRoute.query.group ?? '', hostNavigate: hmNavigate }))
+                        : h('div', { className: BODY, 'data-settings-page': '' }, h(Settings, { key: `${hmRoute.query.section ?? ''}|${hmRoute.query.group ?? ''}`, state, onChanged: reload, initialSection: hmRoute.surfaceId === 'workspace-settings' && hmRoute.query.section ? hmRoute.query.section : settingsSection, onSection: setSettingsSection, suggestCosts: costSuggest, hostScope: hmScope, hostGroup: hmRoute.query.group ?? '', hostNavigate: hmNavigate }))
       )
       /* ── controls that used to live ONLY in the old top bar, now in the HeyMogul chrome ───────────────────────
          Same handlers, same permission boundaries: sign in opens the existing login overlay (no new login), sign out calls the same
@@ -1891,20 +1731,9 @@ function installKeyboardActivation() {
         { id: 'export-tasks', label: 'Export cards CSV', hint: 'The cards on the board; opens directly in Excel', href: '/studio-api/export/tasks.csv' },
         { id: 'export-requirements', label: 'Export requirements CSV', hint: 'Requirements and exit-gate status', href: '/studio-api/export/requirements.csv' },
       ]
-      const hmHostActions = hostMenuModel(hostBridge(), hmScope).map(row => ({ ...row, onSelect: () => { void runHostEntry(row.id) } }))
       const hmAppearance = { value: theme, options: THEMES.map(([id, label]) => ({ id, label })), onChange: next => setTheme(setThemeName(next)) }
       const hmHeaderExtras = h(React.Fragment, null,
         h(RunTray, { state, onOpenTask: id => setOpenId(id) }),
-        /* Session composition only (props.workbench): the host right drawer beside the page, opened on the Inspector. */
-        typeof props?.workbench?.open === 'function'
-          ? h(Button, {
-              variant: 'ghost',
-              size: 'sm',
-              'data-hm-open-workbench': '',
-              title: 'Open the host right drawer on the Inspector (the card that is open in this page)',
-              onClick: () => { const opened = props.workbench.open(); if (opened?.ok === false) toast(opened.message ?? 'The host right drawer is not available here.', 'error') },
-            }, 'Open workbench')
-          : null,
         (state.integrations?.broken ?? 0) > 0
           ? h(Button, {
               variant: 'ghost',
@@ -1948,178 +1777,10 @@ function installKeyboardActivation() {
         h('style', null, CSS),
         h(DialogHost, null),
         h(ToastHost, null),
-        hmActive ? null : h('div', {
-          className: 'flex-none border-b border-amber-200 bg-amber-50 px-4 py-1 text-xs font-semibold text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200',
-          role: 'note',
-          'data-hm-dev-fallback': '',
-        }, 'DEVELOPMENT FALLBACK: classic DSH layout, enabled only by the hm.demo.shell = "classic" browser key. This is not the HeyMogul experience; remove the key to leave it.'),
-        hmActive ? null : h('div', { className: TOPBAR, 'data-topbar': '' },
-          h('div', { className: TOPBAR_ROW },
-            h('div', { className: BRAND, 'data-brand': '' },
-              h('span', { className: BRAND_MARK, 'aria-hidden': 'true' }, '◈'),
-              h('div', { className: 'flex min-w-0 flex-col' },
-                h('div', { className: TOPBAR_TITLE }, state.config.board.title),
-                h('div', { className: TOPBAR_SUB, title: `Data version rev ${state.revision} (increments on every write)` }, `${state.tasks.length} cards · updated ${fmtTime(state.updatedAt)}`),
-              ),
-            ),
-            h('div', { className: TOPBAR_ACTIONS, 'data-head-actions': '' },
-              h(RunTray, { state, onOpenTask: id => setOpenId(id) }),
-              authUser() === null
-                ? h(ChipField, {
-                    variant: 'lime',
-                    'data-on': '1',
-                    title: `When LDAP is not configured the platform runs as the super admin by default and no sign-in is needed; write actions and audit logs are recorded under it${state.config.localAuth?.mustChange === true ? '. The default password admin is still in use, please change it in "Settings → Unified sign-in"' : ''}`,
-                  }, `Super admin ${state.config.localAuth?.username ?? 'admin'}${state.config.localAuth?.mustChange === true ? ' · default password' : ''}`)
-                : h(ChipField, { title: `Signed in: ${authUser()?.id ?? ''}${authUser()?.source === 'local' && state.config.localAuth?.mustChange === true ? ' (still the default password; change it in "Settings → Unified sign-in")' : ''}` }, `${authUser()?.name ?? authUser()?.id}${authUser()?.source === 'local' && state.config.localAuth?.mustChange === true ? ' · default password' : ''}`),
-              authUser() === null
-                ? h(Button, { variant: 'ghost', size: 'sm', title: 'Sign in with a directory account or the local super admin account', 'data-action': 'login', onClick: () => setShowLogin(true) }, 'Sign in')
-                : tipOf('Sign out of the current account (returns to the super admin identity)', h(Button, {
-                    variant: 'ghost',
-                    size: 'sm',
-                    'data-action': 'logout',
-                    onClick: signOut,
-                  }, 'Sign out')),
-              (() => {
-                const Seg = kit('SegGroup')
-                const options = THEMES.map(([id, label]) => ({ id, label }))
-                if (Seg !== null) {
-                  return h(Seg, { value: theme, onChange: next => setTheme(setThemeName(next)), options })
-                }
-                return h('div', { className: SEG_GROUP, 'data-seg': 'theme', title: 'Display mode; "System" follows the host UI light/dark first, and falls back to the operating system when the host gives no signal' },
-                  THEMES.map(([id, label]) => h('button', {
-                    key: id,
-                    type: 'button',
-                    className: (theme === id ? TAB_ON : TAB_OFF) + ' rounded-md py-1',
-                    'data-on': theme === id ? '1' : '0',
-                    'data-theme-option': id,
-                    onClick: () => setTheme(setThemeName(id)),
-                  }, label)),
-                )
-              })(),
-              /* 低频动作收进「⋯」：用原生 <details>，展开/收起与键盘都交给浏览器，
-                 不引入状态，也不会和宿主的 Esc / 焦点逻辑打架。 */
-              h('details', { className: 'relative', 'data-more': '' },
-                h('summary', { className: 'flex h-8 cursor-pointer list-none items-center rounded-lg px-2 text-body-2-medium text-text-secondary hover:bg-background-secondary-default [&::-webkit-details-marker]:hidden', title: 'More actions' }, '⋯'),
-                h('div', { className: MENU_SHELL, role: 'menu' },
-                  h('button', { type: 'button', role: 'menuitem', className: MENU_ROW, 'data-action': 'refresh', onClick: () => void reload() }, 'Refresh data'),
-                  h('button', { type: 'button', role: 'menuitem', className: MENU_ROW, 'data-hm-heymogul-toggle': '', title: 'Leave the development fallback and return to the HeyMogul layout', onClick: () => setShellMode('heymogul') }, 'Leave development fallback'),
-                  h('a', {
-                    className: MENU_ROW,
-                    role: 'menuitem',
-                    href: '/studio-api/export/tasks.csv',
-                    title: 'Export the cards on the board as CSV (opens directly in Excel)',
-                  }, 'Export cards CSV'),
-                  h('a', {
-                    className: MENU_ROW,
-                    role: 'menuitem',
-                    href: '/studio-api/export/requirements.csv',
-                    title: 'Export requirements and exit gate status as CSV',
-                  }, 'Export requirements CSV'),
-                )),
-              (state.integrations?.broken ?? 0) > 0
-                ? h(Button, {
-                    variant: 'ghost',
-                    size: 'sm',
-                    // 集成异常是错误语义：边框/文字/底色统一用 rose；以前是 ghost 按钮里套 rose chip，
-                    // 键盘聚焦时外圈还是主题蓝，蓝框配红字，看着像两个互不相干的信号。
-                    className: '!border !border-status-rose-text/40 !bg-status-rose-background !text-status-rose-text hover:!bg-status-rose-background/80 focus-visible:!ring-status-rose-text',
-                    'data-integration-alert': String(state.integrations.broken),
-                    title: (state.integrations.channels ?? []).filter(item => item.state === 'error').map(item => `${item.label}: ${item.lastError}`).join('\n'),
-                    onClick: () => { setTab('settings'); setSettingsSection('health') },
-                  }, `Integration errors ${state.integrations.broken}`)
-                : null,
-              h('div', { className: 'relative', 'data-new-menu': '' },
-                h(Button, {
-                  variant: 'primary',
-                  size: 'sm',
-                  'data-action': 'new',
-                  'aria-haspopup': 'menu',
-                  'aria-expanded': newMenu ? 'true' : 'false',
-                  onClick: event => { event.stopPropagation(); setNewMenu(value => !value) },
-                }, '+ New'),
-                newMenu
-                  ? h('div', {
-                    role: 'menu',
-                    className: MENU_SHELL,
-                    onClick: event => event.stopPropagation(),
-                  },
-                    h('button', { type: 'button', role: 'menuitem', className: MENU_BLOCK, title: 'Create a requirement first, then split cards by feature point', onClick: () => { setNewMenu(false); setTab('requirements'); setNewReq(count => count + 1) } },
-                      h('span', { className: MENU_BLOCK_TITLE }, 'New requirement'),
-                      h('span', { className: C1 }, 'Requirement → feature points → split into cards'),
-                    ),
-                    h('button', { type: 'button', role: 'menuitem', className: MENU_BLOCK, title: 'Create a card directly on the board', onClick: () => { setNewMenu(false); setTab('board'); setCreating(true) } },
-                      h('span', { className: MENU_BLOCK_TITLE }, 'New task'),
-                      h('span', { className: C1 }, 'Create a card directly on the board'),
-                    ),
-                    h('button', { type: 'button', role: 'menuitem', className: MENU_BLOCK, title: 'Create cards from a structured Markdown spec (.md) or a .zip of specs', onClick: () => { setNewMenu(false); setTab('requirements'); setImportSpec(count => count + 1) } },
-                      h('span', { className: MENU_BLOCK_TITLE }, 'Import spec (.md / .zip)'),
-                      h('span', { className: C1 }, 'Preview, then create cards from a Markdown spec'),
-                    ),
-                  )
-                  : null,
-              ),
-            ),
-          ),
-          h('div', { className: HEAD_TABS, 'data-head-tabs': '' },
-            (() => {
-              const Tabs = kit('TabsBar')
-              const items = [
-                { id: 'dashboard', label: 'Dashboard', hint: 'What to look at today: in progress, overdue, blocked, bug SLA overdue, blocked at exit gate' },
-                { id: 'board', label: 'Board', hint: 'Advance cards by column; open a card to see the plan, deliverables, tests and discussion' },
-                { id: 'requirements', label: 'Requirements', hint: 'Requirements, feature points, traceability matrix and requirement-level exit gate' },
-                { id: 'cases', label: 'Test Cases', hint: 'Cross-card test case overview: who is running, latest results, which requirement they belong to' },
-                { id: 'releases', label: 'Releases', hint: 'Release list, release gate, staged rollout and deployment records' },
-                { id: 'projects', label: 'Projects', hint: 'Business projects, iterations and the code directory of each service' },
-                { id: 'analytics', label: 'Insights', hint: 'Cycle time distribution, time per column, team load, rework and AI cost' },
-                { id: 'settings', label: 'Settings', hint: 'Columns, models, auto-dispatch, integrations, permissions, backup' },
-              ]
-              // 有 TabsBar（BoardUI 的 role=tab 实现）就用它；单文件产物走下面的等价降级。
-              if (Tabs !== null) {
-                return h(Tabs, { items, value: tab, onChange: switchTab })
-              }
-              return h('div', { role: 'tablist', className: 'flex flex-wrap items-center gap-1 border-b border-separator-border' },
-                items.map(item => h('button', {
-                  key: item.id,
-                  type: 'button',
-                  role: 'tab',
-                  'aria-selected': tab === item.id ? 'true' : 'false',
-                  'data-tab': item.id,
-                  className: tab === item.id ? TAB_ON : TAB_OFF,
-                  'data-on': tab === item.id ? '1' : '0',
-                  onClick: () => switchTab(item.id),
-                }, item.label)),
-              )
-            })(),
-            h('div', { className: 'flex-1' }),
-            h('span', { className: HEAD_STAT },
-              tab === 'dashboard'
-                ? 'What to look at today: risks · flow · to-dos'
-                : tab === 'board'
-                ? `${(state.config.experts ?? []).filter(expert => expert.enabled !== false).length} Experts · ${(state.config.teams ?? []).length} Teams`
-                : tab === 'requirements'
-                  ? `${(state.requirements ?? []).length} requirements · ${state.tasks.filter(task => (task.requirementId ?? '') === '').length} cards without a requirement`
-                  : tab === 'releases'
-                    ? `${(state.releases ?? []).length} releases · ${state.tasks.filter(task => (task.releaseId ?? '') !== '').length} cards attached to a release`
-                  : tab === 'projects'
-                    ? `${(state.config.projects ?? []).length} projects`
-                    : tab === 'cases'
-                      ? `${(state.tasks ?? []).reduce((sum, task) => sum + (task.caseSummary?.total ?? 0), 0)} test cases · click a row to jump back to the card`
-                    : tab === 'analytics'
-                      /* 这个位置在别的页签给的是数据事实（N 位专家 / N 条需求），效能页以前给的是一串分类名词，
-                         既没有信息量，还会让人以为这页只有通过率/返工/周期（评审 P2-3）。 */
-                      ? `${state.tasks.length} cards · ${state.tasks.filter(task => task.status === 'done').length} done · if stuck, look at "Needs attention now"`
-                    : tab === 'settings'
-                      ? 'Changes take effect immediately; Skills and Experts are stored in ~/.dsh'
-                      : 'Internal plugin marketplace'),
-          ),
-        ),
-        hmActive
-          ? h(HeyMogulShell, {
+        h(HeyMogulShell, {
               route: hmRoute,
               navigate: hmNavigate,
               badges: railBadges(),
-              pinned: hmPinned,
-              onPinnedChange: setHmPinned,
               createActions: hmCreateActions,
               onOpenPalette: () => { setPaletteAction(null); setPaletteOpen(true) },
               theme: resolvedTheme,
@@ -2127,17 +1788,13 @@ function installKeyboardActivation() {
               identity: hmIdentity,
               authActions: hmAuthActions,
               workspaceActions: hmWorkspaceActions,
-              hostActions: hmHostActions,
-              composition: nativePanel !== '' ? 'native' : undefined,
-              /* The universal right workbench (hm/workbench-views.js) on every HeyMogul page in the shell / native / rail compositions; NOT in session composition, where the host right drawer
-                 is the workbench (session-views.js passes props.workbench.open(), and a future `workbenchHost` marks the same thing). */
-              workbench: !props?.workbenchHost && typeof props?.workbench?.open !== 'function',
+              /* The universal right workbench (hm/workbench-views.js) on every HeyMogul page. */
+              workbench: true,
               railMode: railOn,
               railPanel: railOn && typeof props?.railLeftPanel === 'function' ? h(props.railLeftPanel, { route: hmRoute, navigate: path => hmNavigate(path), scope: hmScope }) : undefined,
               hostPanel: { availability: hostBridge().availability('host-sidebar-toggle'), toggle: () => { hostBridge().run('host-sidebar-toggle') } },
               appearance: hmAppearance,
-            }, errorBanner, renderHmContent())
-          : h(React.Fragment, null, errorBanner, renderLegacyPage(tab)),
+            }, errorBanner, renderHmContent()),
         paletteOpen
           ? h(Palette, {
               state,
@@ -2168,7 +1825,7 @@ function installKeyboardActivation() {
           : null,
         /* key=id：切换卡片时强制重新挂载，否则 draft/plan/comment 这些本地 state 会沿用上一张卡的值 ——
            表现是在 B 卡里看到 A 卡的标题，点保存把 A 的标题写到 B 上。 */
-        openTask !== null ? h(Drawer, { key: openTask.id, task: openTask, state, hmDetail: hmActive, hmRoute: hmActive ? hmRoute : null, hmNavigate: hmActive ? hmNavigate : null, onClose: () => setOpenId(null), onChanged: reload, onOpenTask: id => setOpenId(id), onOpenRequirement: id => { setOpenId(null); setFocusReq({ id, at: Date.now() }); setTab('requirements') } }) : null,
+        openTask !== null ? h(Drawer, { key: openTask.id, task: openTask, state, hmDetail: true, hmRoute, hmNavigate, onClose: () => setOpenId(null), onChanged: reload, onOpenTask: id => setOpenId(id), onOpenRequirement: id => { setOpenId(null); setFocusReq({ id, at: Date.now() }); setTab('requirements') } }) : null,
         creating ? h(NewTaskDialog, { state, onClose: () => setCreating(false), onCreated: reload }) : null,
         showLogin
           ? h(LoginGateView, {

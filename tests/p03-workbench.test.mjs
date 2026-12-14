@@ -538,7 +538,7 @@ test('shell: anything but workbench === true mounts NONE of it (session composit
 
 /* ── structural pins ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── */
 
-test('structure: shell.js mounts the three components ONLY behind the workbench prop; client.src.js sets it, off in session composition', () => {
+test('structure: shell.js mounts the three components ONLY behind the workbench prop; client.src.js sets it on every page (the session composition that turned it off is retired, D22)', () => {
   const shell = read('web/src/studio/hm/shell.js')
   assert.match(shell, /const wbOn = workbench === true/)
   assert.equal((shell.match(/wbOn \? h\(Workbench(?:Toggle|Panel|Pill)\b/g) ?? []).length, 3, 'toggle, panel and pill, each guarded by wbOn')
@@ -546,7 +546,8 @@ test('structure: shell.js mounts the three components ONLY behind the workbench 
   assert.match(shell, /workbenchEscapeCloses\(/)
   assert.match(shell, /import \{ [^}]*WorkbenchPanel[^}]*\} from '\.\/workbench-views\.js'/)
   const client = read('client.src.js')
-  assert.match(client, /workbench: !props\?\.workbenchHost && typeof props\?\.workbench\?\.open !== 'function'/)
+  assert.match(client, /workbench: true,/)
+  assert.ok(!/workbenchHost|props\?\.workbench\?\.open/.test(client), 'no host-drawer switch is left')
   assert.match(client, /h\(HeyMogulShell, \{[\s\S]{0,1800}workbench: /)
   const toggleAt = shell.indexOf('h(WorkbenchToggle'), createAt = shell.indexOf('createMenu(),\n')
   assert.ok(toggleAt > createAt && toggleAt - createAt < 200, 'the toggle sits right after createMenu() in the header')

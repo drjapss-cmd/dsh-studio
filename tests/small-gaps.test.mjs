@@ -48,9 +48,3 @@ test('markDuplicate 后端也认编号（脚本传 BUG-001 不该找不到）', 
     rmSync(dir, { recursive: true, force: true })
   }
 })
-
-test('projects page: with more than 5 iterations it must say "N more"', () => {
-  const page = source('web/src/studio/pages/projects.js')
-  assert.match(page, /data-iteration-more/)
-  assert.match(page, /\$\{iterations\.length - 5\} more iterations/)
-})

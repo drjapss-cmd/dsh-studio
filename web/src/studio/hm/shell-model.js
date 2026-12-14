@@ -1,14 +1,14 @@
 /* Pure decisions of the HeyMogul shell (no React, no DOM, no BoardUI), so Node tests cover them and shell.js only renders.
 
-   Everything the shell has to DECIDE lives here: which layout a width gives, what the synthetic-data badge says, what a badge's accessible
-   name is, which path a rail item / scope switch / account entry opens, and which rows the account menu has. */
+   Everything the shell has to DECIDE lives here: which layout a width gives, what the synthetic-data badge says, which path a scope switch /
+   account entry opens, and which rows the account menu has. */
 
 import { ACCOUNT_MENU, activeRailId, CORE_RAIL, OVERFLOW_MODULES } from './nav.js'
 import { buildPath, surfaceById, withScope } from './routes.js'
 import { findLocation, findWorkspace, firstLocationOf } from './scope.js'
 
 /* Widths are the SHELL'S OWN width (the panel sits inside the dsh page, so the window width says nothing about it). */
-export const MOBILE_MAX_WIDTH = 640 // below this the shell uses the mobile layout (bottom nav)
+export const MOBILE_MAX_WIDTH = 640 // below this the shell uses the mobile layout (compact header, scope sheet)
 export const WIDE_MIN_WIDTH = 1100 // at/above this: full synthetic sentence, wordmark, route path pill, workspace tier chip
 export const WIDE_WITH_EXTRAS_MIN_WIDTH = 1360 // with `headerExtras` the full sentence needs more room before it would crowd the Create button
 export const PHONE_FRAME_WIDTH = 390 // the Phone preview frame
@@ -63,16 +63,6 @@ export function badgeText(count) {
   return n > 99 ? '99+' : String(n)
 }
 
-/** Accessible name of a rail / bottom-nav item. The count is spoken with a word, never colour alone: "Inbox, 2 need you", "Chat, 3 unread". */
-export function badgeLabel(item) {
-  const label = String(item?.label ?? '')
-  const text = badgeText(item?.badge)
-  if (text === '') return label
-  if (item?.id === 'inbox') return `${label}, ${text} need you`
-  if (item?.id === 'chat') return `${label}, ${text} unread`
-  return `${label}, ${text} new`
-}
-
 /** Canonical path for a destination inside the route's CURRENT scope. */
 export function railPath(route, surfaceId, query = {}) {
   return buildPath({ workspaceId: route.workspaceId, locationId: route.locationId, surfaceId, query })
@@ -92,10 +82,10 @@ export function scopeSwitchPath(route, workspaceId, locationId) {
   return withScope(route, workspaceId, location.id)
 }
 
-/** Which rail entry is highlighted: { activeId: core/pinned id | 'more' | '', moreActive }. */
-export function railActiveState(route, pinned = []) {
+/** Which rail entry is highlighted: { activeId: core id | 'more' | '', moreActive }. (No pin preferences since D22: a More module is never a rail item.) */
+export function railActiveState(route) {
   const railId = route?.surface?.rail ?? surfaceById(route?.surfaceId)?.rail ?? ''
-  const activeId = activeRailId(railId, pinned)
+  const activeId = activeRailId(railId)
   return { activeId, moreActive: activeId === 'more' }
 }
 
@@ -139,25 +129,6 @@ export function sanitizeActions(list) {
   return out
 }
 
-/** Rows of the 'DSH host' group (from hostMenuModel): id, label, hint, and — when the host cannot do it right now — the visible reason. A row with a reason never calls onSelect. */
-export function sanitizeHostActions(list) {
-  if (!Array.isArray(list)) return []
-  const seen = new Set()
-  const out = []
-  for (const entry of list) {
-    const id = text(entry?.id)
-    const label = text(entry?.label)
-    if (id === '' || label === '' || seen.has(id)) continue
-    seen.add(id)
-    const disabledReason = text(entry?.disabledReason)
-    out.push({ id, label, hint: text(entry?.hint), disabledReason, disabled: disabledReason !== '', onSelect: typeof entry?.onSelect === 'function' ? entry.onSelect : undefined })
-  }
-  return out
-}
-
-export const HOST_GROUP_TITLE = 'DSH host'
-export const HOST_GROUP_NOTE = 'Opens the DSH app\'s own pages'
-
 /** The DSH session identity line: { label, title, tone: 'admin'|'user', toneLabel } or null. */
 export function identityModel(identity) {
   const label = text(identity?.label)
@@ -187,39 +158,20 @@ export function radioKeyTarget(count, index, key) {
 }
 
 /** Everything the account menu / mobile sheet adds beyond the demo persona, normalised. Absent props yield empty groups; `groups` is the render order. */
-export function accountModel({ identity, authActions, workspaceActions, appearance, hostActions } = {}) {
+export function accountModel({ identity, authActions, workspaceActions, appearance } = {}) {
   const model = {
     identity: identityModel(identity),
     authActions: sanitizeActions(authActions),
-    hostActions: sanitizeHostActions(hostActions),
     workspaceActions: sanitizeActions(workspaceActions),
     appearance: appearanceModel(appearance),
     rows: accountMenuModel(),
   }
-  model.groups = ['persona', model.identity ? 'identity' : '', model.authActions.length > 0 ? 'auth' : '', 'settings', model.hostActions.length > 0 ? 'host' : '', model.workspaceActions.length > 0 ? 'workspace' : '', model.appearance ? 'appearance' : ''].filter(Boolean)
+  model.groups = ['persona', model.identity ? 'identity' : '', model.authActions.length > 0 ? 'auth' : '', 'settings', model.workspaceActions.length > 0 ? 'workspace' : '', model.appearance ? 'appearance' : ''].filter(Boolean)
   return model
 }
 
 /** `color-scheme` for the shell root from the resolved Studio theme. Anything but 'dark' is light. */
 export const colorSchemeFor = theme => (theme === 'dark' ? 'dark' : 'light')
-
-/** The mobile bottom nav keeps 44px targets; below this width it scrolls horizontally (with snap) instead of shrinking them. */
-export function mobileNavNeedsScroll(width, count = 7) {
-  const measured = finiteWidth(width)
-  return measured !== undefined && measured < count * MIN_TARGET + 8
-}
-
-/** Max height for a menu anchored at the bottom of the rail so it never runs past the top of the shell: the room above the anchor's bottom edge. */
-export function menuMaxHeight({ rootTop, anchorBottom, margin = 8, min = 120 }) {
-  const room = Number(anchorBottom) - Number(rootTop) - margin
-  return Number.isFinite(room) ? Math.max(min, Math.floor(room)) : null
-}
-
-/** Pin-toggle labelling for a More entry. The accessible NAME stays constant (aria-pressed carries the state); the title is the prototype's wording. */
-export function pinToggleModel(item) {
-  const pinned = item?.pinned === true
-  return { pressed: pinned, title: pinned ? 'Unpin from rail' : 'Pin to rail', ariaLabel: `Pin ${item?.label ?? ''} to rail`.trim() }
-}
 
 /** Escape closes an open menu / sheet and returns focus to its trigger. */
 export const closesMenu = key => key === 'Escape' || key === 'Esc'

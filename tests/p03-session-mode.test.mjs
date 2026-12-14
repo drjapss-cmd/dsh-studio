@@ -39,18 +39,15 @@ test('one view per destination, derived from the single destination list: ids, l
   assert.equal(hmViewForPanel('hm-team').label, 'Team')
 })
 
-test('the mode is OPT-IN like the others: ?hmNav=session is remembered, the default is the RAIL layout (owner decision 2026-12-13), native is unchanged', () => {
-  assert.deepEqual([...NAV_MODES], ['shell', 'native', 'session', 'rail'])
-  const kept = memoryStore()
-  assert.equal(resolveNavMode({ search: '', storage: kept }), 'rail', 'the default is the Rail composition')
-  assert.equal(resolveNavMode({ search: '?hmNav=session', storage: kept }), 'session')
-  assert.equal(kept.map.get(NAV_KEY), 'session')
-  assert.equal(resolveNavMode({ search: '', storage: kept }), 'session', 'remembered')
-  assert.equal(resolveNavMode({ search: '?hmNav=native', storage: kept }), 'native', 'native still works and replaces the memory')
-  assert.equal(resolveNavMode({ search: '?hmNav=shell', storage: kept }), 'shell', 'the reference shell is still reachable on request')
+test('the Session composition is RETIRED (D22): it is not a selectable mode, ?hmNav=session and a stored "session" resolve to the rail, and the pure predicate still answers for the retired value', () => {
+  assert.deepEqual([...NAV_MODES], ['rail'])
+  const kept = memoryStore({ [NAV_KEY]: 'session' })
+  assert.equal(resolveNavMode({ search: '', storage: kept }), 'rail', 'a stored session value cannot switch the layout')
+  assert.equal(resolveNavMode({ search: '?hmNav=session', storage: kept }), 'rail')
+  assert.equal(kept.map.get(NAV_KEY), 'session', 'nothing is written or cleared')
   assert.equal(resolveNavMode({ search: '?hmNav=sessions', storage: memoryStore() }), 'rail', 'a near miss never switches anything')
   assert.equal(hmIsSessionMode('session'), true)
-  for (const other of ['shell', 'native', '', undefined]) assert.equal(hmIsSessionMode(other), false)
+  for (const other of ['shell', 'native', 'rail', '', undefined]) assert.equal(hmIsSessionMode(other), false)
 })
 
 test('the persisted view preference is merged, never replaced: the composer draft that lives in the same record survives; garbage becomes a clean record', () => {
@@ -397,76 +394,42 @@ test('drawer bodies: the Inspector reads the address and /studio-api/state; Side
 
 const FORBIDDEN_SEATS = ['sidebar', 'conversation.session.header.corner', 'rightbar', 'rightbar.session', 'shell.leading', 'shell.bottom', 'sidebar.workspaces', 'sidebar.settings', 'sidebar.brand.mark', 'sidebar.brand.name', 'conversation.session.header', 'conversation.header']
 
-function sessionBranch() {
+test('main.jsx no longer registers the session composition at all (D22): no session import, no conversation.view / drawer-tab registration, no seat of the session branch', () => {
   const source = read('web/src/main.jsx')
-  // SHELVED (D20): the branch is kept but statically dead so the modules stop being bundled; the pins below still describe what it registers when enabled.
-  const start = source.indexOf('if (!HM_SESSION_SHELVED && hmIsSessionMode(navMode)) {')
-  const end = source.indexOf("} else if (navMode === 'native') {")
-  assert.ok(start > 0 && end > start, 'the session branch exists and precedes the native branch')
-  return source.slice(start, end)
-}
-
-test('main.jsx registers the session composition in the documented list / keyed seats only, one row + one main key per destination, one view per destination, three drawer bodies', () => {
-  const source = read('web/src/main.jsx')
-  const branch = sessionBranch()
-  assert.match(branch, /for \(const view of HM_SESSION_VIEWS\) \{/, 'one view per destination, from the single list')
-  assert.match(branch, /ctx\.slots\.register\(\{ name: 'conversation\.view', id: view\.id, order: view\.order, label: view\.label \}, View\)/)
-  assert.match(branch, /for \(const panel of NATIVE_PANELS\) \{/, 'one left row per destination')
-  assert.match(branch, /ctx\.slots\.register\(\{ name: 'main', key: panel\.id \}, Panel\)/, 'the row\'s main key is keyed by the destination id')
-  assert.match(branch, /ctx\.slots\.register\(\{ name: 'sidebar\.panellist', id: panel\.id, order: panel\.order, label: \(\) => panel\.label \}, Icon\)/, 'the row has the SAME id, the declared order and the label')
-  assert.match(branch, /createNativeIcon\(h, panel, badges\[panel\.rail\] \?\? 0\)/, 'badges are drawn inside the row icon')
-  assert.match(branch, /for \(const tab of HM_DRAWER_TABS\) \{/)
-  assert.match(branch, /ctx\.slots\.register\(\{ name: 'sidebar\.right\.pane\.tab', key: tab\.id \}, Body\)/)
-  assert.match(branch, /createBridge\(studio, hostReact, \{ pageProps: \{[^}]*nativePanel: view\.panelId, switchPanel: hmSwitchPanelFor\(holder\), workbench: \{ open: \(\) => runtime\.openWorkbench\(\) \}/, 'the EXISTING page through the EXISTING bridge')
-  assert.match(branch, /hmWhenServices\(sessionServices, \['uiConversation'\], \(\) => runtime\.registerViews\(\)\)/)
-  assert.match(branch, /hmWhenServices\(sessionServices, \['sidebarRightTabs'\], \(\) => runtime\.registerDrawerTabs\(\)\)/)
-  assert.match(branch, /runtime\.reactivate\(\)/, 'activation is re-run on every page load')
-  // the whole set of slot names registered by the branch, nothing else
-  const names = new Set([...branch.matchAll(/name: '([^']+)'/g)].map(match => match[1]))
-  assert.deepEqual([...names].sort(), ['conversation.view', 'main', 'sidebar.panellist', 'sidebar.right.pane.tab'])
-  // the reference and native registrations are intact
-  assert.match(source, /\} else if \(navMode === 'native'\) \{/)
-  assert.match(source, /\} else \{\s*disposers\.push\(ctx\.slots\.inject\('main', \(\) => ctx\.slots\.register\(\s*\{ name: 'main', key: 'studio' \}, StudioBridge,/)
-  assert.match(source, /\{ name: 'sidebar\.panellist', id: 'studio', order: 12, label: \(\) => 'Studio' \}, studio\.StudioIcon/)
-  assert.match(source, /if \(navMode === 'native' && typeof window !== 'undefined' && String\(window\.location\.hash\)\.startsWith\(HASH_PREFIX\)\)/, 'the native deep-link retry stays native-only')
+  assert.ok(!/session-(mode|runtime|views)|HM_SESSION|HM_DRAWER_TABS|hmWhenServices|createSessionRuntime|createHmViewRequests/.test(source), 'nothing from the session modules is imported or used')
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
+  for (const name of ['conversation.view', 'sidebar.right.pane.tab']) assert.ok(!code.includes(`'${name}'`), `main.jsx registers nothing in ${name}`)
 })
 
-test('never registers in a forbidden single seat: not in the session branch, and the runtime and view modules do not touch slots at all', () => {
-  const branch = sessionBranch()
-  for (const seat of FORBIDDEN_SEATS) {
-    assert.ok(!new RegExp(`name: '${seat.replace(/\./g, '\\.')}'`).test(branch), `session branch registers in the single-occupant seat "${seat}"`)
-    assert.ok(!new RegExp(`['"]${seat.replace(/\./g, '\\.')}['"]`).test(branch.replace(/\/\*[\s\S]*?\*\//g, '')), `session branch mentions the seat "${seat}" outside a comment`)
-  }
+test('never registers in a forbidden single seat: the retired runtime and view modules do not touch slots at all', () => {
   for (const file of ['web/src/studio/hm/session-runtime.js', 'web/src/studio/hm/session-views.js', 'web/src/studio/hm/session-mode.js']) {
     const code = read(file).replace(/\/\*[\s\S]*?\*\//g, '')
     assert.ok(!/\.slots\b|slots\.register|slots\.inject/.test(code), `${file} must not register slots (main.jsx owns the registrations)`)
     for (const seat of FORBIDDEN_SEATS) assert.ok(!code.includes(`'${seat}'`), `${file} names the seat ${seat}`)
   }
-  assert.ok(!/registerSettings|settings\.section/.test(branch))
 })
 
-test('the page learns it is in Session composition only through props: switchPanel (the host\'s openView) and workbench; the default switch is the untouched host panel switch', () => {
+test('the page no longer learns about a Session composition: no switchPanel / workbench-open props, no Open workbench action; the panel switch is the host panel switch', () => {
   const page = read('client.src.js')
-  assert.match(page, /const nativeSwitch = typeof props\?\.switchPanel === 'function' \? props\.switchPanel : target => \{ hostBridge\(\)\.get\('layout'\)\?\.selectPanel\(target\) \}/)
+  assert.match(page, /const nativeSwitch = target => \{ hostBridge\(\)\.get\('layout'\)\?\.selectPanel\(target\) \}/)
   assert.match(page, /if \(target !== ''\) \{ try \{ nativeSwitch\(target\) \} catch/)
-  assert.match(page, /typeof props\?\.workbench\?\.open === 'function'/, 'the Open workbench action exists only when the composition offers a drawer')
-  assert.match(page, /'data-hm-open-workbench': ''/)
-  assert.match(page, /composition: nativePanel !== '' \? 'native' : undefined/, 'the shell draws no second rail in either host composition')
+  assert.ok(!/props\?\.switchPanel|props\?\.workbench\?\.open|data-hm-open-workbench|workbenchHost/.test(page))
 })
 
 test('the new test is registered in package.json and the docs describe the mode and its caveats', () => {
   const pkg = JSON.parse(read('package.json'))
   assert.match(pkg.scripts.test, /tests\/p03-session-mode\.test\.mjs/)
   const doc = read('docs/HOST-NATIVE-COMPOSITION.md')
-  assert.match(doc, /## Session composition \(\?hmNav=session\)/)
+  assert.match(doc, /## Session composition \(retired, D22\)/)
   for (const phrase of ['opt-in', 'New Session', 'composer', 'Trajectory', 'truncate', '… menu', 'highlighted']) assert.ok(doc.includes(phrase), `docs mention: ${phrase}`)
   assert.ok(panelIdForRoute(parsePath('/w/ws-heymogul/l/loc-qa-sandbox/inbox')) === 'hm-inbox')
 })
 
 
-test('the Session composition is SHELVED from the bundle (D20): the branch is gated by the statically-true constant so rollup drops session-* from client.js, and the source is retained', () => {
+test('the Session composition is RETIRED from the bundle (D22, was shelved by D20): no statically-dead branch is left in main.jsx, the session-* source is kept on disk (not bundled, not selectable)', () => {
   const source = read('web/src/main.jsx')
-  assert.match(source, /const HM_SESSION_SHELVED = true/, 'one constant flips it back')
-  assert.match(source, /if \(!HM_SESSION_SHELVED && hmIsSessionMode\(navMode\)\)/, 'the branch is statically dead')
+  assert.ok(!/HM_SESSION_SHELVED/.test(source), 'the shelving constant is gone with the branch it guarded')
   for (const file of ['session-mode.js', 'session-runtime.js', 'session-views.js']) assert.ok(existsSync(new URL(`../web/src/studio/hm/${file}`, import.meta.url)), `${file} is kept on disk`)
+  const importers = ['web/src/main.jsx', 'client.src.js', 'web/src/bridge.jsx'].filter(file => /session-(mode|runtime|views)/.test(read(file)))
+  assert.deepEqual(importers, [], 'nothing that is bundled imports a session module')
 })

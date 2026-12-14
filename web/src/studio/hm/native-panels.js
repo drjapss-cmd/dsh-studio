@@ -1,4 +1,7 @@
-/* HOST-NATIVE composition of the HeyMogul destinations (owner architecture correction 2026-12-13).
+/* HOST-NATIVE panels of the HeyMogul destinations (owner architecture correction 2026-12-13).
+
+   Since D22 the RAIL is the only composition: these panels are the `main` keys the rail selects and, only when the rail's sidebar swap is impossible, the rows of the fallback
+   (`registerNativeRows` in main.jsx).
 
    The DSH host already owns the left navigation: `sidebar.panellist` rows (expanded) that become a 56px icon rail (collapsed), the More menu with pin / unpin
    (entry-customization), the mobile drawer below 768px, and the Plugins / Settings / workspace-session infrastructure. So the HeyMogul layer does NOT draw a second
@@ -16,9 +19,9 @@ import { CORE_RAIL } from './nav.js'
 import { SURFACES, buildPath } from './routes.js'
 
 export const NAV_KEY = 'hm.nav'
-/** 'rail' = THE layout (owner decision 2026-12-13, the default); 'shell' = reference P01 shell; 'native' = one host PANEL per destination; 'session' = one dedicated host SESSION, one view (tab) per destination (session-mode.js);
- *  'rail' = the HeyMogul icon rail is the far-left PRIMARY navigation and the host sidebar sits to its right (rail-mode.js; falls back to 'native' rows when the swap is impossible). */
-export const NAV_MODES = Object.freeze(['shell', 'native', 'session', 'rail'])
+/** The Rail composition is the ONLY layout (owner decision 2026-12-13 / D20; the shell, native and session layouts are gone, D22). The HeyMogul icon rail is the far-left PRIMARY
+ *  navigation and the host sidebar sits to its right (rail-mode.js); when that swap is impossible the same panels are shown as host sidebar rows (the fallback). */
+export const NAV_MODES = Object.freeze(['rail'])
 /** The host panel (and `main` key) the whole panel used to be: it stays registered, WITHOUT a row, for destinations that have no row of their own. */
 export const FALLBACK_PANEL_ID = 'studio'
 export const PANEL_PREFIX = 'hm-'
@@ -90,15 +93,7 @@ export function createRouteMemory() {
   }
 }
 
-/** 'native', 'session' or 'rail' when asked for by the URL (?hmNav=native|session|rail, remembered) or by the stored preference; anything else is the reference shell. */
-export function resolveNavMode({ search = '', storage = null } = {}) {
-  let asked = ''
-  try { asked = new URLSearchParams(String(search)).get('hmNav') ?? '' } catch { asked = '' }
-  if (NAV_MODES.includes(asked)) {
-    try { storage?.setItem?.(NAV_KEY, asked) } catch { /* private mode: it applies to this load only */ }
-    return asked
-  }
-  let stored = ''
-  try { stored = storage?.getItem?.(NAV_KEY) ?? '' } catch { stored = '' }
-  return NAV_MODES.includes(stored) ? stored : 'rail'
+/** Always 'rail'. A `?hmNav=` flag or a value stored by an older build (shell / native / session) is ignored: it neither selects another layout nor breaks anything, and nothing is written. */
+export function resolveNavMode() {
+  return NAV_MODES[0]
 }

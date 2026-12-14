@@ -209,3 +209,47 @@ Owner decision: "the rail layout is the one that I want". Consequences: (1) `res
 ## D21 - Bundle cap raised to 1880 kB for the ported Team and Command pages (2026-12-13)
 
 Porting the owner's Team (roster / team map / playbooks / agent drawer) and Command (Needs You / All queue with decisions and audit trail) surfaces, plus Chat's panel moving into the host sidebar column, brings the bundle to **1842.8 kB**. Cap raised to **1880 kB**. The size guard stays as a tripwire, not a product gate: this is a local demo bundle. Real reductions, if the plugin is ever distributed, are removing the Classic pages (D11) and keeping one composition; neither is worth doing while the owner is still iterating on the product.
+
+## D22 - Bundle diet: the Rail is the only layout; cap lowered 1880 -> 1815 kB (2026-12-14)
+
+Owner decision (D20) made executable: `?hmNav=shell`, `?hmNav=native` and `?hmNav=session` are no longer selectable (`NAV_MODES = ['rail']`, `resolveNavMode()` always answers `rail`; a stored `hm.nav` value is ignored and neither read, written nor cleared). The rail's fallback stays: when the sidebar swap is impossible `registerNativeRows()` registers the six `sidebar.panellist` rows, the pages then say "Use the DSH sidebar rows", the header keeps its Host panel control.
+
+**Measured** (scratch copies under `/tmp`, `pnpm build`, raw bytes and `gzipSync` default level; one `kB` = 1024 B as in `web/scripts/guard.mjs`):
+
+| | raw | gzip | guard kB |
+|---|---|---|---|
+| before (c75182c) | 1,890,494 B | 512,877 B | 1846.2 |
+| after | 1,847,419 B | 502,346 B | 1804.1 |
+| delta | **-43,075 B (-42.1 kB)** | -10,531 B (-10.3 kB) | |
+
+**What the 1846 kB is made of** (stub experiments: the code in question replaced by `null`, the delta includes its share of the inlined Tailwind CSS and of helpers only it used; a stub row is not additive with others because of shared helpers). The sourcemap attribution of the remaining JS: react-aria / react-stately / @internationalized 371 kB, `studio/panels/*` 156 kB, `studio/drawer.js` 141 kB, `hm/*` 419 kB (of which rail-* 88 kB, card detail 61 kB, Projects/Board layer 87 kB), BoardUI components 78 kB, `legacy.js` 70 kB, other node_modules 39 kB.
+
+| contributor | stub delta raw kB | gzip kB | verdict |
+|---|---|---|---|
+| inlined Tailwind CSS string (`index.css?inline`) | 278.6 | 33.4 | kept (shrinks as sources shrink) |
+| Classic Settings page + its panels | 175.6 | 50.9 | **kept**: Workspace settings, account menu targets |
+| Classic requirements page | 67.1 | 19.0 | kept: Apps -> DSH Delivery -> requirements |
+| Classic analytics (Insights) | 51.7 | 15.4 | kept: Apps -> DSH Delivery -> insights |
+| Classic Board page | 48.4 | 14.8 | **kept**: renders the unified Board (`?view=board`) |
+| Classic releases / cases / dashboard | 18.8 / 12.0 / 9.3 | 5.2 / 3.7 / 2.8 | kept: Apps -> DSH Delivery |
+| all legacy tabs together | 466.9 | 136.3 | |
+| Projects layer (ProjectsPage + ProjectFrame + tabs) | 68.0 | 17.5 | kept (the P03 product) |
+| card detail (+ Drawer pane) | 61 (source map) | | kept |
+| Team page / Command page | 26.3 / 17.5 | 7.0 / 5.4 | kept (rail destinations) |
+| right workbench | 17.0 | 4.7 | kept |
+| Apps directory + scaffolds | 16.5 | 4.7 | kept |
+| shell's in-page rail + mobile nav + More sheet (stubs only) | 13.7 | 2.4 | **removed** |
+| Classic development fallback (top bar, tabs, `hm.demo.shell`) | 9.0 | 2.7 | **removed** |
+| Classic Projects overview page (unreachable in HM) | 5.6 | 1.6 | **removed** |
+| Classic Market page (unreachable even in the Classic tab bar) | 4.8 | 1.5 | **removed** |
+| session branch in `main.jsx` | 0.0 | 0.0 | removed from source; it was already tree-shaken, so no bundle effect |
+
+Removed in total: 42.1 kB raw. The four named rows are about 33 kB; the rest is the pin preferences, the DSH-host group, the automatic host-sidebar collapse, the `composition` / `pinned` plumbing and the Tailwind classes only they used.
+
+**Removed from source:** `main.jsx` mode switch and the session / native / default-shell registrations (`StudioBridge`, `nativeBridge`, `HM_SESSION_SHELVED`, session imports); `shell.js` `desktopRail`, `mobileNav`, `moreSheet`, `moreRows`, `railButton`, `countBubble`, `hostGroup`, `footerMenu`, the menu-height effect, the auto-collapse effect, the `composition` / `pinned` / `onPinnedChange` / `hostActions` props; `nav.js` pin preferences, shell-mode preference, `railItems`, `mobileItems`; `shell-model.js` `pinToggleModel`, `mobileNavNeedsScroll`, `menuMaxHeight`, `badgeLabel`, `sanitizeHostActions`, `HOST_GROUP_*`; `host-panel.js` `shouldAutoCollapse` / `autoCollapseDone` / `markAutoCollapsed`; `client.src.js` classic top bar, `hmActive`, `Market`, `ProjectsOverview`, the Session-only "Open workbench" action; `web/src/studio/pages/projects.js`.
+
+**Kept on purpose:** the rail and everything it needs, `registerNativeRows` / `createNativeIcon` / `NATIVE_PANELS` / the fallback `studio` panel, the shared `HeyMogulShell`, the sidebar swap fallback, the column swap, brand seats, scope seat, More menu, workbench, every page reachable from the rail (proved by `tests/p03-reachability.test.mjs`). **Classic parts that remain, and why:** Board (it IS the unified Board), Settings (Workspace settings and the account menu), requirements / dashboard / cases / releases / insights (Apps -> DSH Delivery), the card Drawer and its panes. They are reachable and are rendered through `renderLegacyPage`; removing them would need those surfaces rebuilt first. **Not removed (dead on disk, no bundle effect):** `session-mode.js`, `session-runtime.js`, `session-views.js` (and their pure tests), `host-model.js` `hostMenuModel` (only tests call it), `hmIsRailMode`.
+
+**Cap:** `web/scripts/guard.mjs` lowered from 1880 to **1815 kB** (measured 1804.1 kB, about 11 kB headroom). The ratchet binds again; a raise needs the same visible decision as D14-D21. D16's exit condition (pick one layout, delete the others, lower the cap) is met; the cap is not back at <= 1660 because the D21 Team / Command pages and the later rail work are real product, not layout duplicates.
+
+**Next candidates (not done):** the Settings panels (156 kB) and `drawer.js` (141 kB) dominate the legacy side; react-aria is 371 kB; the inlined CSS is 279 kB (the website tokens are used as literal Tailwind strings with `dark:` partners). None is a layout-removal task.

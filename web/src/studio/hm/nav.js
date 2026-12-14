@@ -1,14 +1,13 @@
-/* HeyMogul navigation model: the left rail, the More overflow and local pin-to-rail preferences.
+/* HeyMogul navigation model: the six core destinations, the More modules and the account menu.
 
-   Pure (no React / window): the shell supplies the storage object, so this is tested in plain Node.
+   Pure (no React / window), so this is tested in plain Node. Since D22 there are no pin-to-rail preferences and no in-page rail or bottom bar:
+   the rail drawn in the host sidebar (rail-views.js) and the fallback host rows read CORE_RAIL; More lives in the rail and the account menu.
 
    Locked decisions (parity spec §1, §4.1):
      - Projects (`pm_project`) and Processes (`process`) are SEPARATE, always-present main destinations.
        NOTE: the prototype currently keeps Projects inside More; the owner decision above supersedes it.
      - Routines is NOT a rail item (it is a tab inside Processes).
-     - Sites and Knowledge live in More and can be pinned to the rail; pinning is a local demo preference only. */
-
-import { railBadges } from './fixtures.js'
+     - Sites, Knowledge and Automation live in More (the rail's More menu and the account menu); they are not rail items. */
 
 /** iconKey is resolved to an icon by the shell (lucide names), so this file stays free of UI imports. */
 export const CORE_RAIL = Object.freeze([
@@ -30,74 +29,15 @@ export const OVERFLOW_MODULES = Object.freeze([
 export const OVERFLOW_IDS = Object.freeze(OVERFLOW_MODULES.map(entry => entry.id))
 export const CORE_IDS = Object.freeze(CORE_RAIL.map(entry => entry.id))
 
-export const PREF_KEYS = Object.freeze({ pinned: 'hm.demo.pinnedOverflow', shell: 'hm.demo.shell' })
-export const SHELL_MODES = Object.freeze(['heymogul', 'classic'])
-
-/** Keep only known overflow ids, once each, in overflow-menu order (so the rail order is stable no matter the pin order). */
-export function sanitizePinned(value) {
-  const wanted = new Set(Array.isArray(value) ? value.map(String) : [])
-  return OVERFLOW_IDS.filter(id => wanted.has(id))
+/** What More lists: every overflow module. */
+export function moreItems() {
+  return OVERFLOW_MODULES.map(entry => ({ ...entry }))
 }
 
-function readJson(storage, key) {
-  try {
-    const raw = storage?.getItem?.(key)
-    return raw === null || raw === undefined ? undefined : JSON.parse(raw)
-  } catch { return undefined }
-}
-
-function writeJson(storage, key, value) {
-  try { storage?.setItem?.(key, JSON.stringify(value)); return true } catch { return false }
-}
-
-export const loadPinned = storage => sanitizePinned(readJson(storage, PREF_KEYS.pinned))
-
-/** Returns the new pinned list. A core destination can never be pinned/unpinned (it is not overflow), so Projects and Processes stay put. */
-export function togglePinned(current, id) {
-  if (!OVERFLOW_IDS.includes(id)) return sanitizePinned(current)
-  const set = new Set(sanitizePinned(current))
-  if (set.has(id)) set.delete(id)
-  else set.add(id)
-  return sanitizePinned([...set])
-}
-
-export function savePinned(storage, pinned) {
-  return writeJson(storage, PREF_KEYS.pinned, sanitizePinned(pinned))
-}
-
-export function loadShellMode(storage) {
-  const value = readJson(storage, PREF_KEYS.shell)
-  return SHELL_MODES.includes(value) ? value : 'heymogul'
-}
-
-export function saveShellMode(storage, mode) {
-  return SHELL_MODES.includes(mode) ? writeJson(storage, PREF_KEYS.shell, mode) : false
-}
-
-/** Rail items for the desktop rail: the core destinations, then pinned overflow modules, each with its (fixture-derived) badge. */
-export function railItems({ pinned = [], badges = railBadges() } = {}) {
-  const pins = sanitizePinned(pinned)
-  const core = CORE_RAIL.map(entry => ({ ...entry, kind: 'core', badge: badges[entry.id] ?? 0 }))
-  const extra = OVERFLOW_MODULES.filter(entry => pins.includes(entry.id)).map(entry => ({ ...entry, kind: 'pinned', badge: badges[entry.id] ?? 0 }))
-  return [...core, ...extra]
-}
-
-/** What More lists: every overflow module with its pin state. */
-export function moreItems({ pinned = [] } = {}) {
-  const pins = sanitizePinned(pinned)
-  return OVERFLOW_MODULES.map(entry => ({ ...entry, pinned: pins.includes(entry.id) }))
-}
-
-/** Which rail item (or More) is highlighted for a surface's `rail` id: a pinned module lights its own button, otherwise More. */
-export function activeRailId(railId, pinned = []) {
+/** Which rail item (or More) is highlighted for a surface's `rail` id: a core destination lights its own item, any other module lights More. */
+export function activeRailId(railId) {
   if (railId === '' || railId === undefined) return ''
-  if (CORE_IDS.includes(railId)) return railId
-  return sanitizePinned(pinned).includes(railId) ? railId : 'more'
-}
-
-/** Mobile bottom navigation: the core destinations plus More (which also holds Sites, Knowledge and the account/settings entries). */
-export function mobileItems({ badges = railBadges() } = {}) {
-  return CORE_RAIL.map(entry => ({ ...entry, badge: badges[entry.id] ?? 0 }))
+  return CORE_IDS.includes(railId) ? railId : 'more'
 }
 
 /** Account menu entries. Every row opens a real destination: none is a dead placeholder.
