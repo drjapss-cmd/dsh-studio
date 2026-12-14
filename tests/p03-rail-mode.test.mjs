@@ -43,7 +43,7 @@ import { SYNTHETIC_FULL } from '../web/src/studio/hm/shell-model.js'
 import { entryById } from '../web/src/studio/hm/host-capabilities.js'
 import { RAIL_SERVICES } from '../web/src/studio/hm/rail-mode.js'
 import {
-  RAIL_HOST_ATTR, RAIL_SESSION_TITLE_ACTIVE, RAIL_SESSION_TITLE_ROOT, RAIL_SESSION_TITLE_SELECTOR, RAIL_SESSION_TITLE_WARNING,
+  RAIL_HOST_ATTR, RAIL_HOST_FOOTER_CSS, RAIL_SESSION_TITLE_ACTIVE, RAIL_SESSION_TITLE_ROOT, RAIL_SESSION_TITLE_SELECTOR, RAIL_SESSION_TITLE_WARNING,
   railHostRowsDescribe, railHostRowsPlan, railHostRowsSame, railHostSessionTitleDescribe, railHostSessionTitlePlan,
 } from '../web/src/studio/hm/rail-host-rows.js'
 
@@ -1414,6 +1414,13 @@ test('host rows plan: found + :has() + the More menu can offer them -> a scoped 
   assert.equal(railHostRowsSame(plan, railHostRowsPlan({ navs: railHostRowsDescribe(realHostColumn()), can: ALL_CAN, hasSupport: true })), true)
 })
 
+test('host footer toolbar: the light-purple rule targets the footer bar through its stable slot anchor, scoped under the wrapper', () => {
+  assert.equal(RAIL_HOST_FOOTER_CSS, '[data-hm-host-sidebar] div:has(> div > [data-slot="sidebar.settings"]) { background-color: #ede9fe; }')
+  assert.ok(RAIL_HOST_FOOTER_CSS.startsWith('[data-hm-host-sidebar] '), 'scoped under the host column wrapper')
+  assert.match(RAIL_HOST_FOOTER_CSS, /background-color: #ede9fe/i, 'light purple')
+  assert.ok(!/hHd|_footArea|\.[a-zA-Z]+_/.test(RAIL_HOST_FOOTER_CSS), 'no hashed CSS-module class names: they change with every host build')
+})
+
 test('host rows plan FALLBACK: rows that are not found, oddly built, unsupported or that the More menu could not offer are NOT hidden, each with a reason; one missing row does not stop the others', () => {
   const real = railHostRowsDescribe(realHostColumn())
   const none = railHostRowsPlan({ navs: [], can: ALL_CAN, hasSupport: true })
@@ -1542,7 +1549,9 @@ test('host rows through the wrapper: the host column carries the scope attribute
   }
   const all = renderToStaticMarkup(h(make(), { collapsed: false, width: 280, drawer: false }))
   assert.match(all, /<div data-hm-host-sidebar="" data-hm-host-rows="plugins automation more" style="flex:1;min-width:0;height:100%;overflow:hidden"><style data-hm-host-rows-css="">/)
-  assert.equal((all.match(/<style\b/g) ?? []).length, 1)
+  assert.equal((all.match(/<style\b/g) ?? []).length, 2, 'the hide-plan style and the footer-toolbar style')
+  assert.match(all, /<style data-hm-host-sidebar-css="">/)
+  assert.ok(all.includes('background-color: #ede9fe;'), 'the host sidebar footer toolbar is light purple')
   assert.ok(all.indexOf('<style') < all.indexOf('data-original'), 'the style is rendered with the host column, next to it')
   assert.match(all, /:has\(&gt; button\[aria-label=&quot;Plugins&quot;\]\)|:has\(> button\[aria-label="Plugins"\]\)/)
   const noPlugins = renderToStaticMarkup(h(make({ services: { pluginNavigation: null } }), { collapsed: false, width: 280, drawer: false }))
@@ -1550,7 +1559,8 @@ test('host rows through the wrapper: the host column carries the scope attribute
   const noLayout = renderToStaticMarkup(h(make({ services: { layout: null } }), { collapsed: false, width: 280, drawer: false }))
   assert.match(noLayout, /data-hm-host-rows="plugins more"/, 'no layout service: the host Automation tasks row stays')
   const noHas = renderToStaticMarkup(h(make({ win: { CSS: { supports: () => false } } }), { collapsed: false, width: 280, drawer: false }))
-  assert.ok(!noHas.includes('<style') && /data-hm-host-rows=""/.test(noHas), 'a browser without :has(): nothing is hidden')
+  assert.ok(!noHas.includes('data-hm-host-rows-css') && /data-hm-host-rows=""/.test(noHas), 'a browser without :has(): nothing is hidden')
+  assert.ok(noHas.includes('data-hm-host-sidebar-css'), 'the footer toolbar colour does not depend on the hide plan')
   assert.ok(!renderToStaticMarkup(h(make(), { collapsed: true, width: 56, drawer: false })).includes('<style'), 'collapsed: the host column is not drawn')
   const drawer = renderToStaticMarkup(h(make(), { collapsed: false, width: 280, drawer: true }))
   assert.ok(!drawer.includes('<style') && !drawer.includes('data-hm-host-sidebar'), 'the phone drawer stays the host\'s own, untouched')
@@ -1570,7 +1580,8 @@ test('session title through the wrapper: the title rule rides the SAME <style> a
     return createRailRuntime({ hostReact, ReactDOM: env.ReactDOM, bridge: real, win: env.win, doc: env.doc, badges: railBadges() }).makeWrapper(Original)
   }
   const html = renderToStaticMarkup(h(make(titleDoc({ title: 1, active: true })), { collapsed: false, width: 280, drawer: false }))
-  assert.equal((html.match(/<style\b/g) ?? []).length, 1, 'still ONE style element')
+  assert.equal((html.match(/<style\b/g) ?? []).length, 2, 'the hide-plan style (rows + title rule) and the footer-toolbar style')
+  assert.match(html, /<style data-hm-host-rows-css="">[^]*conversation\.session\.header/, 'the title rule rides the hide-plan style')
   assert.match(html, /data-hm-host-rows="plugins automation more"/, 'the title is not a sidebar row: the attribute still lists the hidden host ROWS only')
   assert.ok(html.includes('conversation.session.header') && html.includes('Session hierarchy'), 'the title rule is in the same style as the row rules')
   assert.ok(html.includes(TITLE_CSS) || html.includes(TITLE_CSS.replace(/"/g, '&quot;')), 'the exact verified selector')
@@ -1590,6 +1601,7 @@ test('host rows / session title: structural pins (no host registration is touche
   assert.ok(!/\.entries\(|\.register\(|\.inject\(|setAttribute|removeAttribute|\.remove\(|innerHTML/.test(code), 'no mutation of the host: no registry call, no DOM write')
   const runtime = readFileSync(new URL('../web/src/studio/hm/rail-runtime.js', import.meta.url), 'utf8')
   assert.match(runtime, /h\('style', \{ 'data-hm-host-rows-css': '' \}, hostRows\.css\)/)
+  assert.match(runtime, /h\('style', \{ 'data-hm-host-sidebar-css': '' \}, RAIL_HOST_FOOTER_CSS\)/)
   assert.match(runtime, /observer\.observe\(column, \{ childList: true, subtree: true \}\)/)
   assert.match(runtime, /\[RAIL_HOST_ATTR\]: ''/)
   assert.match(runtime, /const hidingOn = props\.drawer !== true && props\.collapsed !== true/)

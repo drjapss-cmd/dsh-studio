@@ -30,6 +30,9 @@
 export const RAIL_HOST_ROW_LABELS = Object.freeze({ plugins: 'Plugins', automation: 'Automation tasks', more: 'More' })
 /** The attribute the Wrapper puts on the element that holds the host column; every ROW selector is scoped under it. */
 export const RAIL_HOST_ATTR = 'data-hm-host-sidebar'
+
+/** Owner (2026-12-14): the host sidebar's footer toolbar — the seat of the account launcher ("⋯ More" while signed out) — is light purple. Selected through the host's stable slot anchor (its CSS-module class names are hashes), scoped under the wrapper like the row rules. */
+export const RAIL_HOST_FOOTER_CSS = `[${RAIL_HOST_ATTR}] div:has(> div > [data-slot="sidebar.settings"]) { background-color: #ede9fe; }`
 const NONE = Object.freeze({ plugins: false, automation: false, more: false })
 
 /* ── the host Conversation header's Session title (owner change 2) ─────────────────────────────────────────────────────────────────────────────────────────── */
