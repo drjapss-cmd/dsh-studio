@@ -10,7 +10,7 @@ import {
   RAIL_CREATE_PLUGIN, RAIL_MORE_ENTRIES, RAIL_MORE_GAP, railActiveId, railAppsActiveTab, railBarVisible, railChatModel, railAppsModel, railCreateAvailability, railFlyoutPlacement, railModelItems, railMoreClosesOn,
   railMoreEntry, railMoreFailureText, railMoreKeyAction, railMoreModel, railMoreOpenedByKeyboard, railMorePlacement, railMorePick, railOverrideFor, railPlanClick, railScopeFrom, railToggleModel,
 } from './rail-model.js'
-import { RAIL_HOST_ATTR, RAIL_HOST_FOOTER_CSS, railHostRowsDescribe, railHostRowsPlan, railHostRowsSame } from './rail-host-rows.js'
+import { RAIL_HOST_ATTR, RAIL_HOST_FOOTER_CSS, RAIL_HOST_SIDEBAR_CSS, railHostRowsDescribe, railHostRowsPlan, railHostRowsSame } from './rail-host-rows.js'
 import { railAccountModel, railAccountPick, railAccountStore } from './rail-account.js'
 import { createRailViews, railPlainClick } from './rail-views.js'
 import { railAppsContent, railChatContent, railColumnShell, railFlyoutShell } from './rail-flyout.js'
@@ -445,7 +445,7 @@ export function createRailRuntime({ hostReact, ReactDOM, bridge, win, doc, stora
       return h('div', { 'data-hm-sidebar-wrap': '', style: { display: 'flex', height: '100%', width: '100%' } }, rail,
         props.collapsed === true ? null : h('div', { ref: hostCol, [RAIL_HOST_ATTR]: '', 'data-hm-host-rows': Object.keys(hostRows.hide).filter(key => hostRows.hide[key]).join(' '), style: { flex: 1, minWidth: 0, height: '100%', overflow: 'hidden' } },
           hostRows.css === '' ? null : h('style', { 'data-hm-host-rows-css': '' }, hostRows.css),
-          h('style', { 'data-hm-host-sidebar-css': '' }, RAIL_HOST_FOOTER_CSS),
+          h('style', { 'data-hm-host-sidebar-css': '' }, `${RAIL_HOST_SIDEBAR_CSS}\n${RAIL_HOST_FOOTER_CSS}`),
           h(Original, { ...props, width: Math.max(0, Number(props.width) - RAIL_WIDTH) })),
         peek.open ? ReactDOM.createPortal(h(FlyoutHost, { panel: peek.panel, theme, scope, route, key: peek.panel }), doc.body) : null,
         accountState.open ? ReactDOM.createPortal(h(AccountHost, { model: accountMenu, theme, keyboard: accountState.keyboard }), doc.body) : null,

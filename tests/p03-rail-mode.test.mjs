@@ -43,7 +43,7 @@ import { SYNTHETIC_FULL } from '../web/src/studio/hm/shell-model.js'
 import { entryById } from '../web/src/studio/hm/host-capabilities.js'
 import { RAIL_SERVICES } from '../web/src/studio/hm/rail-mode.js'
 import {
-  RAIL_HOST_ATTR, RAIL_HOST_FOOTER_CSS, RAIL_SESSION_TITLE_ACTIVE, RAIL_SESSION_TITLE_ROOT, RAIL_SESSION_TITLE_SELECTOR, RAIL_SESSION_TITLE_WARNING,
+  RAIL_HOST_ATTR, RAIL_HOST_FOOTER_CSS, RAIL_HOST_SIDEBAR_CSS, RAIL_SESSION_TITLE_ACTIVE, RAIL_SESSION_TITLE_ROOT, RAIL_SESSION_TITLE_SELECTOR, RAIL_SESSION_TITLE_WARNING,
   railHostRowsDescribe, railHostRowsPlan, railHostRowsSame, railHostSessionTitleDescribe, railHostSessionTitlePlan,
 } from '../web/src/studio/hm/rail-host-rows.js'
 
@@ -1421,6 +1421,13 @@ test('host footer toolbar: the light-purple rule targets the footer bar through 
   assert.ok(!/hHd|_footArea|\.[a-zA-Z]+_/.test(RAIL_HOST_FOOTER_CSS), 'no hashed CSS-module class names: they change with every host build')
 })
 
+test('host sidebar: the whole left sidebar is light purple — the wrapper background plus the sidebar fill token (covers the darwin-transparent root)', () => {
+  assert.equal(RAIL_HOST_SIDEBAR_CSS, '[data-hm-host-sidebar] { --dsw-specific-sidebar-fill: #ede9fe; background-color: #ede9fe; }')
+  assert.ok(RAIL_HOST_SIDEBAR_CSS.startsWith('[data-hm-host-sidebar] '), 'scoped under the host column wrapper')
+  assert.match(RAIL_HOST_SIDEBAR_CSS, /--dsw-specific-sidebar-fill: #ede9fe/)
+  assert.match(RAIL_HOST_SIDEBAR_CSS, /background-color: #ede9fe/)
+})
+
 test('host rows plan FALLBACK: rows that are not found, oddly built, unsupported or that the More menu could not offer are NOT hidden, each with a reason; one missing row does not stop the others', () => {
   const real = railHostRowsDescribe(realHostColumn())
   const none = railHostRowsPlan({ navs: [], can: ALL_CAN, hasSupport: true })
@@ -1601,7 +1608,8 @@ test('host rows / session title: structural pins (no host registration is touche
   assert.ok(!/\.entries\(|\.register\(|\.inject\(|setAttribute|removeAttribute|\.remove\(|innerHTML/.test(code), 'no mutation of the host: no registry call, no DOM write')
   const runtime = readFileSync(new URL('../web/src/studio/hm/rail-runtime.js', import.meta.url), 'utf8')
   assert.match(runtime, /h\('style', \{ 'data-hm-host-rows-css': '' \}, hostRows\.css\)/)
-  assert.match(runtime, /h\('style', \{ 'data-hm-host-sidebar-css': '' \}, RAIL_HOST_FOOTER_CSS\)/)
+  assert.match(runtime, /h\('style', \{ 'data-hm-host-sidebar-css': '' \},/)
+  assert.match(runtime, /RAIL_HOST_SIDEBAR_CSS[^]*RAIL_HOST_FOOTER_CSS/, 'the sidebar skin style carries the whole-sidebar and footer-toolbar rules')
   assert.match(runtime, /observer\.observe\(column, \{ childList: true, subtree: true \}\)/)
   assert.match(runtime, /\[RAIL_HOST_ATTR\]: ''/)
   assert.match(runtime, /const hidingOn = props\.drawer !== true && props\.collapsed !== true/)

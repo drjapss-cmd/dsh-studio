@@ -33,6 +33,9 @@ export const RAIL_HOST_ATTR = 'data-hm-host-sidebar'
 
 /** Owner (2026-12-14): the host sidebar's footer toolbar — the seat of the account launcher ("⋯ More" while signed out) — is light purple. Selected through the host's stable slot anchor (its CSS-module class names are hashes), scoped under the wrapper like the row rules. */
 export const RAIL_HOST_FOOTER_CSS = `[${RAIL_HOST_ATTR}] div:has(> div > [data-slot="sidebar.settings"]) { background-color: #ede9fe; }`
+
+/** Owner (2026-12-14, follow-up): the WHOLE host sidebar ("the left sidebar") is light purple, not only its footer toolbar. Painted on the host column wrapper AND through the sidebar fill token: the sidebar root uses the token on non-darwin platforms and is transparent on darwin, where the wrapper's own background shows through. */
+export const RAIL_HOST_SIDEBAR_CSS = `[${RAIL_HOST_ATTR}] { --dsw-specific-sidebar-fill: #ede9fe; background-color: #ede9fe; }`
 const NONE = Object.freeze({ plugins: false, automation: false, more: false })
 
 /* ── the host Conversation header's Session title (owner change 2) ─────────────────────────────────────────────────────────────────────────────────────────── */
